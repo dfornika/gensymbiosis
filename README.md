@@ -15,6 +15,7 @@ gensymbiosis-api/
     db.clj              XTDB over the Postgres wire protocol: an append-only journal
     journal.clj         recording the genome, the world and the page to XTDB, replaying on start
     page.clj            the canvas page's shared program; code pushed to pages, reports back
+    world.clj           hosts and computer viruses: the world that runs on the server on its own
     playground.clj      where code sent to the server is eval'd, and its helpers
     evolve.clj          self-modification: a versioned "genome" of definitions
     evolve/guard.clj    reading and allowlist-checking incoming source
@@ -32,6 +33,7 @@ gensymbiosis-api/
 gensymbiosis-ui/        ClojureScript UI (shadow-cljs, UIx), served at /ui/
   src/gensymbiosis/ui/page/  the canvas: SCI program, DataScript world, Pixi, Tone, code view
 shared/gensymbiosis/page/  used by both: cells.cljc (the program as data), known_good.sci
+shared/gensymbiosis/life/  used by both: genes.cljc (genes as transducers), schema.cljc (malli)
 docker-compose.yml      XTDB, and optionally the app (profile `app`)
 Dockerfile              the app as one image: UI build plus uberjar
 ```
@@ -277,6 +279,54 @@ live in the known-good program's **portals** cell, so they can be rewritten
 like the rest. Without a connection, motes come straight back out of the
 far side unchanged.
 
+## Hosts and viruses
+
+The server keeps a world of living things that runs whether or not a page is
+open: hosts, and computer viruses that infect them. It is a software
+simulation, nothing more.
+
+- **Genomes are transducers.** A genome is a vector of genes, and each gene
+  is a transducer kept as data from a small vocabulary: `(map (+ 5))`,
+  `(filter even?)`, `(remove (> 50))`, `(take 3)`, `(dedupe)`,
+  `(repeat 2)`, `(sum 3)`, `(tag odd? :virion)`... A genome is expressed by
+  chaining its genes in order, so reordering them changes what it does.
+  Nothing is eval'd: each gene is built from the vocabulary, anything else
+  is a dud that does nothing, and a step-counting transducer between genes
+  gives each expression a budget. `gensymbiosis.life.schema` (malli) says
+  what a viable gene, genome and organism are.
+- **Living.** Every tick (half a second) each host gets a few numbers from
+  its surroundings and runs them through its genome. Numbers that come out
+  are food; every gene and every step costs energy; a `:divide` token lets a
+  well-fed host divide, with mutation (point changes, insertions,
+  deletions, duplications, swaps, inversions) and sometimes crossover with
+  a neighbour. Hosts that starve or grow old die.
+- **Infection (S/I/R).** A free virus that meets a susceptible host splices
+  its genes into the host's genome. The infected host now runs the virus's
+  genes too: a `:virion` token costs it energy and releases a new virus,
+  which may pick up some of the host's genes. Hosts recover (the viral genes
+  are cut out) and stay immune for a while, and remember viruses enough
+  like the ones they've had. When things go quiet, a new virus spills over
+  from the hosts' own genes.
+- **Through the portals.** While a page is open, now and then a host or a
+  virus leaves the server's world through a portal and comes out on the
+  canvas, drawn in its family's colour with a ring for its state (green
+  susceptible, red infected, blue recovered); viruses are small squares. On
+  the page, a virus that touches a susceptible host infects it. One that
+  drifts into a portal's mouth goes back into the server's world. Ones left
+  on the page when it closes are gone. The chart in the corner is the
+  server's census.
+- **Kept.** Lineage (who came from whom) is remembered, for family trees in
+  Newick (`phylogeny`). With XTDB, the world is saved every minute and on
+  shutdown, and comes back on start.
+- **Playing.** From the server tab: `(census)`, `(organisms :kind :virus)`,
+  `(organism "h12")`, `(express '[(map inc) (tag even? :divide)] [1 2 3])`,
+  `(phylogeny :virus)`, `(release! :virus '[(tag even? :virion)])`,
+  `(vaccinate! "v40" 0.5)`, `(cull! "h12")`, `(life-params)`,
+  `(set-life-params! {:contact 0.1})`, `(reset-life!)`. The page program
+  sees the gene code as `life/...` and the census as `(page/census)`; its
+  **life** cell can be rewritten like the rest. The canvas's Reset doesn't
+  reset the server's world: `(reset-life!)` does.
+
 ## The habitat
 
 A small world that lives on the server and is shaped by two definitions you
@@ -360,8 +410,13 @@ always carries it.
 ## Driving it from Claude Code (MCP)
 
 `/mcp` speaks the Model Context Protocol over Streamable HTTP (JSON
-responses, no event stream). It offers six tools: `list_definitions`,
-`get_definition`, `define` (with `examples`), `call`, `rollback` and `log`.
+responses, no event stream). Its tools cover the genome of definitions
+(`list_definitions`, `get_definition`, `define` with `examples`, `call`,
+`rollback`, `log`), the habitat, server `eval`, and the world of hosts and
+viruses (`census`, `sample`, `organism`, `express`, `phylogeny`, `release`,
+`vaccinate`, `cull`, `life_params`), so an agent can play epidemiologist:
+take swabs, read genomes, try one on the bench, draw the virus family tree,
+and intervene.
 Tool failures such as a failing example or a guard rejection come back as
 tool errors the agent can read and fix. Every change is logged with author
 `mcp`.

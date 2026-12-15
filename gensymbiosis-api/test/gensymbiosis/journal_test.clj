@@ -8,7 +8,8 @@
             [gensymbiosis.journal :as journal]
             [gensymbiosis.page :as page]
             [gensymbiosis.page.cells :as cells]
-            [gensymbiosis.portals :as portals]))
+            [gensymbiosis.portals :as portals]
+            [gensymbiosis.world :as world]))
 
 (def url (System/getenv "GENSYMBIOSIS_TEST_DB_URL"))
 
@@ -61,3 +62,19 @@
           (is (= 42 (get-in (habitat/await-snapshot h2 #(= 42 (get-in % [:world :n])) 2000) [:world :n]))
               "and the restored step runs")
           (habitat/stop! h2))))))
+
+(deftest the-world-of-hosts-and-viruses-comes-back
+  (when (seq url)
+    (let [d (db/connect {:url url})
+          {g :genome h :habitat p :page ps :portals} (fresh)
+          w   (world/create)
+          rec (journal/start! d g h p ps w)]
+      (dotimes [_ 25] (world/tick! w))
+      (journal/stop! rec)
+      (habitat/stop! h)
+      (let [{g2 :genome h2 :habitat p2 :page ps2 :portals} (fresh)
+            w2 (world/create)
+            summary (journal/replay! (db/connect {:url url}) g2 h2 p2 ps2 w2)]
+        (is (:life? summary))
+        (is (= (world/census w) (world/census w2)) "the same hosts and viruses, at the same tick")
+        (habitat/stop! h2)))))

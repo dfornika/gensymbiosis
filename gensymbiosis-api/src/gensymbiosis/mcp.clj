@@ -8,15 +8,17 @@
   (MCP's Streamable HTTP transport, plain JSON responses only)."
   (:require [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
+            [gensymbiosis.life.genes :as genes]
             [gensymbiosis.playground :as playground]
             [gensymbiosis.starters :as starters]
-            [gensymbiosis.store :as store]))
+            [gensymbiosis.store :as store]
+            [gensymbiosis.world :as world]))
 
 (def supported-protocol-versions
   "Newest first. We answer with the client's version when we know it."
   ["2025-11-25" "2025-06-18" "2025-03-26"])
 
-(def server-info {:name "gensymbiosis" :version "0.4.0"})
+(def server-info {:name "gensymbiosis" :version "0.5.0"})
 
 (def instructions
   (str "gensymbiosis is a running Clojure service whose behaviour lives in named definitions. "
@@ -36,7 +38,17 @@
        "is a program of SCI cells running in every open browser, and (every! k ms f) starts a loop. "
        "The canvas has portals: motes that fall into one travel here as data, go through its guarded "
        "function, and come back out changed; (portal-list), (add-portal! kind), (connect! from to) and "
-       "(throw! id motes) play with them."))
+       "(throw! id motes) play with them. "
+       "Last, and liveliest: a world of hosts and (computer) viruses runs on the server all the time, "
+       "a software artificial-life simulation. Every organism has a genome, a vector of genes; each gene "
+       "is a small list like (map (+ 3)) or (tag odd? :virion) that stands for a transducer, and the genome "
+       "is expressed by composing them in order over a batch of numbers. Numbers in the food band feed a "
+       "host, :divide makes it reproduce with mutation, and viral genes spliced into a host make :virion, "
+       "new viruses. Hosts are S, I or R. Genomes travel as EDN text. `census` shows how it's going, "
+       "`sample` and `organism` let you look closely (with ancestry), `phylogeny` draws the family "
+       "tree in Newick, `express` tries a genome on numbers "
+       "without touching the world, and `release`, `vaccinate`, `cull` and `life_params` change it. "
+       "Organisms also leave through portals onto open pages and come back."))
 
 ;; ---------------------------------------------------------------------------
 ;; Tools
@@ -123,6 +135,76 @@
                   :properties {:world {:description "Any JSON value; usually an object."}}
                   :required ["world"]}}
 
+   {:name "census"
+    :description (str "How the world of hosts and viruses is doing now: hosts by state (S susceptible, "
+                      "I infected, R recovered and immune), free viruses, mean genes and energy per host, "
+                      "and the same counts for recent ticks (oldest first) so you can see the epidemic's shape.")
+    :inputSchema {:type "object"
+                  :properties {:ticks {:type "integer" :minimum 0 :maximum 240
+                                       :description "How many recent ticks of history (default 40)."}}}
+    :annotations {:readOnlyHint true}}
+
+   {:name "sample"
+    :description (str "Organisms picked at random, as data: id, kind, state, genome (EDN text), energy, "
+                      "parent, and for an infected host the viral genes in it. Like taking swabs.")
+    :inputSchema {:type "object"
+                  :properties {:kind {:type "string" :enum ["host" "virus"]}
+                               :state {:type "string" :enum ["S" "I" "R"]}
+                               :n {:type "integer" :minimum 1 :maximum 100 :description "Default 10."}}}
+    :annotations {:readOnlyHint true}}
+
+   {:name "organism"
+    :description "One organism by id (like h12 or v40), with its line of ancestors back as far as the world remembers."
+    :inputSchema {:type "object" :properties {:id {:type "string"}} :required ["id"]}
+    :annotations {:readOnlyHint true}}
+
+   {:name "express"
+    :description (str "Run numbers through a genome, as a host would each tick, and see what comes out "
+                      "(and how many steps it took). A lab bench: the world doesn't change. Numbers from "
+                      genes/limit " down are kept; tokens are :divide and :virion.")
+    :inputSchema {:type "object"
+                  :properties {:genome {:type "string"
+                                        :description "EDN text of a vector of genes, e.g. \"[(map (+ 5)) (tag (> 12) :divide)]\"."}
+                               :inputs {:type "array" :items {:type "integer"} :maxItems 64
+                                        :description "Default: 8 random numbers from 0 to 19, as the world gives."}}
+                  :required ["genome"]}
+    :annotations {:readOnlyHint true}}
+
+   {:name "phylogeny"
+    :description (str "A family tree of living organisms in Newick: up to n hosts or viruses picked at "
+                      "random, joined through their remembered ancestors. Branch lengths are in ticks; "
+                      "single lines of descent are folded into branches.")
+    :inputSchema {:type "object"
+                  :properties {:kind {:type "string" :enum ["host" "virus"] :description "Default virus."}
+                               :n {:type "integer" :minimum 2 :maximum 100 :description "Default 20."}}}
+    :annotations {:readOnlyHint true}}
+
+   {:name "release"
+    :description "Put a new host or virus with the given genome into the world. Returns it."
+    :inputSchema {:type "object"
+                  :properties {:kind {:type "string" :enum ["host" "virus"]}
+                               :genome {:type "string" :description "EDN text of a vector of genes."}}
+                  :required ["kind" "genome"]}}
+
+   {:name "vaccinate"
+    :description (str "Give a share of the hosts an immune memory of a virus, as if they'd had it. Hosts "
+                      "stay immune to viruses with enough genes in common. Returns how many hosts.")
+    :inputSchema {:type "object"
+                  :properties {:virus {:type "string" :description "A virus's id, or EDN text of a genome."}
+                               :share {:type "number" :minimum 0 :maximum 1}}
+                  :required ["virus" "share"]}}
+
+   {:name "cull"
+    :description "Take one organism out of the world."
+    :inputSchema {:type "object" :properties {:id {:type "string"}} :required ["id"]}
+    :annotations {:destructiveHint true}}
+
+   {:name "life_params"
+    :description (str "The numbers that shape the world (food, costs, contact, recovery and so on). "
+                      "With `changes`, set some of them first. Returns them all.")
+    :inputSchema {:type "object"
+                  :properties {:changes {:type "object" :additionalProperties {:type "number"}}}}}
+
    {:name "eval"
     :description (str "Evaluate Clojure on the server: real eval, no guard, in the gensymbiosis.playground "
                       "namespace, where (help) lists the helpers for the habitat, the genome, the canvas page's "
@@ -161,6 +243,24 @@
   (let [v (:version (habitat/snapshot hab))]
     (f)
     (habitat/await-snapshot hab #(> (:version %) v) 1000)))
+
+(defn- life-data
+  "An organism for an agent to read: genes as EDN text, since JSON has no
+  lists or symbols."
+  [o]
+  (cond-> o
+    (:genome o)    (update :genome pr-str)
+    (:memory o)    (update :memory #(mapv pr-str %))
+    (:infection o) (update-in [:infection :genes] pr-str)
+    (:kind o)      (update :kind name)
+    (:state o)     (update :state name)))
+
+(defn- read-genome [text]
+  (if-not (string? text)
+    {:error "genome must be EDN text, like \"[(map inc) (tag odd? :divide)]\""}
+    (try (let [g (binding [*read-eval* false] (read-string text))]
+           (if (sequential? g) {:genome (vec g)} {:error "a genome is a vector of genes"}))
+         (catch Exception e {:error (str "not EDN: " (ex-message e))}))))
 
 (defn call-tool
   "Run one tool. Returns {:data x :error? bool}."
@@ -236,6 +336,79 @@
       (if (contains? args :world)
         {:data (habitat-data ctx (after-change hab #(habitat/set-world! hab (:world args))))}
         {:data {:error "world is required"} :error? true})
+
+      "census"
+      (if-let [w (:world ctx)]
+        (let [n (or (:ticks args) 40)
+              s (world/state w)]
+          ;; History as rows, not maps: an agent reads every token.
+          {:data {:census  (world/census-of s)
+                  :history {:columns ["tick" "hosts" "S" "I" "R" "viruses" "genes" "energy"]
+                            :rows    (mapv (juxt :tick :hosts :S :I :R :viruses :genes :energy)
+                                           (take-last (max 0 (min 240 n)) (:history s)))}}})
+        {:data {:error "no world"} :error? true})
+
+      "sample"
+      (if-let [w (:world ctx)]
+        {:data {:organisms (mapv life-data (world/organisms w
+                                                            :kind (some-> (:kind args) keyword)
+                                                            :state (some-> (:state args) keyword)
+                                                            :n (max 1 (min 100 (or (:n args) 10)))))}}
+        {:data {:error "no world"} :error? true})
+
+      "organism"
+      (if-let [o (some-> (:world ctx) (world/organism (str (:id args))))]
+        {:data (-> (life-data o)
+                   (update :ancestors (fn [as] (mapv #(cond-> % (:kind %) (update :kind name)) as))))}
+        {:data {:error (str "no organism " (pr-str (:id args)) " (it may have died)")} :error? true})
+
+      "express"
+      (let [{:keys [genome error]} (read-genome (:genome args))
+            inputs (or (:inputs args) (vec (repeatedly 8 #(rand-int 20))))]
+        (cond
+          error {:data {:error error} :error? true}
+          (not (and (sequential? inputs) (every? int? inputs) (<= (count inputs) 64)))
+          {:data {:error "inputs must be at most 64 whole numbers"} :error? true}
+          :else
+          (let [r (genes/express genome inputs)]
+            {:data {:inputs inputs
+                    :out    (mapv #(if (keyword? %) (str %) %) (:out r))
+                    :steps  (:steps r)
+                    :spent  (:spent? r)
+                    :duds   (mapv pr-str (filter genes/dud? genome))}})))
+
+      "phylogeny"
+      (if-let [w (:world ctx)]
+        (let [kind (if (= "host" (:kind args)) :host :virus)
+              n    (max 2 (min 100 (or (:n args) 20)))]
+          {:data {:kind (name kind) :newick (world/phylogeny (world/state w) kind n)}})
+        {:data {:error "no world"} :error? true})
+
+      "release"
+      (let [{:keys [genome error]} (read-genome (:genome args))
+            r (cond
+                error error
+                (nil? (:world ctx)) "no world"
+                :else (world/release! (:world ctx) (keyword (:kind args)) genome))]
+        (if (map? r)
+          {:data (if (:error r) r (life-data r)) :error? (contains? r :error)}
+          {:data {:error r} :error? true}))
+
+      "vaccinate"
+      (let [r (some-> (:world ctx) (world/vaccinate! (str (:virus args)) (double (or (:share args) 0))))]
+        (if (number? r)
+          {:data {:vaccinated r}}
+          {:data (or r {:error "no world"}) :error? true}))
+
+      "cull"
+      {:data {:culled (boolean (some-> (:world ctx) (world/cull! (str (:id args)))))}}
+
+      "life_params"
+      (if-let [w (:world ctx)]
+        (let [changes (update-keys (or (:changes args) {}) keyword)
+              r (if (seq changes) (world/set-params! w changes) (world/params w))]
+          {:data (if (:error r) r {:params r}) :error? (contains? r :error)})
+        {:data {:error "no world"} :error? true})
 
       "eval"
       (if (string? (:code args))

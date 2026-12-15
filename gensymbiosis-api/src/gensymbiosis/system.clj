@@ -13,6 +13,7 @@
             [gensymbiosis.page :as page]
             [gensymbiosis.playground :as playground]
             [gensymbiosis.portals :as portals]
+            [gensymbiosis.world :as world]
             [gensymbiosis.http.router :as router]
             [gensymbiosis.store :as store]
             [ring.adapter.jetty :as jetty]))
@@ -23,18 +24,47 @@
   (reset! handler (router/app system @middleware))
   system)
 
+(def census-points
+  "How much of the world's history goes to pages with each census."
+  120)
+
+(defn census-message
+  "What pages get every tick: how the world is doing now, and lately."
+  [s]
+  {:kind    :census
+   :census  (world/census-of s)
+   :history (mapv (juxt :S :I :R :viruses) (take-last census-points (:history s)))})
+
+(defn connect-world!
+  "Wire the world to the pages and the portals: a census every tick while
+  anyone is watching, organisms leaving through a random portal now and
+  then, and organisms that fall into a portal coming in."
+  [w pg ps]
+  (world/on-tick! w (fn [s] (when (page/watched? pg) (page/emit! pg (census-message s)))))
+  (world/can-migrate! w #(and (page/watched? pg) (seq (portals/portals ps))))
+  (world/on-emigrate! w (fn [o]
+                          (when-let [p (some-> (portals/portals ps) seq rand-nth)]
+                            (page/emit! pg {:kind   :emerge
+                                            :portal (:id p)
+                                            :motes  [{:r        (if (= :host (:kind o)) 1.8 0.9)
+                                                      :hue      (:hue o)
+                                                      :organism (world/public o)}]}))))
+  (portals/on-intake! ps (fn [portal-id organisms] (world/arrive! w portal-id organisms)))
+  w)
+
 (defn- open-journal
   "With a database configured: replay its journal into the genome and the
   habitat, then keep recording. Returns the journal handle, or nil."
-  [db-config genome hab pg ps]
+  [db-config genome hab pg ps w]
   (when-let [db (db/connect db-config)]
-    (let [{:keys [events versions broken world? program?]} (journal/replay! db genome hab pg ps)]
+    (let [{:keys [events versions broken world? program? life?]} (journal/replay! db genome hab pg ps w)]
       (log/info "XTDB journal replayed:" events "events," versions "versions"
                 (if world? "and the habitat's world" "(no saved world)")
-                (if program? "and the page's program" "(no saved page program)"))
+                (if program? "and the page's program" "(no saved page program)")
+                (if life? "and the hosts and viruses" "(no saved hosts and viruses)"))
       (when (seq broken)
         (log/warn "These versions no longer compile and can't be called:" broken)))
-    (journal/start! db genome hab pg ps)))
+    (journal/start! db genome hab pg ps w)))
 
 (defn init
   "Everything except the HTTP server. Handy for tests."
@@ -44,19 +74,22 @@
         hab    (habitat/start! (habitat/create genome))
         pg     (page/create)
         ps     (portals/create pg)
-        _      (portals/reset-portals! ps)]
+        _      (portals/reset-portals! ps)
+        w      (connect-world! (world/create) pg ps)]
     (-> {:config     config
          :store      (store/create (:store config))
          :genome     genome
          :habitat    hab
          :page       pg
          :portals    ps
-         :journal    (open-journal (:db config) genome hab pg ps)
+         :world      w
+         :journal    (open-journal (:db config) genome hab pg ps w)
          :middleware (atom [])
          :handler    (atom nil)}
         playground/install!
         rebuild-handler!
-        (doto (-> :portals portals/start!)))))
+        (doto (-> :portals portals/start!))
+        (doto (-> :world world/start!)))))
 
 (defn loopback? [host]
   (contains? #{"127.0.0.1" "localhost" "::1"} host))
@@ -79,6 +112,7 @@
     (.stop ^org.eclipse.jetty.server.Server server))
   (playground/stop-all!)
   (some-> (:portals system) portals/stop!)
+  (some-> (:world system) world/stop!)
   (some-> journal journal/stop!)
   (some-> habitat habitat/stop!)
   (dissoc system :server))

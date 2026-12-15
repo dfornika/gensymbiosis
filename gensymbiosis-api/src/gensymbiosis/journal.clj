@@ -9,29 +9,39 @@
 
   Portals are kept too: the set of portals whenever it changes, and the
   motes that go through them, in batches, so the `past` portal can send
-  back motes from before a restart."
+  back motes from before a restart.
+
+  So is the world of hosts and viruses (gensymbiosis.world): a snapshot of
+  everyone alive, and their lineage, every minute or so."
   (:require [clojure.core.async :as a]
             [clojure.tools.logging :as log]
             [gensymbiosis.db :as db]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.page :as page]
-            [gensymbiosis.portals :as portals]))
+            [gensymbiosis.portals :as portals]
+            [gensymbiosis.world :as world]))
 
 (def world-save-ms
   "How often the habitat's world is saved, if it changed."
   5000)
 
+(def life-save-ms
+  "How often the hosts and viruses are saved."
+  60000)
+
 (defn replay!
   "Rebuild the genome and the world from the journal. Returns a summary:
   {:events n :versions n :broken [names...] :world? bool :program? bool
-   :portals? bool :passages n}."
-  [db genome hab pg ps]
+   :portals? bool :passages n :life? bool}."
+  ([db genome hab pg ps] (replay! db genome hab pg ps nil))
+  ([db genome hab pg ps w]
   (let [events   (db/journal db)
         world    (volatile! nil)
         program  (volatile! nil)
         ports    (volatile! nil)
         passages (volatile! [])
+        life     (volatile! nil)
         broken   (volatile! [])]
     (doseq [{:keys [kind name] :as e} events]
       (case kind
@@ -41,6 +51,7 @@
         :world    (vreset! world (:world e))
         :page     (vreset! program e)
         :portals  (vreset! ports e)
+        :life     (vreset! life (:world e))
         :passages (vswap! passages #(into (if (> (count %) (* 2 portals/history-size))
                                             (subvec % (- (count %) portals/history-size))
                                             %)
@@ -55,13 +66,17 @@
         (let [r (portals/restore! ps portals auto?)]
           (when (:error r) (log/warn "Saved portals didn't load:" (:error r)))))
       (portals/restore-history! ps @passages))
+    (when (and w @life)
+      (when-not (world/restore! w @life)
+        (log/warn "The saved hosts and viruses didn't load")))
     {:events   (count events)
      :versions (count (filter #(= :define (:kind %)) events))
      :broken   @broken
      :world?   (some? @world)
      :program? (some? @program)
      :portals? (some? @ports)
-     :passages (count @passages)}))
+     :passages (count @passages)
+     :life?    (some? @life)})))
 
 (defn- append! [db event]
   (try
@@ -79,7 +94,8 @@
 (defn start!
   "Write every new define and rollback to the journal, and save the world
   every few seconds while it changes. Returns a handle for stop!."
-  [db genome hab pg ps]
+  ([db genome hab pg ps] (start! db genome hab pg ps nil))
+  ([db genome hab pg ps w]
   (let [k       (keyword "gensymbiosis.journal" (str (gensym "record")))
         stop    (a/chan)
         pending (atom [])]
@@ -100,7 +116,8 @@
                    (doseq [entry (drop before (:log new))]
                      (record-log-entry! db (:defs new) entry)))))
     (a/thread
-      (loop [saved (:world (habitat/snapshot hab))]
+      (loop [saved (:world (habitat/snapshot hab))
+             life-at (System/currentTimeMillis)]
         (let [[_ ch] (a/alts!! [stop (a/timeout world-save-ms)])]
           (when-not (= ch stop)
             (let [world (:world (habitat/snapshot hab))]
@@ -109,12 +126,17 @@
               (let [[batch] (reset-vals! pending [])]
                 (when (seq batch)
                   (append! db {:kind :passages :entries (vec (take-last portals/history-size batch))})))
-              (recur world))))))
-    {:db db :genome genome :habitat hab :page pg :portals ps :pending pending :watch-key k :stop stop}))
+              (let [now (System/currentTimeMillis)
+                    due? (and w (>= (- now life-at) life-save-ms))]
+                (when due?
+                  (append! db {:kind :life :world (world/saveable (world/state w))}))
+                (recur world (if due? now life-at))))))))
+    {:db db :genome genome :habitat hab :page pg :portals ps :world w
+     :pending pending :watch-key k :stop stop})))
 
 (defn stop!
   "Stop recording, saving the world one last time."
-  [{:keys [db genome habitat page portals pending watch-key stop]}]
+  [{:keys [db genome habitat page portals pending watch-key stop] w :world}]
   (remove-watch (:state genome) watch-key)
   (remove-watch (:state page) watch-key)
   (when portals
@@ -124,4 +146,6 @@
   (let [[batch] (reset-vals! pending [])]
     (when (seq batch)
       (append! db {:kind :passages :entries (vec (take-last portals/history-size batch))})))
+  (when w
+    (append! db {:kind :life :world (world/saveable (world/state w))}))
   (append! db {:kind :world :world (:world (habitat/snapshot habitat))}))

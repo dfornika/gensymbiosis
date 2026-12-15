@@ -28,8 +28,10 @@
 ;; page/... reaches past the program: page/db, page/set-setting!,
 ;; page/cell, page/set-cell!, page/send! (code for the server to eval),
 ;; page/report! (data for it), page/every!, page/stop!, page/log!,
-;; page/read (EDN text to data) and page/compile (source text to a
-;; function, cached). The code view's server tab goes the other way.
+;; page/read (EDN text to data), page/compile (source text to a
+;; function, cached) and page/census (the server's count of its hosts and
+;; viruses). life/... is the gene code they live by (see the life cell).
+;; The code view's server tab goes the other way.
 
 (def schema
   {:setting/id {:db/unique :db.unique/identity}
@@ -109,16 +111,17 @@
 
 (defn mote->data
   "A mote as plain data, for the trip to the server."
-  [{:mote/keys [r hue vx vy notes form gen]}]
+  [{:mote/keys [r hue vx vy notes form gen organism]}]
   (cond-> {:r r :vx vx :vy vy}
-    hue   (assoc :hue hue)
-    notes (assoc :notes notes)
-    form  (assoc :form (page/read form))
-    gen   (assoc :gen gen)))
+    hue      (assoc :hue hue)
+    notes    (assoc :notes notes)
+    form     (assoc :form (page/read form))
+    gen      (assoc :gen gen)
+    organism (assoc :organism organism)))
 
 (defn data->mote
   "Plain data back into a mote, at x, y. It keeps its heading."
-  [x y t {:keys [r hue vx vy notes form gen]}]
+  [x y t {:keys [r hue vx vy notes form gen organism]}]
   (let [v     (Math/hypot (or vx 0) (or vy 0))
         a     (* 2 Math/PI (rand))
         scale (if (> v 0.4) (/ 0.4 v) 1)
@@ -127,7 +130,8 @@
       hue         (assoc :mote/hue hue)
       (seq notes) (assoc :mote/notes (vec notes))
       form        (assoc :mote/form (pr-str form))
-      gen         (assoc :mote/gen gen))))
+      gen         (assoc :mote/gen gen)
+      organism    (assoc :mote/organism organism))))
 
 (defn emerge [db {:keys [portal motes t]}]
   (when-let [p (d/entity db [:portal/id portal])]
@@ -177,11 +181,100 @@
                   {:shape :circle :x ox :y oy :r (* 0.15 r) :color c :alpha 0.9}]))
              ps))))
 
+;; == life ==
+;; Hosts and (computer) viruses, from the world that lives on the server.
+;; Now and then one comes out of a portal, a mote carrying an :organism;
+;; one that falls into a portal goes back into the server's world. Here
+;; they drift, and a virus that touches a host that isn't infected or
+;; immune infects it, splicing its genes into the host's genome, as on the
+;; server. A host is a disc in its family's colour with a ring for its
+;; state: green susceptible, red infected, blue recovered. A virus is a
+;; small square. life/... is the server's gene code (life/express,
+;; life/splice, life/mutate ...), and page/census is the server's count of
+;; its world, drawn as the chart in the corner.
+
+(def state-hues {:S 130 :I 0 :R 210})
+
+(def max-organisms 40)
+
+(defn organisms [db]
+  (d/q '[:find [(pull ?e [:db/id :mote/x :mote/y :mote/r :mote/organism]) ...]
+         :where [?e :mote/organism]] db))
+
+(defn touching? [a b {:keys [width height settings]}]
+  (< (Math/hypot (* width (- (:mote/x a) (:mote/x b))) (* height (- (:mote/y a) (:mote/y b))))
+     (* 2 (or (:size settings) 5) (+ (:mote/r a) (:mote/r b)))))
+
+(defn infect
+  "A virus's genes into a host's genome, at a random place."
+  [host virus]
+  (let [genes (:genome virus)]
+    (assoc host
+           :state :I
+           :genome (life/splice (:genome host) genes (rand-int (inc (count (:genome host)))))
+           :infection {:virus (:id virus) :genes genes})))
+
+(defn infections
+  "Viruses touching susceptible hosts: each infects one, and is used up.
+  -> {:tx [...] :notes [...]}"
+  [db frame]
+  (let [os      (organisms db)
+        hosts   (filter #(and (= :host (:kind (:mote/organism %)))
+                              (not (#{:I :R} (:state (:mote/organism %))))) os)
+        viruses (filter #(= :virus (:kind (:mote/organism %))) os)
+        pairs   (loop [vs viruses free (set hosts) acc []]
+                  (if-let [[v & more] (seq vs)]
+                    (if-let [h (first (filter #(touching? v % frame) free))]
+                      (recur more (disj free h) (conj acc [h v]))
+                      (recur more free acc))
+                    acc))]
+    {:tx    (vec (mapcat (fn [[h v]]
+                           [{:db/id (:db/id h) :mote/organism (infect (:mote/organism h) (:mote/organism v))}
+                            [:db/retractEntity (:db/id v)]])
+                         pairs))
+     :notes (when (seq pairs) ["C3"])}))
+
+(defn crowd
+  "Retract the oldest organisms past max-organisms."
+  [db]
+  (let [os (sort-by :db/id (organisms db))]
+    (for [o (drop-last max-organisms os)] [:db/retractEntity (:db/id o)])))
+
+(defn draw-organism [{:mote/keys [x y vx vy r organism]} {:keys [width height settings]}]
+  (let [px (* x width) py (* y height)
+        size (:size settings)
+        c  (hsl (or (:hue organism) 0) 0.75 0.6)]
+    (if (= :virus (:kind organism))
+      (let [s (* 1.6 size r)]
+        [{:shape :rect :x (- px (/ s 2)) :y (- py (/ s 2)) :w s :h s :color c :alpha 0.95}])
+      (let [radius (* size r)]
+        [{:shape :circle :x px :y py :r (* 2.2 radius) :color c :alpha 0.12}
+         {:shape :circle :x px :y py :r radius :color c :alpha 0.95}
+         {:shape :ring :x px :y py :r (* 1.4 radius) :width 2
+          :color (hsl (get state-hues (or (:state organism) :S) 130) 0.9 0.55) :alpha 0.9}]))))
+
+(defn draw-census
+  "The server's census, lately: susceptible, infected and recovered hosts,
+  and free viruses, as lines in the bottom-left corner."
+  [{:keys [height]}]
+  (when-let [{:keys [history]} (page/census)]
+    (let [rows   (take-last 60 history)
+          top    (max 1 (reduce max 1 (map #(reduce max 1 %) rows)))
+          w 180 h 56 x0 12 y0 (- height 12)
+          px     (fn [i] (+ x0 (* w (/ i (max 1 (dec (count rows)))))))
+          py     (fn [v] (- y0 (* h (/ v top))))]
+      (concat
+       [{:shape :rect :x (- x0 6) :y (- y0 h 6) :w (+ w 12) :h (+ h 12) :color 0x000000 :alpha 0.35}]
+       (for [[k hue] [[0 130] [1 0] [2 210] [3 300]]
+             [i [a b]] (map-indexed vector (partition 2 1 rows))]
+         {:shape :line :x1 (px i) :y1 (py (nth a k)) :x2 (px (inc i)) :y2 (py (nth b k))
+          :width 2 :color (hsl hue 0.8 0.6) :alpha 0.9})))))
+
 ;; == step ==
 ;; Move every mote, bounce it off the edges, and sing on each bounce (a
 ;; mote with a melody sings the next note of it). A mote in a portal's
-;; mouth is thrown in. The number of motes drifts one per frame toward the
-;; Motes slider.
+;; mouth is thrown in. Viruses infect the hosts they touch. The number of
+;; plain motes drifts one per frame toward the Motes slider.
 
 (defn motes [db]
   (d/q '[:find [(pull ?e [*]) ...] :where [?e :mote/x]] db))
@@ -196,6 +289,7 @@
   (let [ms     (motes db)
         ps     (portals db)
         speed  (:speed settings)
+        sick   (infections db frame)
         moved  (for [{:keys [db/id mote/x mote/y mote/vx mote/vy mote/notes] :as m} ms]
                  (if-let [p (falls-into ps m frame)]
                    {:tx [:db/retractEntity id] :throw [(:portal/id p) (mote->data m)]}
@@ -205,13 +299,16 @@
                      {:tx   (cond-> {:db/id id :mote/x x :mote/y y :mote/vx vx :mote/vy vy}
                               (and hit (seq notes)) (assoc :mote/notes (conj (vec (rest notes)) (first notes))))
                       :note (when hit (or (first notes) (note-at (* y height) height)))})))
-        extra  (- (count ms) (int (:count settings)))]
+        plain  (remove :mote/organism ms)
+        extra  (- (count plain) (int (:count settings)))]
     {:tx    (concat (map :tx moved)
+                    (:tx sick)
+                    (crowd db)
                     (cond
-                      (pos? extra) [[:db/retractEntity (:db/id (first ms))]]
+                      (pos? extra) [[:db/retractEntity (:db/id (first plain))]]
                       (neg? extra) [(new-mote (rand) (rand))]
                       :else        []))
-     :notes (keep :note moved)
+     :notes (concat (keep :note moved) (:notes sick))
      :throw (for [[portal thrown] (group-by first (keep :throw moved))]
               {:portal portal :motes (mapv second thrown)})}))
 
@@ -219,21 +316,25 @@
 ;; The portals, then each mote as a soft halo and a bright core, coloured
 ;; by its speed (and by its own hue, once a portal has given it one). A
 ;; mote with a program of its own runs it every frame to pulse and shift.
+;; Hosts and viruses are drawn as the life cell says, over the census.
 
 (defn draw [db {:keys [t width height settings] :as frame}]
   (let [hue  (:hue settings)
         size (:size settings)]
     (concat
      (draw-portals db frame)
-     (for [{:mote/keys [x y vx vy r form] mote-hue :mote/hue} (motes db)
+     (draw-census frame)
+     (for [{:mote/keys [x y vx vy r form organism] mote-hue :mote/hue :as m} (motes db)
            :let [own    (animate form t)
                  colour (mote-colour (+ (or mote-hue hue) (:hue own)) (* 4 (Math/hypot vx vy)))
                  px     (* x width)
                  py     (* y height)
                  radius (* size r (:r own))
                  alpha  (:alpha own)]
-           shape [{:shape :circle :x px :y py :r (* 3 radius) :color colour :alpha 0.1}
-                  {:shape :circle :x px :y py :r radius :color colour :alpha alpha}]]
+           shape (if organism
+                   (draw-organism m frame)
+                   [{:shape :circle :x px :y py :r (* 3 radius) :color colour :alpha 0.1}
+                    {:shape :circle :x px :y py :r radius :color colour :alpha alpha}])]
        shape))))
 
 ;; == tap ==

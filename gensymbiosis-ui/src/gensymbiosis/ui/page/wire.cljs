@@ -77,6 +77,8 @@
       "emerge"  (try
                   (engine/emerge! (get m "portal") (cljs.reader/read-string (get m "motes")))
                   (catch :default _ nil))
+      "census"  (engine/set-census! {:census  (into {} (for [[k v] (get m "census")] [(keyword k) v]))
+                                     :history (get m "history")})
       "reset"   (do (engine/reset-here!)
                     (console/add! :note "the server reset every page"))
       "result"  (do (when (seq (get m "out")) (console/add! :out (get m "out")))

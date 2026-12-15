@@ -4,6 +4,7 @@
   program, are in gensymbiosis.page.cells, shared with the server.)"
   (:require [datascript.core :as d]
             [gensymbiosis.page.cells :as cells]
+            [gensymbiosis.life.genes :as genes]
             [sci.core :as sci]))
 
 (def parse cells/parse)
@@ -36,27 +37,37 @@
    'touch d/touch 'datoms d/datoms 'entid d/entid
    'db-with d/db-with 'empty-db d/empty-db 'tempid d/tempid})
 
+(def life-ns
+  "The server's gene code, for the page to use on the organisms that come
+  out of its portals."
+  {'express genes/express 'splice genes/splice 'mutate genes/mutate
+   'crossover genes/crossover 'random-gene genes/random-gene
+   'dud? genes/dud? 'similarity genes/similarity 'describe genes/describe
+   'excise genes/excise})
+
 (def page-names
   "Every helper the engine puts in `page`. A context made without the
   engine (in tests, say) gets do-nothing stand-ins, so a program that
   mentions them still evaluates."
   '[db transact! settings set-setting! cells cell set-cell! log! send! report!
-    every! stop! stop-all! read compile])
+    every! stop! stop-all! read compile census])
 
 (defn- stand-ins []
   (into {} (for [n page-names] [n (fn [& _] nil)])))
 
 (defn context
   "A fresh SCI context for a program: plain Clojure, datascript.core as
-  `d`, JavaScript's Math, `hsl`, and `page-ns` (the engine's helpers for
-  reaching the page and the server) as `page`."
+  `d`, JavaScript's Math, `hsl`, the gene code as `life`, and `page-ns`
+  (the engine's helpers for reaching the page and the server) as `page`."
   ([] (context {}))
   ([page-ns]
    (sci/init {:namespaces {'datascript.core datascript-ns
                            'gensymbiosis.page (merge (stand-ins) page-ns)
+                           'gensymbiosis.life life-ns
                            'user            {'hsl hsl}}
               :aliases    {'d 'datascript.core
-                           'page 'gensymbiosis.page}
+                           'page 'gensymbiosis.page
+                           'life 'gensymbiosis.life}
               :classes    {'Math js/Math}})))
 
 (defn describe-error [e]

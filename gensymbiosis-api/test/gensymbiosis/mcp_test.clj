@@ -3,13 +3,15 @@
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.mcp :as mcp]
-            [gensymbiosis.store :as store]))
+            [gensymbiosis.store :as store]
+            [gensymbiosis.world :as world]))
 
 (defn- ctx []
   (let [genome (evolve/create {:timeout-ms 500})]
     {:genome genome
      :habitat (habitat/start! (habitat/create genome))
      :store (store/create {:initial {:greeting "Hello"}})
+     :world (world/create)
      :equiv =
      :encode pr-str}))
 
@@ -45,7 +47,8 @@
 
 (deftest tools-list
   (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"
-           "list_starters" "load_starter" "habitat" "habitat_event" "set_world" "eval"}
+           "list_starters" "load_starter" "habitat" "habitat_event" "set_world" "eval"
+           "census" "sample" "organism" "express" "phylogeny" "release" "vaccinate" "cull" "life_params"}
          (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
 
 (deftest driving-the-genome
@@ -116,3 +119,26 @@
   (is (= {:value "3" :out ""} (:structuredContent (tool (ctx) "eval" {:code "(+ 1 2)"}))))
   (is (:isError (tool (ctx) "eval" {:code "(/ 1 0)"})))
   (is (:isError (tool (ctx) "eval" {}))))
+
+(deftest watching-the-world-of-hosts-and-viruses
+  (let [c (ctx)]
+    (dotimes [_ 30] (world/tick! (:world c)))
+    (testing "census, with its history as rows"
+      (let [r (:structuredContent (tool c "census" {}))]
+        (is (= 30 (get-in r [:census :tick])))
+        (is (vector? (get-in r [:history :rows])))))
+    (testing "sampling and reading genomes"
+      (let [[o] (:organisms (:structuredContent (tool c "sample" {:kind "host" :n 1})))]
+        (is (string? (:genome o)))
+        (is (= (:id o) (:id (:structuredContent (tool c "organism" {:id (:id o)})))))))
+    (testing "expressing a genome by hand, duds named"
+      (let [r (:structuredContent (tool c "express" {:genome "[(map inc) (eval 1) (tag (> 6) :divide)]" :inputs [5 6]}))]
+        (is (= [6 7 :divide] (map #(if (string? %) (keyword (subs % 1)) %) (:out r))))
+        (is (seq (:duds r)))))
+    (testing "interventions"
+      (is (true? (:isError (tool c "release" {:kind "host" :genome "[(eval 1)]"}))))
+      (is (false? (:isError (tool c "release" {:kind "virus" :genome "[(tag odd? :virion)]"}))))
+      (is (false? (:isError (tool c "vaccinate" {:virus "[(tag odd? :virion)]" :share 0.5}))))
+      (is (true? (:isError (tool c "life_params" {:changes {:nonsense 1}})))))
+    (testing "a tree of the viruses"
+      (is (re-find #";$" (-> (tool c "phylogeny" {:kind "virus"}) :structuredContent :newick))))))

@@ -318,19 +318,28 @@
   (when-let [conn (:conn @!run)]
     (sync-portals! conn (vec portals))))
 
+(defonce !census (atom nil))
+
+(defn set-census!
+  "The server's latest count of its world of hosts and viruses,
+  {:census {...} :history [[S I R viruses] ...]}."
+  [c]
+  (reset! !census c))
+
 (defn counts
-  "For the browser tests: how many motes and portals are in the world,
-  where each portal's mouth is, and the portal traffic."
+  "For the browser tests: how many motes, organisms and portals are in the
+  world, where each portal's mouth is, and the portal traffic."
   []
   (merge
    @!traffic
    (if-let [conn (:conn @!run)]
      {:motes   (count (d/q '[:find ?e :where [?e :mote/x]] @conn))
+      :organisms (count (d/q '[:find ?e :where [?e :mote/organism]] @conn))
       :portals (count (d/q '[:find ?e :where [?e :portal/id]] @conn))
       :where   (into {} (for [[id x y] (d/q '[:find ?id ?x ?y :where [?e :portal/id ?id]
                                               [?e :portal/x ?x] [?e :portal/y ?y]] @conn)]
                           [id [x y]]))}
-     {:motes 0 :portals 0 :where {}})))
+     {:motes 0 :organisms 0 :portals 0 :where {}})))
 
 (defn frame!
   "One frame: step, then draw. Returns {:shapes [...] :notes [...]
@@ -479,7 +488,8 @@
    'stop!        stop-timer!
    'stop-all!    stop-timers!
    'read         read-edn
-   'compile      compile-source})
+   'compile      compile-source
+   'census       (fn [] @!census)})
 
 (defn eval-pushed!
   "Evaluate code (text) in the running program's context, as the server
