@@ -172,10 +172,10 @@ try {
   let linked = false;
   for (let i = 0; i < 30 && !linked; i++) {
     const { portals } = await (await fetch(`${base}/api/portals`, { headers: { accept: 'application/json' } })).json();
-    linked = portals.includes(':to "p3"');
+    linked = portals.includes(':to "p3"') && (await page.getByLabel('p1 leads to').inputValue()) === 'p3';
     if (!linked) await page.waitForTimeout(500);
   }
-  check(linked && (await page.getByLabel('p1 leads to').inputValue()) === 'p3', 'one portal can lead into another');
+  check(linked, 'one portal can lead into another');
   await page.getByRole('button', { name: 'Remove p3' }).click();
   await worldIn(watcher, (w) => w.portals === 2, 'and portals can be removed');
 
