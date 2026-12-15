@@ -169,8 +169,13 @@ try {
   await worldIn(page, (w) => w.portals === 3, 'Add portal puts a new portal on the canvas');
   await worldIn(watcher, (w) => w.portals === 3, 'and on the other page');
   await page.getByLabel('p1 leads to').selectOption('p3');
-  await page.getByLabel('p1 leads to').locator('option:checked', { hasText: 'p3' }).waitFor({ timeout: 15000 });
-  check(true, 'one portal can lead into another');
+  let linked = false;
+  for (let i = 0; i < 30 && !linked; i++) {
+    const { portals } = await (await fetch(`${base}/api/portals`, { headers: { accept: 'application/json' } })).json();
+    linked = portals.includes(':to "p3"');
+    if (!linked) await page.waitForTimeout(500);
+  }
+  check(linked && (await page.getByLabel('p1 leads to').inputValue()) === 'p3', 'one portal can lead into another');
   await page.getByRole('button', { name: 'Remove p3' }).click();
   await worldIn(watcher, (w) => w.portals === 2, 'and portals can be removed');
 
