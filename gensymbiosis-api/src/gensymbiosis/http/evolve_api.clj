@@ -8,7 +8,7 @@
            [java.security MessageDigest]))
 
 (def def-name-schema
-  [:re {:description "lower-case letters, digits and dashes"} #"^[a-z][a-z0-9-]{0,62}$"])
+  [:re {:description "lower-case letters, digits and dashes"} evolve/name-pattern])
 
 (defn- constant-time= [^String a ^String b]
   (MessageDigest/isEqual (.getBytes a StandardCharsets/UTF_8)
@@ -30,14 +30,12 @@
 
           :else (handler request))))))
 
-(def max-examples 50)
-
 (def define-body-schema
   [:map
    [:source :string]
    [:examples {:optional true
                :description "Each {input, output} pair must hold for the new version to go live."}
-    [:vector {:max max-examples}
+    [:vector {:max evolve/max-examples}
      [:map
       [:input {:optional true} :any]
       [:output :any]]]]])

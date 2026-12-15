@@ -1,0 +1,87 @@
+(ns gensymbiosis.mcp-test
+  (:require [clojure.test :refer [deftest is testing]]
+            [gensymbiosis.evolve :as evolve]
+            [gensymbiosis.mcp :as mcp]
+            [gensymbiosis.store :as store]))
+
+(defn- ctx []
+  {:genome (evolve/create {:timeout-ms 500})
+   :store (store/create {:initial {:greeting "Hello"}})
+   :equiv =
+   :encode pr-str})
+
+(defn- rpc [ctx method params]
+  (mcp/handle ctx {:jsonrpc "2.0" :id 1 :method method :params params}))
+
+(defn- tool [ctx tool-name args]
+  (:result (rpc ctx "tools/call" {:name tool-name :arguments args})))
+
+(deftest lifecycle
+  (let [c (ctx)]
+    (testing "initialize answers with the client's protocol version when supported"
+      (let [r (:result (rpc c "initialize" {:protocolVersion "2025-06-18" :capabilities {}
+                                            :clientInfo {:name "test" :version "0"}}))]
+        (is (= "2025-06-18" (:protocolVersion r)))
+        (is (= {:tools {:listChanged false}} (:capabilities r)))
+        (is (= "gensymbiosis" (-> r :serverInfo :name)))))
+    (testing "and with its own newest version otherwise"
+      (is (= (first mcp/supported-protocol-versions)
+             (-> (rpc c "initialize" {:protocolVersion "1999-01-01"}) :result :protocolVersion))))
+    (testing "notifications get no answer"
+      (is (nil? (mcp/handle c {:jsonrpc "2.0" :method "notifications/initialized"}))))
+    (testing "ping, unknown methods, malformed messages"
+      (is (= {:jsonrpc "2.0" :id 1 :result {}} (rpc c "ping" nil)))
+      (is (= -32601 (-> (rpc c "resources/list" {}) :error :code)))
+      (is (= -32600 (-> (mcp/handle c {:id 3 :method "ping"}) :error :code)))
+      (is (= -32600 (-> (mcp/handle c "nonsense") :error :code))))
+    (testing "batches"
+      (is (= [1 2] (map :id (mcp/handle-payload c [{:jsonrpc "2.0" :id 1 :method "ping"}
+                                                   {:jsonrpc "2.0" :method "notifications/initialized"}
+                                                   {:jsonrpc "2.0" :id 2 :method "ping"}]))))
+      (is (nil? (mcp/handle-payload c [{:jsonrpc "2.0" :method "notifications/initialized"}]))))))
+
+(deftest tools-list
+  (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"}
+         (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
+
+(deftest driving-the-genome
+  (let [c (ctx)]
+    (testing "define with passing examples"
+      (let [r (tool c "define" {:name "greet"
+                                :source "(fn [{:keys [body state]}] (str (:greeting state) \", \" (:who body)))"
+                                :examples [{:input {:body {:who "Dan"} :state {:greeting "Hi"}} :output "Hi, Dan"}]})]
+        (is (false? (:isError r)))
+        (is (= {:name "greet" :version 1} (:structuredContent r)))
+        (is (= "{:name \"greet\", :version 1}" (-> r :content first :text)))))
+
+    (testing "call sees the real app state"
+      (is (= {:result "Hello, Dan"} (:structuredContent (tool c "call" {:name "greet" :body {:who "Dan"}})))))
+
+    (testing "query params arrive with keyword keys, like over HTTP"
+      (tool c "define" {:name "q" :source "(fn [{:keys [query-params]}] (:x query-params))"})
+      (is (= {:result "1"} (:structuredContent (tool c "call" {:name "q" :query_params {:x "1"}})))))
+
+    (testing "failing examples are a tool error, and change nothing"
+      (let [r (tool c "define" {:name "greet" :source "(fn [_] \"nope\")"
+                                :examples [{:input {} :output "Hi, Dan"}]})]
+        (is (true? (:isError r)))
+        (is (= "1 of 1 examples failed" (-> r :structuredContent :error))))
+      (is (= 1 (-> (tool c "get_definition" {:name "greet"}) :structuredContent :active))))
+
+    (testing "guard failures and bad arguments are tool errors"
+      (is (true? (:isError (tool c "define" {:name "evil" :source "(fn [_] (System/exit 1))"}))))
+      (is (true? (:isError (tool c "define" {:name "Bad Name" :source "(fn [x] x)"}))))
+      (is (true? (:isError (tool c "define" {:name "x" :source "(fn [x] x)" :examples [{:input 1}]}))))
+      (is (true? (:isError (tool c "call" {:name "missing"})))))
+
+    (testing "list, rollback, log"
+      (tool c "define" {:name "greet" :source "(fn [_] \"v2\")"})
+      (is (= {"greet" {:active 2 :versions 2} "q" {:active 1 :versions 1}}
+             (-> (tool c "list_definitions" {}) :structuredContent :definitions)))
+      (is (= {:name "greet" :version 1} (:structuredContent (tool c "rollback" {:name "greet"}))))
+      (is (= [[:define "greet"] [:define "q"] [:define "greet"] [:rollback "greet"]]
+             (map (juxt :event :name) (-> (tool c "log" {}) :structuredContent :events))))
+      (is (every? #(= "mcp" (:author %)) (-> (tool c "log" {}) :structuredContent :events))))
+
+    (testing "unknown tools are a protocol error"
+      (is (= -32602 (-> (rpc c "tools/call" {:name "format_disk" :arguments {}}) :error :code))))))
