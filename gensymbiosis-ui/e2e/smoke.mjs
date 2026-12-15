@@ -163,7 +163,7 @@ try {
   await worldIn(page, (w) => w.emerged > 0, 'and come back out of them, through the server', 30000);
   await worldIn(watcher, (w) => w.emerged > 0, 'in every open page');
 
-  await page.getByRole('tab', { name: 'portals', exact: true }).click();
+  await page.getByRole('tab', { name: 'portal list', exact: true }).click();
   await page.getByLabel('Portal kind').selectOption('split');
   await page.getByRole('button', { name: 'Add portal' }).click();
   await worldIn(page, (w) => w.portals === 3, 'Add portal puts a new portal on the canvas');

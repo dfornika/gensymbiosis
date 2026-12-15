@@ -258,10 +258,10 @@ their functions (up to six hops; a loop stops when it comes back round).
   `sin` and `cos` swap, `+` and `-` swap) and `past` (sends out a mote that
   went through some portal at least 30 seconds ago, from memory and, with
   XTDB, from before a restart). Or write your own.
-- **The server plays too.** While it's on (the checkbox in the portals
-  tab, or `(auto! true)`), every few seconds the server throws a mote from
+- **The server plays too.** While it's on (the checkbox in the portal
+  list tab, or `(auto! true)`), every few seconds the server throws a mote from
   its memory, or a new one, through a random portal on its own.
-- **Playing.** Drag a ring to move it. The code view's **portals** tab
+- **Playing.** Drag a ring to move it. The code view's **portal list** tab
   lists the portals, adds and removes them, links one into another, and
   shows and edits each one's code. From the server tab: `(portal-list)`,
   `(portal-kinds)`, `(add-portal! "breed")`, `(connect! "p1" "p3")`,

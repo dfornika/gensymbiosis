@@ -78,8 +78,8 @@
 ;; big ring) leaves this page, goes to the server as data, through the
 ;; portal's code, and comes out of the portal's far side (the small ring)
 ;; in every open page, changed: a new colour, a melody, a program of its
-;; own. Drag a ring to move it. The code view's portals tab adds, removes
-;; and links portals, and shows (and changes) their code.
+;; own. Drag a ring to move it. The code view's portal list tab adds,
+;; removes and links portals, and shows (and changes) their code.
 
 (def mouth
   "How big a portal's mouth is, as a fraction of the canvas."

@@ -1,6 +1,6 @@
 (ns gensymbiosis.ui.page.code-view
   "The code view: the page's own program, one cell at a time, in CodeMirror,
-  a server tab for sending code the other way, and a portals tab for the
+  a server tab for sending code the other way, and a portal list tab for the
   server's portals and their code. It slides in from the
   right, and its left edge drags to resize."
   (:require ["@codemirror/state" :refer [Prec]]
@@ -271,7 +271,7 @@
           ($ :button {:role "tab" :aria-selected portals?
                       :class (str "tab server-tab" (when portals? " selected"))
                       :on-click #(set-selected! ::portals)}
-             "portals"))
+             "portal list"))
        (when server? ($ server-pane))
        (when portals? ($ portals-pane))
        (when cell
