@@ -3,7 +3,7 @@
             [clojure.test :refer [deftest is testing]]
             [gensymbiosis.system :as system]
             [muuntaja.core :as m])
-  (:import [java.io ByteArrayInputStream InputStream]))
+  (:import [java.io InputStream]))
 
 (def token "test-token")
 
@@ -23,7 +23,7 @@
                             :uri path
                             :query-string query
                             :headers (merge {"accept" "application/json"} headers)}
-                     body (-> (assoc :body (ByteArrayInputStream. (m/encode "application/json" body)))
+                     body (-> (assoc :body (m/encode "application/json" body))
                               (assoc-in [:headers "content-type"] "application/json"))))]
      (update response :body #(if (instance? InputStream %) (m/decode "application/json" %) %)))))
 
