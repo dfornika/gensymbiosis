@@ -305,7 +305,7 @@
       (let [[ws q] (connect url {"Origin" (str "http://localhost:" port)})
             [ws2 q2] (connect url {})]
         (testing "the shared program arrives on connect"
-          (is (= 7 (count (read-string (:cells (next-message q #(= "program" (:type %)))))))))
+          (is (= 8 (count (read-string (:cells (next-message q #(= "program" (:type %)))))))))
         (next-message q2 #(= "program" (:type %)))
         (testing "the portals arrive on connect"
           (is (= ["p1" "p2"] (map :id (read-string (:portals (next-message q #(= "portals" (:type %)))))))))

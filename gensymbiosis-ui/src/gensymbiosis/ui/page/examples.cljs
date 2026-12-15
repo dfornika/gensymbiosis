@@ -57,4 +57,28 @@
 (page-eval!
   '(page/every! :ouroboros 2
      (fn []
-       (page/send! (list 'set-cell! \"draw\" (list 'nudge (page/cell \"draw\")))))))"}])
+       (page/send! (list 'set-cell! \"draw\" (list 'nudge (page/cell \"draw\")))))))"}
+
+   {:title "Portals: what's there, and a chain"
+    :code ";; Portals are functions on the server. Motes fall in on the page,
+;; come here as data, and go back out changed. This adds a breeding
+;; portal and feeds the prism into it: motes come out recoloured and
+;; carrying a little program, which the page runs to make them pulse.
+(let [{:keys [id]} (add-portal! \"breed\")]
+  (connect! \"p1\" id)
+  (portal-list))"}
+
+   {:title "Portals: write your own"
+    :code ";; Any guarded Clojure function of {:keys [mote past portal]} that
+;; returns a mote, a vector of motes, or nil (swallowed).
+(add-portal! {:source \"(fn [{:keys [mote]}]
+  (-> mote
+      (assoc :notes [\\\"C6\\\" \\\"G5\\\" \\\"E5\\\"])
+      (update :r #(* 0.6 (or % 1)))))\"
+              :x 0.5 :y 0.2 :ox 0.5 :oy 0.85})"}
+
+   {:title "Portals: throw from the server"
+    :code ";; The server drops motes in itself. With (auto! true), which Reset
+;; turns back on, it does this every few seconds on its own, often with
+;; motes that went through a portal a while ago.
+(throw! \"p2\" (vec (for [i (range 6)] {:r 1.5 :hue (* 60 i) :notes [\"C4\" \"E4\"]})))"}])

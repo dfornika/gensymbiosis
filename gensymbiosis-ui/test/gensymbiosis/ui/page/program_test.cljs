@@ -11,7 +11,8 @@
 (deftest the-known-good-program-is-whole
   (let [{:keys [values owners errors]} (program/evaluate program/known-good)]
     (is (= {} errors))
-    (is (= #{:schema :controls :background :setup :step :draw :tap} (set (keys values))))
+    (is (= #{:schema :controls :background :setup :step :draw :tap :emerge} (set (keys values))))
+    (is (= "portals" (:emerge owners)))
     (is (= "step" (:step owners)))
     (is (= "draw" (:draw owners)))
     (is (every? :id (:controls values)))))

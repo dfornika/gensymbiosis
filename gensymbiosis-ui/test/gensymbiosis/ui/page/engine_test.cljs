@@ -14,7 +14,7 @@
   (is (= 90 (motes)) "setup made the Motes slider's count")
   (is (= 90 (get-in @engine/!ui [:settings :count])))
   (let [{:keys [shapes background]} (engine/frame! (assoc size :dt 0.016))]
-    (is (= 180 (count shapes)) "a halo and a core per mote")
+    (is (= 190 (count shapes)) "two portals, then a halo and a core per mote")
     (is (number? background)))
   (testing "a tap throws a burst, and the count drifts back one per frame"
     (engine/tap! (assoc size :x 400 :y 300))
@@ -33,7 +33,7 @@
     (is (empty? shapes) "the frame that threw draws nothing")
     (is (re-find #"boom" (get-in @engine/!ui [:errors "draw"]))))
   (let [{:keys [shapes]} (engine/frame! (assoc size :dt 0.016))]
-    (is (= 180 (count shapes)) "the next frame uses the draw that worked"))
+    (is (= 190 (count shapes)) "the next frame uses the draw that worked"))
   (testing "the edited source is still what the code view shows"
     (is (re-find #"boom" (some #(when (= "draw" (:id %)) (:source %)) (:cells @engine/!ui)))))
   (testing "a cell that doesn't even read keeps the old hook too"

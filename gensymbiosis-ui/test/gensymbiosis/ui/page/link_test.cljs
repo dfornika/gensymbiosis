@@ -20,7 +20,7 @@
     @sent))
 
 (deftest the-known-good-program-is-shared-with-the-server
-  (is (= ["about" "palette" "controls" "setup" "step" "draw" "tap"] (mapv :id cells/known-good))))
+  (is (= ["about" "palette" "controls" "setup" "portals" "step" "draw" "tap"] (mapv :id cells/known-good)))))
 
 (deftest pushed-code-runs-in-the-program
   (engine/reset-page!)
@@ -34,7 +34,7 @@
     (is (= "server" (get-in @engine/!ui [:owners :draw]))))
   (testing "and lasts until the program loads again"
     (engine/apply-cell! "about" (cells/cell (:cells @engine/!ui) "about"))
-    (is (= 180 (count (:shapes (engine/frame! size)))))))
+    (is (= 190 (count (:shapes (engine/frame! size)))))))
 
 (deftest a-broken-push-is-only-an-error
   (engine/reset-page!)
@@ -44,7 +44,7 @@
   (engine/eval-pushed! "(defn draw [db f] (throw (ex-info \"possessed\" {})))")
   (engine/frame! size)
   (is (re-find #"possessed" (:text (peek @console/!log))) "the error goes to the console, not a cell")
-  (is (= 180 (count (:shapes (engine/frame! size)))) "and the draw that worked comes back"))
+  (is (= 190 (count (:shapes (engine/frame! size)))) "and the draw that worked comes back"))
 
 (deftest the-program-reaches-the-server-through-the-link
   (engine/reset-page!)

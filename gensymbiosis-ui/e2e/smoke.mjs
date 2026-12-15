@@ -28,12 +28,17 @@ try {
   const waitDrawn = (pred, what) =>
     page.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug().shapes)`, null, { timeout: 15000 })
       .then(() => check(true, what));
+  // The world: {motes, portals, where: {id: [x, y]}, thrown, emerged, shapes}.
+  const worldIn = (p, pred, what, timeout = 15000) =>
+    p.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug())`, null, { timeout })
+      .then(() => check(true, what));
+  const knownGood = (w) => w.portals === 2 && w.motes >= 80 && w.motes <= 100 && w.shapes > 150;
   await page.locator('[data-testid=stage] canvas').waitFor({ timeout: 15000 });
-  await waitDrawn((n) => n === 180, 'the known-good program draws its 90 motes');
+  await worldIn(page, knownGood, 'the known-good program draws its two portals and about 90 motes');
   check((await page.getByRole('slider', { name: 'Motes' }).inputValue()) === '90', 'its sliders come from the program');
 
   await page.locator('[data-testid=stage] canvas').click({ position: { x: 200, y: 200 } });
-  await waitDrawn((n) => n > 180, 'a click on the canvas throws a burst of motes');
+  await worldIn(page, (w) => w.motes > 96, 'a click on the canvas throws a burst of motes');
 
   await page.getByRole('button', { name: 'Code', exact: true }).click();
   await page.getByRole('tab', { name: 'draw', exact: true }).click();
@@ -52,7 +57,7 @@ try {
   await waitDrawn((n) => n === 1, 'code that throws shows its error and the last good code keeps running');
 
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
-  await waitDrawn((n) => n === 180, 'Reset goes back to the known-good program');
+  await worldIn(page, knownGood, 'Reset goes back to the known-good program');
   check((await page.getByRole('alert').count()) === 0, 'and clears the error');
 
   await page.getByRole('tab', { name: 'Workbench' }).click();
@@ -114,7 +119,7 @@ try {
   const shapesIn = (p, pred, what) =>
     p.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug().shapes)`, null, { timeout: 15000 })
       .then(() => check(true, what));
-  await shapesIn(watcher, (n) => n === 180, 'a second page, without the token, watches');
+  await worldIn(watcher, knownGood, 'a second page, without the token, watches');
   const slider = (p, label) => p.getByRole('slider', { name: label });
   const sliderIs = async (p, label, pred, what) => {
     for (let i = 0; i < 60; i++) {
@@ -153,9 +158,35 @@ try {
   await shapesIn(page, (n) => n === 1, 'an edit with the token runs here');
   await shapesIn(watcher, (n) => n === 1, 'and reaches the other page');
 
+  // Portals. Motes that drift into a ring go to the server and come back out.
+  await worldIn(page, (w) => w.thrown > 0, 'motes fall into portals on their own', 45000);
+  await worldIn(page, (w) => w.emerged > 0, 'and come back out of them, through the server', 30000);
+  await worldIn(watcher, (w) => w.emerged > 0, 'in every open page');
+
+  await page.getByRole('tab', { name: 'portals', exact: true }).click();
+  await page.getByLabel('Portal kind').selectOption('split');
+  await page.getByRole('button', { name: 'Add portal' }).click();
+  await worldIn(page, (w) => w.portals === 3, 'Add portal puts a new portal on the canvas');
+  await worldIn(watcher, (w) => w.portals === 3, 'and on the other page');
+  await page.getByLabel('p1 leads to').selectOption('p3');
+  await page.getByLabel('p1 leads to').locator('option:checked', { hasText: 'p3' }).waitFor({ timeout: 15000 });
+  check(true, 'one portal can lead into another');
+  await page.getByRole('button', { name: 'Remove p3' }).click();
+  await worldIn(watcher, (w) => w.portals === 2, 'and portals can be removed');
+
+  // Drag p1's ring across the canvas; the other page sees it move.
+  const canvas = page.locator('[data-testid=stage] canvas');
+  const box = await canvas.boundingBox();
+  const [px, py] = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().where.p1);
+  await page.mouse.move(box.x + px * box.width, box.y + py * box.height);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 0.5 * box.width, box.y + 0.5 * box.height, { steps: 8 });
+  await page.mouse.up();
+  await worldIn(watcher, (w) => Math.abs(w.where.p1[0] - 0.5) < 0.05, 'dragging a portal moves it in every page');
+
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
-  await shapesIn(page, (n) => n === 180, 'Reset puts this page back');
-  await shapesIn(watcher, (n) => n === 180, 'and the other page');
+  await worldIn(page, knownGood, 'Reset puts this page back');
+  await worldIn(watcher, (w) => w.portals === 2 && w.shapes > 150 && Math.abs(w.where.p1[0] - 0.22) < 0.01, 'and the other page, portals too');
   await sliderIs(watcher, 'Motes', (v) => v === '90', 'and the echo loop has stopped');
   await page.waitForTimeout(2500);
   await sliderIs(page, 'Motes', (v) => v === '90', 'and stays stopped');

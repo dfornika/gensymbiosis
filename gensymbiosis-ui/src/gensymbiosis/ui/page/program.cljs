@@ -56,7 +56,7 @@
 
 (def hooks
   "The names the page looks for."
-  '[schema controls background setup step draw tap])
+  '[schema controls background setup step draw tap emerge])
 
 (defn- lookup [ctx sym]
   (when-let [v (sci/eval-string* ctx (str "(resolve '" sym ")"))]
