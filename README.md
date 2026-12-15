@@ -138,6 +138,11 @@ npx shadow-cljs watch app       # dev build with hot reload
 # or: npx shadow-cljs release app   (optimized; what CI puts in the jar)
 ```
 
+Tests: `npm test` runs the ClojureScript unit tests in Node. `npm run e2e`
+drives the UI in headless Chrome against a running server with evolution on
+(`BASE_URL` and `TOKEN` env vars, defaults `http://127.0.0.1:8080` and
+`dev-token`); CI runs both.
+
 Then start the server (`(go)` in the REPL or `clojure -M:run`) and open
 http://127.0.0.1:8080/ui/. The build writes to
 `gensymbiosis-api/resources/public/ui/js/`, which git ignores; without it,

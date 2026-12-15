@@ -2,27 +2,9 @@
   "A small UI for watching and changing the genome while it runs."
   (:require [clojure.string :as str]
             [gensymbiosis.ui.api :as api]
+            [gensymbiosis.ui.util :refer [pretty parse-json on-text]]
             [uix.core :as uix :refer [defui $]]
             [uix.dom]))
-
-;; ---------------------------------------------------------------------------
-;; Helpers
-
-(defn pretty [x]
-  (js/JSON.stringify (clj->js x) nil 2))
-
-(defn parse-json
-  "{:value v} or {:error msg}. Blank text is {:value nil}."
-  [s]
-  (if (str/blank? s)
-    {:value nil}
-    (try
-      {:value (js->clj (js/JSON.parse s))}
-      (catch :default e
-        {:error (.-message e)}))))
-
-(defn- on-text [set!]
-  (fn [e] (set! (.. e -target -value))))
 
 (def token-key "gensymbiosis-token")
 
@@ -97,7 +79,7 @@
      ($ :span {:class (if live? "ok" "bad")} (if live? "● live" "○ reconnecting"))
      ($ :span {:class "spacer"})
      ($ :label {:style {:margin 0}} "Token")
-     ($ :input {:type "password" :value token :placeholder "needed to change anything"
+     ($ :input {:type "password" :value token :aria-label "Token" :placeholder "needed to change anything"
                 :style {:width "16rem"} :on-change (on-text set-token!)})))
 
 (defui def-list [{:keys [defs selected on-select]}]
@@ -113,8 +95,11 @@
                     :on-click #(on-select n)}
                ($ :span n)
                ($ :span (str "v" active "/" (count versions)))))))
-     ($ :div {:class "row"}
-        ($ :button {:class "quiet" :on-click #(on-select nil)} "New definition"))))
+     ;; With nothing selected, the editor on the right already is the
+     ;; new-definition form, so the button only shows when one is selected.
+     (when selected
+       ($ :div {:class "row"}
+          ($ :button {:class "quiet" :on-click #(on-select nil)} "New definition")))))
 
 (defui failures-table [{:keys [failures]}]
   ($ :table
@@ -151,6 +136,7 @@
         [examples set-examples!] (uix/use-state (if (seq (:examples active)) (pretty (:examples active)) ""))
         [result set-result!]     (uix/use-state nil)
         [busy? set-busy!]        (uix/use-state false)
+        {:keys [status body]}    result
         parsed                   (parse-json examples)
         submit!                  (fn []
                                    (set-busy! true)
@@ -163,11 +149,12 @@
        (when-not def-name
          ($ :<>
             ($ :label "Name")
-            ($ :input {:type "text" :value n :placeholder "word-count" :on-change (on-text set-n!)})))
+            ($ :input {:type "text" :value n :placeholder "word-count" :aria-label "Name"
+                       :on-change (on-text set-n!)})))
        ($ :label "Source: one form that evaluates to (fn [input] ...)")
-       ($ :textarea {:value source :rows 8 :on-change (on-text set-source!)})
+       ($ :textarea {:value source :rows 8 :aria-label "Source" :on-change (on-text set-source!)})
        ($ :label "Examples (JSON): [{\"input\": ..., \"output\": ...}]. The new version only goes live if all pass.")
-       ($ :textarea {:value examples :rows 4 :placeholder "[{\"input\": {\"body\": 2}, \"output\": 4}]"
+       ($ :textarea {:value examples :rows 4 :aria-label "Examples" :placeholder "[{\"input\": {\"body\": 2}, \"output\": 4}]"
                      :on-change (on-text set-examples!)})
        (when-let [e (:error parsed)] ($ :p {:class "bad"} (str "Examples aren't valid JSON: " e)))
        ($ :div {:class "row"}
@@ -175,7 +162,9 @@
                       :on-click submit!}
              (if busy? "Checking..." "Define"))
           (when (str/blank? token) ($ :span {:class "muted"} "Enter the token above to make changes.")))
-       ($ result-view result))))
+       (if (and status (< status 300))
+         ($ :p {:class "ok"} (str (:name body) " version " (:version body) " is live."))
+         ($ result-view result)))))
 
 (defui caller [{:keys [def-name]}]
   (let [[body set-body!]     (uix/use-state "")
@@ -189,7 +178,7 @@
     ($ :section
        ($ :h2 (str "Call " def-name))
        ($ :label "Body (JSON, sent with POST; leave blank to GET)")
-       ($ :textarea {:value body :rows 3 :on-change (on-text set-body!)})
+       ($ :textarea {:value body :rows 3 :aria-label "Call body" :on-change (on-text set-body!)})
        ($ :label "Query string (GET only)")
        ($ :input {:type "text" :value query :placeholder "name=Dan" :on-change (on-text set-query!)})
        (when-let [e (:error parsed)] ($ :p {:class "bad"} (str "Body isn't valid JSON: " e)))
