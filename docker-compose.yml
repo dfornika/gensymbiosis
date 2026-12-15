@@ -1,0 +1,37 @@
+# XTDB, and optionally the app itself.
+#
+#   docker compose up -d xtdb                  just the database; run the app
+#                                              yourself with GENSYMBIOSIS_DB_URL
+#   GENSYMBIOSIS_TOKEN=... docker compose --profile app up -d --build
+#                                              both, the app on port 8080
+#
+# XTDB keeps its data in the xtdb-data volume. `docker compose down -v`
+# forgets everything.
+
+services:
+  xtdb:
+    image: ghcr.io/xtdb/xtdb
+    ports:
+      # Postgres wire protocol. XTDB_PORT=5433 if a Postgres already has 5432.
+      - "${XTDB_PORT:-5432}:5432"
+    volumes:
+      - xtdb-data:/var/lib/xtdb
+
+  app:
+    profiles: [app]
+    build: .
+    depends_on: [xtdb]
+    environment:
+      # Inside a container 0.0.0.0 is the only way in; the port mapping below
+      # decides who can reach it.
+      GENSYMBIOSIS_HOST: 0.0.0.0
+      GENSYMBIOSIS_EVOLVE: "true"
+      # Required: the app won't start with evolution on and no token.
+      GENSYMBIOSIS_TOKEN: ${GENSYMBIOSIS_TOKEN:-}
+      GENSYMBIOSIS_ALLOWED_ORIGINS: ${GENSYMBIOSIS_ALLOWED_ORIGINS:-}
+      GENSYMBIOSIS_DB_URL: jdbc:postgresql://xtdb:5432/xtdb?user=xtdb&password=xtdb
+    ports:
+      - "${PORT:-8080}:8080"
+
+volumes:
+  xtdb-data:
