@@ -21,7 +21,13 @@
       (try (binding [*sys* sys] (t))
            (finally (pg/stop-all!) (habitat/stop! (:habitat sys)))))))
 
-(defn- take!! [ch] (first (a/alts!! [ch (a/timeout 2000)])))
+(defn- take!!
+  "The next message on `ch`, skipping portal announcements (the fixture's
+  own can arrive late)."
+  [ch]
+  (loop []
+    (let [m (first (a/alts!! [ch (a/timeout 2000)]))]
+      (if (= :portals (:kind m)) (recur) m))))
 
 (deftest eval-is-real-eval
   (is (= {:value "3" :out ""} (pg/eval-string "(+ 1 2)")))

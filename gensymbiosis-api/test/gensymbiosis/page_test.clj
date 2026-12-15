@@ -7,7 +7,7 @@
 (defn- take!! [ch] (first (a/alts!! [ch (a/timeout 1000)])))
 
 (deftest the-known-good-program-is-shared-with-the-browser
-  (is (= ["about" "palette" "controls" "setup" "step" "draw" "tap"] (mapv :id cells/known-good)))
+  (is (= ["about" "palette" "controls" "setup" "portals" "step" "draw" "tap"] (mapv :id cells/known-good)))
   (is (nil? (cells/problem cells/known-good)))
   (is (= cells/known-good (cells/parse (cells/unparse cells/known-good)))))
 
