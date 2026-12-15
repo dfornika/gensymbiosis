@@ -6,8 +6,10 @@
   restarting Jetty."
   (:require [clojure.tools.logging :as log]
             [gensymbiosis.config :as config]
+            [gensymbiosis.db :as db]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
+            [gensymbiosis.journal :as journal]
             [gensymbiosis.http.router :as router]
             [gensymbiosis.store :as store]
             [ring.adapter.jetty :as jetty]))
@@ -18,15 +20,29 @@
   (reset! handler (router/app system @middleware))
   system)
 
+(defn- open-journal
+  "With a database configured: replay its journal into the genome and the
+  habitat, then keep recording. Returns the journal handle, or nil."
+  [db-config genome hab]
+  (when-let [db (db/connect db-config)]
+    (let [{:keys [events versions broken world?]} (journal/replay! db genome hab)]
+      (log/info "XTDB journal replayed:" events "events," versions "versions"
+                (if world? "and the habitat's world" "(no saved world)"))
+      (when (seq broken)
+        (log/warn "These versions no longer compile and can't be called:" broken)))
+    (journal/start! db genome hab)))
+
 (defn init
   "Everything except the HTTP server. Handy for tests."
   [config]
   (config/validate! config)
-  (let [genome (evolve/create (:evolve config))]
+  (let [genome (evolve/create (:evolve config))
+        hab    (habitat/start! (habitat/create genome))]
     (rebuild-handler! {:config     config
                        :store      (store/create (:store config))
                        :genome     genome
-                       :habitat    (habitat/start! (habitat/create genome))
+                       :habitat    hab
+                       :journal    (open-journal (:db config) genome hab)
                        :middleware (atom [])
                        :handler    (atom nil)})))
 
@@ -39,14 +55,16 @@
         server (jetty/run-jetty (fn [request] (@handler request))
                                 {:host host :port port :join? false})]
     (log/info "gensymbiosis listening on" (str host ":" port)
-              "| evolution" (if (get-in config [:evolve :enabled?]) "ENABLED" "disabled"))
+              "| evolution" (if (get-in config [:evolve :enabled?]) "ENABLED" "disabled")
+              "| storage" (if (:journal system) "XTDB" "memory only"))
     (when-not (loopback? host)
       (log/warn "Listening on" host "so other machines that can reach this one can reach the server."
                 "Reads are open to them; writes and /mcp still need the token."))
     (assoc system :server server)))
 
-(defn stop [{:keys [server habitat] :as system}]
+(defn stop [{:keys [server habitat journal] :as system}]
   (when server
     (.stop ^org.eclipse.jetty.server.Server server))
+  (some-> journal journal/stop!)
   (some-> habitat habitat/stop!)
   (dissoc system :server))

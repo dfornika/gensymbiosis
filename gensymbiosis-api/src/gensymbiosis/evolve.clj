@@ -205,3 +205,35 @@
   (if-let [f (lookup genome def-name)]
     (call-with-timeout f input (:timeout-ms opts))
     {:error :not-found}))
+
+(defn restore!
+  "Put back a version (an entry with :version :source, and maybe :author :at
+  :examples) exactly as it was recorded, without re-running its examples:
+  they passed when it went live. For replaying a journal. A version that no
+  longer compiles is kept in the history but can't be called. Returns
+  {:name :version} or {:name :version :error e}."
+  [{:keys [opts lock state]} def-name {:keys [version source] :as entry}]
+  (let [{f :fn error :error} (compile-source source opts)
+        entry (select-keys entry [:version :source :author :at :examples])]
+    (locking lock
+      (swap! state
+             (fn [s]
+               (-> s
+                   ;; In order, so this appends; a version out of order replaces.
+                   (update-in [:defs def-name :versions]
+                              (fn [vs]
+                                (let [vs (or vs [])]
+                                  (if (<= (dec version) (count vs)) (assoc vs (dec version) entry) vs))))
+                   (assoc-in [:defs def-name :active] version)
+                   (cond-> f (assoc-in [:compiled [def-name version]] f))
+                   (update :log conj {:event :restore :name def-name :version version
+                                      :author (:author entry) :at (:at entry)})))))
+    (cond-> {:name def-name :version version}
+      error (assoc :error error))))
+
+(defn restore-active!
+  "Make `version` of `def-name` active again, for replaying a rollback."
+  [{:keys [lock state]} def-name version]
+  (locking lock
+    (when (get-in @state [:defs def-name :versions (dec version)])
+      (swap! state assoc-in [:defs def-name :active] version))))

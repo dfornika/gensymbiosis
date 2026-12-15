@@ -12,6 +12,8 @@ gensymbiosis-api/
     config.clj          aero config loading and validation
     system.clj          start/stop; the live Ring handler sits in an atom
     store.clj           core domain: one EDN state value, optionally file-backed
+    db.clj              XTDB over the Postgres wire protocol: an append-only journal
+    journal.clj         recording the genome and the world to XTDB, replaying on start
     evolve.clj          self-modification: a versioned "genome" of definitions
     evolve/guard.clj    reading and allowlist-checking incoming source
     habitat.clj         a live world shaped by two definitions (core.async loop)
@@ -26,7 +28,8 @@ gensymbiosis-api/
   resources/public/ui/  the web UI's page; the built JS lands in js/
 gensymbiosis-ui/        ClojureScript UI (shadow-cljs, UIx), served at /ui/
   src/gensymbiosis/ui/page/  the canvas: SCI program, DataScript world, Pixi, Tone, code view
-infrastructure/         AWS CDK app (still an empty stack)
+docker-compose.yml      XTDB, and optionally the app (profile `app`)
+Dockerfile              the app as one image: UI build plus uberjar
 ```
 
 `store` and `evolve` depend only on Clojure itself; everything HTTP-shaped is
@@ -46,7 +49,35 @@ From a REPL started with the `:dev` alias, `(go)` starts the server with the
 
 Environment variables read by `resources/config.edn`: `PORT`,
 `GENSYMBIOSIS_HOST`, `GENSYMBIOSIS_STATE_FILE`, `GENSYMBIOSIS_EVOLVE`,
-`GENSYMBIOSIS_TOKEN`, `GENSYMBIOSIS_ALLOWED_ORIGINS`.
+`GENSYMBIOSIS_TOKEN`, `GENSYMBIOSIS_ALLOWED_ORIGINS`, `GENSYMBIOSIS_DB_URL`.
+
+### Keeping things in XTDB
+
+Without a database the genome and the habitat live in memory and a restart
+forgets them. With XTDB they survive:
+
+```sh
+docker compose up -d xtdb
+GENSYMBIOSIS_DB_URL='jdbc:postgresql://localhost:5432/xtdb?user=xtdb&password=xtdb' clojure -M:run
+```
+
+Or run both in containers, the app on port 8080:
+
+```sh
+GENSYMBIOSIS_TOKEN=pick-something docker compose --profile app up -d --build
+```
+
+The app talks to XTDB with the stock Postgres JDBC driver. It writes one
+append-only `journal` table: every define and rollback as it happens (the
+source, examples, author and time), and the habitat's world every few
+seconds while it changes and once more on shutdown. Each row's event is an
+EDN string. On start the journal is replayed: each version is restored as it
+was recorded, without re-running its examples, then the last world is put
+back. A version that no longer compiles is kept in the history and logged.
+
+To look around: `psql -h localhost -U xtdb xtdb`, then
+`SELECT seq_no, kind, edn FROM journal ORDER BY seq_no;`.
+`docker compose down -v` deletes the data.
 
 ### Running under WSL
 
