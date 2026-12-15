@@ -50,6 +50,36 @@
     (is (= {:error :exception :message "nope"} (evolve/invoke g "boom" nil)))
     (is (= {:error :timeout} (evolve/invoke g "slow" nil)))))
 
+(deftest examples-gate
+  (let [g (evolve/create {:timeout-ms 200})
+        examples [{:input {:n 1} :output 2} {:input {:n 5} :output 10}]]
+    (testing "passing examples: goes live, examples are kept, the log counts them"
+      (is (= {:name "double" :version 1}
+             (evolve/define! g "double" "(fn [{:keys [n]}] (* 2 n))" {:examples examples})))
+      (is (= examples (get-in (evolve/describe g) ["double" :versions 0 :examples])))
+      (is (= 2 (:examples-passed (last (evolve/event-log g))))))
+
+    (testing "a failing example blocks the new version"
+      (let [r (evolve/define! g "double" "(fn [{:keys [n]}] (+ n 1))" {:examples examples})]
+        (is (= "1 of 2 examples failed" (:error r)))
+        (is (= [{:index 1 :input {:n 5} :expected 10 :actual 6}] (:failures r))))
+      (is (= 1 (get-in (evolve/describe g) ["double" :active])))
+      (is (= 1 (count (evolve/event-log g)))))
+
+    (testing "exceptions inside examples count as failures"
+      (is (= [{:index 0 :input nil :expected 1 :error "exception: x"}]
+             (:failures (evolve/define! g "double" "(fn [_] (throw (ex-info \"x\" {})))"
+                                        {:examples [{:input nil :output 1}]})))))
+
+    (testing "a custom comparison"
+      (is (= {:name "double" :version 2}
+             (evolve/define! g "double" "(fn [{:keys [n]}] (* 2.0 n))"
+                             {:examples examples :equiv ==}))))
+
+    (testing "no examples means no gate"
+      (is (= {:name "double" :version 3}
+             (evolve/define! g "double" "(fn [_] :anything)" {}))))))
+
 (deftest guard-can-be-turned-off
   (let [g (evolve/create {:guard? false})]
     (is (= {:name "interop" :version 1}

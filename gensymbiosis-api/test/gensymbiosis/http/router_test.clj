@@ -45,7 +45,7 @@
 
 (deftest evolving-over-http
   (let [sys (test-system {})
-        source "(fn [{:keys [query-params state]}] {:hi (get query-params \"name\") :keys (sort (keys state))})"]
+        source "(fn [{:keys [query-params state]}] {:hi (:name query-params) :keys (sort (keys state))})"]
     (testing "writes need the token"
       (is (= 401 (:status (request sys :put "/api/defs/hello" {:source source})))))
 
@@ -72,6 +72,44 @@
     (testing "bad names and unknown definitions"
       (is (= 400 (:status (request sys :put "/api/defs/Bad_Name" {:source "(fn [x] x)"} auth))))
       (is (= 404 (:status (request sys :get "/x/missing")))))))
+
+(deftest examples-gate
+  (let [sys (test-system {})
+        put! (fn [body] (request sys :put "/api/defs/shout" body auth))]
+    (testing "a version whose examples pass goes live, and keeps its examples"
+      (let [r (put! {:source "(fn [{:keys [body]}] {:text (str/upper-case (:text body)) :ok :yes})"
+                     :examples [{:input {:body {:text "hi"}} :output {:text "HI" :ok "yes"}}]})]
+        (is (= 200 (:status r)))
+        (is (= {:name "shout" :version 1} (:body r))))
+      (is (= [{:input {:body {:text "hi"}} :output {:text "HI" :ok "yes"}}]
+             (-> (request sys :get "/api/defs/shout") :body :versions first :examples)))
+      (is (= {:text "HEY" :ok "yes"} (-> (request sys :post "/x/shout" {:text "hey"}) :body :result))))
+
+    (testing "a version that fails an example is refused and the old one stays live"
+      (let [r (put! {:source "(fn [{:keys [body]}] {:text (:text body) :ok :yes})"
+                     :examples [{:input {:body {:text "hi"}} :output {:text "HI" :ok "yes"}}
+                                {:input {:body {:text "HI"}} :output {:text "HI" :ok "yes"}}]})]
+        (is (= 400 (:status r)))
+        (is (= "1 of 2 examples failed" (-> r :body :error)))
+        (is (= [{:index 0 :input {:body {:text "hi"}} :expected {:text "HI" :ok "yes"}
+                 :actual {:text "hi" :ok "yes"}}]
+               (-> r :body :failures))))
+      (is (= 1 (-> (request sys :get "/api/defs/shout") :body :active)))
+      (is (= "HEY" (-> (request sys :post "/x/shout" {:text "hey"}) :body :result :text))))
+
+    (testing "an example that throws is reported, not raised"
+      (let [r (put! {:source "(fn [_] (throw (ex-info \"broken\" {})))"
+                     :examples [{:input nil :output 1}]})]
+        (is (= 400 (:status r)))
+        (is (= "exception: broken" (-> r :body :failures first :error)))))
+
+    (testing "examples must be well formed"
+      (is (= 400 (:status (put! {:source "(fn [x] x)" :examples [{:input 1}]})))))
+
+    (testing "only definitions that pass examples are in the log"
+      (is (= [{:event "define" :version 1 :examples-passed 1}]
+             (map #(select-keys % [:event :version :examples-passed])
+                  (:body (request sys :get "/api/log"))))))))
 
 (deftest evolution-disabled
   (let [sys (test-system {:enabled? false})]

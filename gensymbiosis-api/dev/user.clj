@@ -61,8 +61,11 @@
 
   ;; The same genome the HTTP API changes, from the REPL
   (def genome (:genome @sys))
-  (evolve/define! genome "hello" "(fn [{:keys [query-params]}] (str \"Hello, \" (get query-params \"name\" \"world\")))" {:author "repl"})
-  (evolve/invoke genome "hello" {:query-params {"name" "Dan"}})
+  (evolve/define! genome "hello" "(fn [{:keys [query-params]}] (str \"Hello, \" (:name query-params \"world\")))"
+                  {:author "repl"
+                   :examples [{:input {:query-params {:name "Dan"}} :output "Hello, Dan"}
+                              {:input {} :output "Hello, world"}]})
+  (evolve/invoke genome "hello" {:query-params {:name "Dan"}})
   (evolve/describe genome)
   (evolve/event-log genome)
   (evolve/rollback! genome "hello" {:author "repl"})

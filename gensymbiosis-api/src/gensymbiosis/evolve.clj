@@ -59,24 +59,76 @@
             (catch Throwable t
               {:error (str "compile error: " (ex-message (or (ex-cause t) t)))})))))))
 
+(defn- call-with-timeout
+  "Call `f` with `input` on another thread, waiting at most `timeout-ms`.
+  Returns {:result x}, {:error :timeout} or {:error :exception :message m}.
+
+  On timeout the thread is interrupted, but a tight loop that never checks
+  for interruption keeps running: the JVM can't kill it."
+  [f input timeout-ms]
+  (let [fut (future (f input))]
+    (try
+      {:result (.get ^java.util.concurrent.Future fut (long timeout-ms) TimeUnit/MILLISECONDS)}
+      (catch TimeoutException _
+        (future-cancel fut)
+        {:error :timeout})
+      (catch java.util.concurrent.ExecutionException e
+        {:error :exception :message (ex-message (or (ex-cause e) e))}))))
+
+(defn run-examples
+  "Run `f` on each example's :input and compare with its :output using
+  `equiv` (a function of expected and actual). Returns a vector of failures,
+  empty when every example passed. A failure has :index, :input, :expected
+  and either :actual or :error."
+  [f examples {:keys [timeout-ms equiv] :or {timeout-ms 2000 equiv =}}]
+  (into []
+        (keep-indexed
+         (fn [i {:keys [input output]}]
+           (let [{:keys [result error message]} (call-with-timeout f input timeout-ms)
+                 failure {:index i :input input :expected output}]
+             (cond
+               error                       (assoc failure :error (if message (str "exception: " message) (name error)))
+               (not (equiv output result)) (assoc failure :actual result)
+               :else                       nil))))
+        examples))
+
 (defn define!
-  "Compile `source` and, if it compiles, make it the new active version of
-  `def-name`. Returns {:name :version} or {:error ...}."
-  [{:keys [opts lock state]} def-name source {:keys [author]}]
-  (let [{f :fn :as result} (compile-source source opts)]
-    (if-not f
+  "Compile `source` and, if it compiles and passes its examples, make it the
+  new active version of `def-name`. Returns {:name :version} or {:error ...}.
+
+  Options:
+   :author    who made the change, for the log
+   :examples  [{:input x :output y} ...]: the new version only goes live if
+              (f x) gives y for every example. They are kept with the version.
+   :equiv     how to compare expected and actual output (default =). The
+              HTTP layer compares as JSON, so :ok and \"ok\" count as equal."
+  [{:keys [opts lock state]} def-name source {:keys [author examples equiv]}]
+  (let [{f :fn :as result} (compile-source source opts)
+        failures (when (and f (seq examples))
+                   (run-examples f examples (cond-> {:timeout-ms (:timeout-ms opts)}
+                                              equiv (assoc :equiv equiv))))]
+    (cond
+      (not f)
       (dissoc result :form)
+
+      (seq failures)
+      {:error (str (count failures) " of " (count examples) " examples failed")
+       :failures failures}
+
+      :else
       (locking lock
         (let [version (inc (count (get-in @state [:defs def-name :versions])))
-              entry   {:version version :source source :author author :at (now)}]
+              entry   (cond-> {:version version :source source :author author :at (now)}
+                        (seq examples) (assoc :examples (vec examples)))]
           (swap! state
                  (fn [s]
                    (-> s
                        (update-in [:defs def-name :versions] (fnil conj []) entry)
                        (assoc-in [:defs def-name :active] version)
                        (assoc-in [:compiled [def-name version]] f)
-                       (update :log conj {:event :define :name def-name :version version
-                                          :author author :at (:at entry)}))))
+                       (update :log conj (cond-> {:event :define :name def-name :version version
+                                                  :author author :at (:at entry)}
+                                           (seq examples) (assoc :examples-passed (count examples)))))))
           {:name def-name :version version})))))
 
 (defn rollback!
@@ -115,20 +167,10 @@
       (get-in s [:compiled [def-name active]]))))
 
 (defn invoke
-  "Call the active version of `def-name` with `input` on another thread,
-  waiting at most :timeout-ms. Returns one of
-  {:result x}, {:error :not-found}, {:error :timeout}, {:error :exception :message m}.
-
-  On timeout the thread is interrupted, but a tight loop that never checks
-  for interruption keeps running: the JVM can't kill it."
+  "Call the active version of `def-name` with `input`, waiting at most
+  :timeout-ms. Returns one of {:result x}, {:error :not-found},
+  {:error :timeout}, {:error :exception :message m}."
   [{:keys [opts] :as genome} def-name input]
   (if-let [f (lookup genome def-name)]
-    (let [fut (future (f input))]
-      (try
-        {:result (.get ^java.util.concurrent.Future fut (long (:timeout-ms opts)) TimeUnit/MILLISECONDS)}
-        (catch TimeoutException _
-          (future-cancel fut)
-          {:error :timeout})
-        (catch java.util.concurrent.ExecutionException e
-          {:error :exception :message (ex-message (or (ex-cause e) e))})))
+    (call-with-timeout f input (:timeout-ms opts))
     {:error :not-found}))

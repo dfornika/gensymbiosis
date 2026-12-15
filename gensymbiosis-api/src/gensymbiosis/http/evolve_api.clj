@@ -2,7 +2,8 @@
   "HTTP surface of the self-modification mechanism: read and change the
   genome under /api, call evolved definitions under /x."
   (:require [gensymbiosis.evolve :as evolve]
-            [gensymbiosis.store :as store])
+            [gensymbiosis.store :as store]
+            [muuntaja.core :as m])
   (:import [java.nio.charset StandardCharsets]
            [java.security MessageDigest]))
 
@@ -29,6 +30,35 @@
 
           :else (handler request))))))
 
+(def max-examples 50)
+
+(def define-body-schema
+  [:map
+   [:source :string]
+   [:examples {:optional true
+               :description "Each {input, output} pair must hold for the new version to go live."}
+    [:vector {:max max-examples}
+     [:map
+      [:input {:optional true} :any]
+      [:output :any]]]]])
+
+(defn- json-roundtrip
+  "What `x` looks like after a trip through JSON: keywords become strings,
+  map keys come back as keywords, sets and lists become vectors."
+  [x]
+  (m/decode "application/json" (m/encode "application/json" x)))
+
+(defn json-equiv
+  "Compare expected output (decoded from JSON) with what a function returned,
+  as a JSON client would see them."
+  [expected actual]
+  (try
+    (= expected (json-roundtrip actual))
+    (catch Exception _ false)))
+
+(defn- json-safe [x]
+  (try (json-roundtrip x) (catch Exception _ (pr-str x))))
+
 (defn- author [request]
   (or (get-in request [:headers "x-author"]) "anonymous"))
 
@@ -37,8 +67,9 @@
 
 (defn invoke-handler [genome store]
   (fn [request]
-    ;; Evolved code gets data only: no request map, no store handle.
-    (let [input {:query-params (:query-params request)
+    ;; Evolved code gets data only: no request map, no store handle. Query
+    ;; param keys are keywordized so real calls look like JSON examples.
+    (let [input {:query-params (update-keys (:query-params request) keyword)
                  :body (:body-params request)
                  :state (store/value store)}
           r (evolve/invoke genome (def-name request) input)]
@@ -62,14 +93,22 @@
                            {:status 200 :body d}
                            {:status 404 :body {:error "no such definition"}}))}
         :put {:summary "Compile source and make it the active version"
-              :description "Source is one Clojure form that evaluates to a function of one argument."
+              :description (str "Source is one Clojure form that evaluates to a function of one argument. "
+                                "If examples are given, the new version only goes live when every one passes; "
+                                "outputs are compared as JSON.")
               :middleware [gate]
-              :parameters {:body [:map [:source :string]]}
+              :parameters {:body define-body-schema}
               :handler (fn [request]
-                         (let [r (evolve/define! genome (def-name request)
-                                                 (-> request :parameters :body :source)
-                                                 {:author (author request)})]
-                           {:status (if (:error r) 400 200) :body r}))}}]
+                         (let [{:keys [source examples]} (-> request :parameters :body)
+                               r (evolve/define! genome (def-name request) source
+                                                 {:author (author request)
+                                                  :examples examples
+                                                  :equiv json-equiv})]
+                           {:status (if (:error r) 400 200)
+                            :body (cond-> r
+                                    (:failures r) (update :failures
+                                                          (partial mapv #(cond-> % (contains? % :actual)
+                                                                           (update :actual json-safe)))))}))}}]
       ["/defs/:name/rollback"
        {:parameters {:path [:map [:name def-name-schema]]}
         :post {:summary "Make the previous version active again"
