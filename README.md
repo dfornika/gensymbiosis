@@ -25,6 +25,7 @@ gensymbiosis-api/
   dev/user.clj          (go) (halt) (reset), plus live middleware changes
   resources/public/ui/  the web UI's page; the built JS lands in js/
 gensymbiosis-ui/        ClojureScript UI (shadow-cljs, UIx), served at /ui/
+  src/gensymbiosis/ui/page/  the canvas: SCI program, DataScript world, Pixi, Tone, code view
 infrastructure/         AWS CDK app (still an empty stack)
 ```
 
@@ -126,6 +127,36 @@ curl -X PUT localhost:8080/api/defs/hello \
                     {"input": {}, "output": "Hello, world"}]}'
 curl 'localhost:8080/x/hello?name=Dan'
 ```
+
+## The canvas
+
+`/ui/` opens on a canvas that runs its own code. The page's program is a
+handful of cells of Clojure, evaluated in order by
+[SCI](https://github.com/babashka/sci) in the browser. Its world is a
+[DataScript](https://github.com/tonsky/datascript) database, PixiJS draws
+it, and Tone.js plays the notes it asks for once you press Sound on.
+
+The program defines a few names the page looks for: `schema`, `controls`
+(the sliders), `(setup settings)`, `(step db frame)` and `(tap db frame)`,
+which return DataScript transactions (and optionally notes), and
+`(draw db frame)`, which returns shapes as plain maps. The `about` cell
+spells out the details.
+
+**Code** opens the code view: one tab per cell, in CodeMirror. Change a
+cell and press Apply (or Ctrl/Cmd-Enter); the program is re-evaluated and
+the world carries on. If a cell doesn't evaluate, or a hook throws while it
+runs, the error shows on that cell and the page goes back to the last
+version of that hook that ran cleanly. A render error anywhere on the page
+lands in an error boundary with a way back. Drag the code view's left edge
+to resize it.
+
+Edits are kept in this browser (localStorage). **Reset** goes back to the
+known-good program in
+`gensymbiosis-ui/src/gensymbiosis/ui/page/known_good.sci` and starts the
+world over.
+
+The workbench (definitions, starters, the habitat, the log) is the other
+tab.
 
 ## The habitat
 

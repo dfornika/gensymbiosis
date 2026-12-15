@@ -48,6 +48,44 @@
     .habitat .stage svg [style*="cursor"], .habitat .stage rect, .habitat .stage circle { cursor: pointer; }
     .starters li { padding: .4rem 0; border-bottom: 1px solid var(--line); }
     .starters li:last-child { border-bottom: 0; }
+
+    /* Tabs */
+    .views { display: flex; gap: .25rem; }
+    .tab { background: transparent; color: var(--muted); border-color: transparent; }
+    .tab.selected { color: var(--fg); border-color: var(--line); background: var(--bg); }
+
+    /* The canvas page: the stage fills what the code view leaves. */
+    html, body, #app { height: 100%; }
+    #app { display: flex; flex-direction: column; }
+    .page { flex: 1; display: flex; min-height: 0; }
+    .page-main { flex: 1; position: relative; min-width: 0; }
+    .pixi-host { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
+    .pixi-host canvas { display: block; }
+    .page-toolbar { position: absolute; top: .6rem; left: .6rem; z-index: 2; display: flex; gap: .4rem; align-items: center; }
+    .page-toolbar button.quiet, .page-toolbar .fps { background: rgba(10,10,20,.55); color: #dfe3ff; border-color: rgba(255,255,255,.15); backdrop-filter: blur(4px); }
+    .page-toolbar .fps { padding: .2rem .5rem; border-radius: 5px; font-size: .8rem; }
+    .controls { position: absolute; left: .6rem; bottom: .6rem; z-index: 2; display: grid; gap: .2rem;
+                padding: .6rem .8rem; border-radius: 8px; background: rgba(10,10,20,.55); color: #dfe3ff; backdrop-filter: blur(4px); min-width: 14rem; }
+    .controls label { color: #dfe3ff; margin: 0; display: grid; gap: .1rem; }
+    .controls input[type=range] { width: 100%; }
+    .code-view { display: flex; flex-direction: column; position: relative; background: var(--panel); border-left: 1px solid var(--line);
+                 min-width: 280px; padding: .6rem .8rem .8rem 1rem; overflow: auto; }
+    .code-view.closed { display: none; }
+    .drag-edge { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 3; }
+    .drag-edge:hover { background: var(--accent); opacity: .4; }
+    .code-head { display: flex; align-items: center; gap: .5rem; }
+    .code-head .spacer { flex: 1; }
+    .cell-tabs { display: flex; flex-wrap: wrap; gap: .2rem; margin: .5rem 0; }
+    .cell-tabs .tab { padding: .15rem .5rem; font-size: .85rem; }
+    .cell-tabs .tab.edited::after { content: " •"; }
+    .cell-tabs .tab.has-error { color: var(--bad); }
+    .cell-meta { font-size: .8rem; margin-bottom: .3rem; }
+    .cm-host { flex: 1; min-height: 12rem; border: 1px solid var(--line); border-radius: 5px; overflow: auto; }
+    .cm-host .cm-editor { height: 100%; }
+    .cell-error { display: flex; gap: .5rem; align-items: start; justify-content: space-between; margin-top: .4rem;
+                  font: 12.5px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
+    .boundary { padding: 2rem; }
+    #app > main { flex: 1; overflow: auto; }
   </style>
 </head>
 <body>

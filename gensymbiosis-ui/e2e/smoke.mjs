@@ -23,6 +23,40 @@ try {
   await page.getByText('● live').waitFor({ timeout: 45000 });
   check(true, 'page loads and the change feed is live');
 
+  // The canvas page: the known-good program runs, draws, and can be rewritten.
+  const drawn = () => page.evaluate(() => gensymbiosis.ui.page.stage.debug().shapes);
+  const waitDrawn = (pred, what) =>
+    page.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug().shapes)`, null, { timeout: 15000 })
+      .then(() => check(true, what));
+  await page.locator('[data-testid=stage] canvas').waitFor({ timeout: 15000 });
+  await waitDrawn((n) => n === 180, 'the known-good program draws its 90 motes');
+  check((await page.getByRole('slider', { name: 'Motes' }).inputValue()) === '90', 'its sliders come from the program');
+
+  await page.locator('[data-testid=stage] canvas').click({ position: { x: 200, y: 200 } });
+  await waitDrawn((n) => n > 180, 'a click on the canvas throws a burst of motes');
+
+  await page.getByRole('button', { name: 'Code', exact: true }).click();
+  await page.getByRole('tab', { name: 'draw', exact: true }).click();
+  const code = page.locator('.cm-content');
+  await code.click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('(defn draw [db {:keys [width height]}] [{:shape :rect :x 0 :y 0 :w width :h height :color 0x224466}])');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await waitDrawn((n) => n === 1, 'new code in the code view runs at once');
+
+  await code.click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('(defn draw [db frame] (throw (ex-info "boom" {})))');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.getByRole('alert').getByText(/boom/).waitFor({ timeout: 15000 });
+  await waitDrawn((n) => n === 1, 'code that throws shows its error and the last good code keeps running');
+
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await waitDrawn((n) => n === 180, 'Reset goes back to the known-good program');
+  check((await page.getByRole('alert').count()) === 0, 'and clears the error');
+
+  await page.getByRole('tab', { name: 'Workbench' }).click();
+
   // Type like a person, one key at a time, and read the box back.
   const name = page.getByLabel('Name');
   await name.pressSequentially('shout');
