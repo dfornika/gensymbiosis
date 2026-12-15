@@ -11,6 +11,11 @@
  ;; nil path = state lives in memory only
  :store {:path #env GENSYMBIOSIS_STATE_FILE}
 
+ ;; XTDB over its Postgres wire protocol. Unset = the genome and the habitat
+ ;; live in memory only. With `docker compose up -d xtdb`, use
+ ;; jdbc:postgresql://localhost:5432/xtdb?user=xtdb&password=xtdb
+ :db {:url #env GENSYMBIOSIS_DB_URL}
+
  :evolve {;; Off by default. When on, PUT /api/defs/{name} and
           ;; POST /api/defs/{name}/rollback need "Authorization: Bearer <token>".
           :enabled? #boolean #or [#env GENSYMBIOSIS_EVOLVE #profile {:dev true :default false}]

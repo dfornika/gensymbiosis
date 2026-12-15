@@ -4,6 +4,8 @@
         org.clojure/tools.cli {:mvn/version "1.4.256"}
         ;; The habitat's event loop, heartbeat and broadcast
         org.clojure/core.async {:mvn/version "1.9.865"}
+        ;; XTDB speaks the Postgres wire protocol; the stock driver is all we need
+        org.postgresql/postgresql {:mvn/version "42.7.15"}
         ;; Configuration
         aero/aero {:mvn/version "1.1.6"}
         ;; HTTP: Ring on Jetty 12, reitit for routing, coercion (malli) and OpenAPI

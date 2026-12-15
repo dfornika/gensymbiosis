@@ -103,3 +103,24 @@
       (let [t0 (System/currentTimeMillis)]
         (is (= {:events [] :next 2} (evolve/events-since g 10 5000)))
         (is (< (- (System/currentTimeMillis) t0) 1000))))))
+
+(deftest restore-puts-versions-back-as-recorded
+  (let [g (evolve/create {})]
+    (is (= {:name "inc" :version 1}
+           (evolve/restore! g "inc" {:version 1 :source "(fn [n] (inc n))" :author "a" :at "t1"})))
+    (is (= {:name "inc" :version 2}
+           (evolve/restore! g "inc" {:version 2 :source "(fn [n] (+ n 10))" :author "b" :at "t2"
+                                     :examples [{:input 1 :output 11}]})))
+    (is (= {:result 11} (evolve/invoke g "inc" 1)))
+    (is (= [{:version 1 :source "(fn [n] (inc n))" :author "a" :at "t1"}
+            {:version 2 :source "(fn [n] (+ n 10))" :author "b" :at "t2" :examples [{:input 1 :output 11}]}]
+           (get-in (evolve/describe g) ["inc" :versions])))
+    (testing "a rollback replays as the active version"
+      (evolve/restore-active! g "inc" 1)
+      (is (= {:result 2} (evolve/invoke g "inc" 1))))
+    (testing "the next define carries on from the restored history"
+      (is (= {:name "inc" :version 3} (evolve/define! g "inc" "(fn [n] (* n 3))" {}))))
+    (testing "a version that no longer compiles stays in the history but can't be called"
+      (is (:error (evolve/restore! g "broken" {:version 1 :source "(fn [n] (System/exit 1))"})))
+      (is (= 1 (count (get-in (evolve/describe g) ["broken" :versions]))))
+      (is (= {:error :not-found} (evolve/invoke g "broken" 1))))))
