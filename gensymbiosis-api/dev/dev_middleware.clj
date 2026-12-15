@@ -1,34 +1,25 @@
 (ns dev-middleware
-  (:require [clojure.pprint :refer [pprint]]
-            [ring.util.request]))
+  "Middleware to splice into the running app from the REPL (see user/add-middleware!)."
+  (:require [clojure.pprint :refer [pprint]]))
 
-
-(defn tap-request
-  "Tap the request map"
-  [handler]
+(defn tap-request [handler]
   (fn [request]
     (tap> request)
-      (handler request)))
+    (handler request)))
 
-
-(defn tap-response
-  "Tap the response map"
-  [handler]
+(defn tap-response [handler]
   (fn [request]
     (let [response (handler request)]
       (tap> response)
       response)))
 
-(defn pprint-request
-  "pprint the request map"
-  [handler]
+(defn pprint-request [handler]
   (fn [request]
     (pprint request)
     (handler request)))
 
-(defn pprint-response
-  "pprint the response map"
-  [handler]
+(defn pprint-response [handler]
   (fn [request]
     (let [response (handler request)]
-      (pprint response))))
+      (pprint response)
+      response)))

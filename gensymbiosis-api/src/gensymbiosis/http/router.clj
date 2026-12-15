@@ -1,0 +1,54 @@
+(ns gensymbiosis.http.router
+  "Assembles the Ring handler: routes, coercion, content negotiation, OpenAPI."
+  (:require [gensymbiosis.http.evolve-api :as evolve-api]
+            [gensymbiosis.http.handlers :as handlers]
+            [muuntaja.core :as m]
+            [reitit.coercion.malli :as malli]
+            [reitit.openapi :as openapi]
+            [reitit.ring :as ring]
+            [reitit.ring.coercion :as coercion]
+            [reitit.ring.middleware.exception :as exception]
+            [reitit.ring.middleware.muuntaja :as muuntaja]
+            [reitit.ring.middleware.parameters :as parameters]))
+
+(defn routes [{:keys [store] :as system}]
+  (into
+   [["/openapi.json"
+     {:get {:no-doc true
+            :openapi {:info {:title "gensymbiosis"
+                             :description "An API you can change while it runs."
+                             :version "0.2.0"}
+                      :components {:securitySchemes {"bearer" {:type "http" :scheme "bearer"}}}}
+            :handler (openapi/create-openapi-handler)}}]
+    ["/" {:get {:no-doc true :handler handlers/root}}]
+    ["/health" {:get {:summary "Liveness and uptime" :handler handlers/health}}]
+    ["/echo" {:get {:summary "Echo the request" :handler handlers/echo}}]
+    ["/greet" {:post {:summary "Say hello"
+                      :parameters {:body [:maybe [:map [:name {:optional true} :string]]]}
+                      :handler handlers/greet}}]
+    ["/state" {:get {:summary "The whole application state" :handler (handlers/get-state store)}
+               :post {:summary "Replace the whole application state" :handler (handlers/set-state store)}}]]
+   (evolve-api/routes system)))
+
+(def base-middleware
+  [openapi/openapi-feature
+   parameters/parameters-middleware
+   muuntaja/format-negotiate-middleware
+   muuntaja/format-response-middleware
+   exception/exception-middleware
+   muuntaja/format-request-middleware
+   coercion/coerce-response-middleware
+   coercion/coerce-request-middleware])
+
+(defn app
+  "Build the Ring handler for `system`. `extra-middleware` (a vector, e.g.
+  from the REPL) wraps everything else, so it sees raw requests and final
+  responses."
+  ([system] (app system []))
+  ([system extra-middleware]
+   (ring/ring-handler
+    (ring/router (routes system)
+                 {:data {:coercion malli/coercion
+                         :muuntaja m/instance
+                         :middleware (into (vec extra-middleware) base-middleware)}})
+    (ring/create-default-handler))))
