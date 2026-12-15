@@ -2,6 +2,7 @@
   "A small UI for watching and changing the genome while it runs."
   (:require [clojure.string :as str]
             [gensymbiosis.ui.api :as api]
+            [gensymbiosis.ui.habitat :as habitat]
             [gensymbiosis.ui.util :refer [pretty parse-json on-text]]
             [uix.core :as uix :refer [defui $]]
             [uix.dom]))
@@ -232,8 +233,11 @@
     ($ :<>
        ($ header-bar {:live? live? :token token :set-token! set-token!})
        ($ :main
-          ($ :div ($ def-list {:defs defs :selected selected :on-select set-selected!}))
           ($ :div
+             ($ def-list {:defs defs :selected selected :on-select set-selected!})
+             ($ habitat/starters-panel {:token token}))
+          ($ :div
+             ($ habitat/habitat-panel {:token token})
              (when the-def
                ($ :<>
                   ($ caller {:key (str "call-" selected) :def-name selected})

@@ -1,0 +1,22 @@
+{:title "Counter"
+ :description "The smallest habitat: a number and two buttons. A good first thing to rewrite."
+ :world {:count 0}
+ :defs
+ [{:name "habitat-step"
+   :source "(fn [{:keys [world event]}]
+  (case (:type event)
+    \"inc\" (update world :count inc)
+    \"dec\" (update world :count dec)
+    world))"
+   :examples [{:input {:world {:count 1} :event {:type "inc"}} :output {:count 2}}
+              {:input {:world {:count 1} :event {:type "dec"}} :output {:count 0}}
+              {:input {:world {:count 1} :event {:type "tick"}} :output {:count 1}}]}
+  {:name "habitat-view"
+   :source "(fn [{:keys [world]}]
+  [:div
+   [:div {:style {:font-size \"4rem\" :font-weight 600}} (:count world)]
+   [:button {:on-click {:type \"dec\"}} \"-\"]
+   \" \"
+   [:button {:on-click {:type \"inc\"}} \"+\"]
+   [:p {:class \"muted\"}
+    \"Try asking Claude to make + add ten, or to draw the count as a row of dots.\"]])"}]}

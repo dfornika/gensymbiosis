@@ -1,10 +1,15 @@
 (ns gensymbiosis.http.router-test
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
+            [gensymbiosis.habitat :as habitat]
             [gensymbiosis.http.mcp-api :as mcp-api]
             [gensymbiosis.system :as system]
             [muuntaja.core :as m])
-  (:import [java.io InputStream]))
+  (:import [java.io ByteArrayInputStream InputStream]
+           [java.net URI]
+           [java.net.http HttpClient WebSocket WebSocket$Listener]
+           [java.util.concurrent CompletionException LinkedBlockingQueue TimeUnit]
+           [org.eclipse.jetty.server Server ServerConnector]))
 
 (def token "test-token")
 
@@ -188,3 +193,87 @@
     (system/rebuild-handler! sys)
     (request sys :get "/health")
     (is (= ["/health"] @seen))))
+
+(deftest starters-and-habitat-over-http
+  (let [sys (test-system {})
+        hab (:habitat sys)]
+    (is (some #{"counter"} (map :name (-> (request sys :get "/api/starters") :body :starters))))
+    (testing "loading needs the token"
+      (is (= 401 (:status (request sys :post "/api/starters/counter/load"))))
+      (is (= 404 (:status (request sys :post "/api/starters/nope/load" nil auth))))
+      (is (= 200 (:status (request sys :post "/api/starters/counter/load" nil auth)))))
+    (habitat/await-snapshot hab :view 3000)
+    (testing "events need the token too"
+      (is (= 401 (:status (request sys :post "/api/habitat/events" {:type "inc"}))))
+      (is (= 202 (:status (request sys :post "/api/habitat/events" {:type "inc"} auth)))))
+    (habitat/await-snapshot hab #(= 1 (get-in % [:world :count])) 3000)
+    (let [body (:body (request sys :get "/api/habitat"))]
+      (is (= {:count 1} (:world body)))
+      (is (= "div" (first (:view body))) "the view is hiccup as JSON")
+      (is (= {:step true :view true} (:genes body))))
+    (is (= 202 (:status (request sys :put "/api/habitat/world" {:count 10} auth))))
+    (is (= {:count 10} (:world (habitat/await-snapshot hab #(= 10 (get-in % [:world :count])) 3000))))
+    (habitat/stop! hab)))
+
+(defn- json [s]
+  (m/decode "application/json" (ByteArrayInputStream. (.getBytes (str s) "UTF-8"))))
+
+(defn- connect
+  "Open a WebSocket. Returns [ws queue-of-decoded-messages], or throws."
+  [url headers]
+  (let [q (LinkedBlockingQueue.)
+        buf (StringBuilder.)
+        listener (reify WebSocket$Listener
+                   (onOpen [_ ws] (.request ws 1))
+                   (onText [_ ws data last?]
+                     (.append buf data)
+                     (when last?
+                       (.put q (json (str buf)))
+                       (.setLength buf 0))
+                     (.request ws 1)
+                     nil))
+        builder (reduce-kv (fn [b k v] (.header b k v))
+                           (.newWebSocketBuilder (HttpClient/newHttpClient))
+                           headers)]
+    [(.join (.buildAsync builder (URI. url) listener)) q]))
+
+(defn- next-message [^LinkedBlockingQueue q pred]
+  (loop []
+    (when-let [m (.poll q 5 TimeUnit/SECONDS)]
+      (if (pred m) m (recur)))))
+
+(defn- send-text [^WebSocket ws x]
+  (.join (.sendText ws (slurp (m/encode "application/json" x)) true)))
+
+(deftest habitat-websocket
+  ;; Bound to every interface, as under WSL, and reached through localhost.
+  (let [sys (system/start {:http {:host "0.0.0.0" :port 0 :allowed-origins ""}
+                           :store {}
+                           :evolve {:enabled? true :token token :guard? true :timeout-ms 1000}})
+        port (.getLocalPort ^ServerConnector (first (.getConnectors ^Server (:server sys))))
+        url (str "ws://127.0.0.1:" port "/api/habitat/ws")]
+    (try
+      (request sys :post "/api/starters/counter/load" nil auth)
+      (habitat/await-snapshot (:habitat sys) :view 3000)
+      (testing "another site's page can't connect"
+        (is (thrown? CompletionException (connect url {"Origin" "https://evil.example"}))))
+      (let [[ws q] (connect url {"Origin" (str "http://localhost:" port)})]
+        (testing "a snapshot arrives on connect, no token needed"
+          (is (= {:count 0} (:world (next-message q #(= "snapshot" (:type %)))))))
+        (testing "events before auth are refused"
+          (send-text ws {:type "event" :event {:type "inc"}})
+          (is (next-message q #(= "error" (:type %)))))
+        (testing "a wrong token is refused"
+          (send-text ws {:type "auth" :token "nope"})
+          (is (false? (:ok (next-message q #(= "auth" (:type %)))))))
+        (testing "after auth, events come back as new snapshots"
+          (send-text ws {:type "auth" :token token})
+          (is (true? (:ok (next-message q #(= "auth" (:type %))))))
+          (send-text ws {:type "event" :event {:type "inc"}})
+          (is (= {:count 1} (:world (next-message q #(and (= "snapshot" (:type %))
+                                                         (= 1 (get-in % [:world :count]))))))))
+        (testing "changes made elsewhere arrive too"
+          (request sys :put "/api/habitat/world" {:count 99} auth)
+          (is (next-message q #(= 99 (get-in % [:world :count])))))
+        (.join (.sendClose ws WebSocket/NORMAL_CLOSURE "bye")))
+      (finally (system/stop sys)))))

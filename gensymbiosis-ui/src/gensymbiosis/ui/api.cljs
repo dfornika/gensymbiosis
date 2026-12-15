@@ -44,3 +44,8 @@
   (if (some? body)
     (request "POST" (str "/x/" def-name) {:body body})
     (request "GET" (str "/x/" def-name (when (seq query-string) (str "?" query-string))))))
+
+(defn starters [] (request "GET" "/api/starters"))
+
+(defn load-starter! [token starter-name]
+  (request "POST" (str "/api/starters/" starter-name "/load") {:token token}))

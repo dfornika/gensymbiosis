@@ -7,13 +7,15 @@
   notification. gensymbiosis.http.mcp-api puts it on POST /mcp
   (MCP's Streamable HTTP transport, plain JSON responses only)."
   (:require [gensymbiosis.evolve :as evolve]
+            [gensymbiosis.habitat :as habitat]
+            [gensymbiosis.starters :as starters]
             [gensymbiosis.store :as store]))
 
 (def supported-protocol-versions
   "Newest first. We answer with the client's version when we know it."
   ["2025-11-25" "2025-06-18" "2025-03-26"])
 
-(def server-info {:name "gensymbiosis" :version "0.3.0"})
+(def server-info {:name "gensymbiosis" :version "0.4.0"})
 
 (def instructions
   (str "gensymbiosis is a running Clojure service whose behaviour lives in named definitions. "
@@ -21,7 +23,13 @@
        "called with {:query-params {...} :body <json> :state <app state>} (keyword keys) and returning data. "
        "Source is checked against an allowlist of pure clojure.core, clojure.string (alias str) and "
        "clojure.set (alias set) functions: no Java interop, eval, I/O or def. "
-       "Give `define` examples so a broken version never goes live; use `rollback` to undo."))
+       "Give `define` examples so a broken version never goes live; use `rollback` to undo. "
+       "There is also a habitat: a live world shaped by two definitions, habitat-step "
+       "(fn [{:keys [world event]}] new-world) and habitat-view (fn [{:keys [world]}] hiccup). "
+       "A person may be watching it in a browser, clicking things whose events come back to habitat-step. "
+       "Hiccup in the view may use :on-click with an event map as its value. If the world has :tick-ms, "
+       "habitat-step also gets {:type \"tick\"} that often. Use `habitat` to look at it, `habitat_event` "
+       "to poke it, `set_world` to replace the world, and `load_starter` (see `list_starters`) for ready-made ones."))
 
 ;; ---------------------------------------------------------------------------
 ;; Tools
@@ -76,7 +84,37 @@
    {:name "log"
     :description "Every change to the genome, oldest first."
     :inputSchema {:type "object" :properties {}}
-    :annotations {:readOnlyHint true}}])
+    :annotations {:readOnlyHint true}}
+
+   {:name "list_starters"
+    :description "Ready-made sets of definitions (some with a habitat world) that load_starter can load."
+    :inputSchema {:type "object" :properties {}}
+    :annotations {:readOnlyHint true}}
+
+   {:name "load_starter"
+    :description (str "Load a starter: replace the habitat's world with the starter's (if it has one) and "
+                      "define its definitions as new versions. Existing versions stay in history, so rollback works.")
+    :inputSchema {:type "object"
+                  :properties {:name {:type "string" :description "A name from list_starters."}}
+                  :required ["name"]}}
+
+   {:name "habitat"
+    :description "The habitat now: its world, the hiccup habitat-view rendered from it, the last error, and which genes exist."
+    :inputSchema {:type "object" :properties {}}
+    :annotations {:readOnlyHint true}}
+
+   {:name "habitat_event"
+    :description (str "Send an event to habitat-step, as if someone clicked something, and return the habitat "
+                      "after it has been applied (or after a second, whichever comes first).")
+    :inputSchema {:type "object"
+                  :properties {:event {:type "object" :description "Usually {\"type\": \"...\", ...}."}}
+                  :required ["event"]}}
+
+   {:name "set_world"
+    :description "Replace the habitat's world. Returns the habitat once the new world has been rendered."
+    :inputSchema {:type "object"
+                  :properties {:world {:description "Any JSON value; usually an object."}}
+                  :required ["world"]}}])
 
 (defn- tool-result
   "Wrap a tool's data in an MCP CallToolResult. `encode` turns data into a
@@ -96,9 +134,20 @@
                [k {:active active :versions (count versions)}]))
         defs))
 
+(defn- habitat-data [{:keys [json-safe] :or {json-safe identity}} snapshot]
+  (-> snapshot (update :world json-safe) (update :view json-safe)))
+
+(defn- after-change
+  "Run `f` (which queues something for the habitat) and return the snapshot
+  once the habitat has moved past its current version, or after a second."
+  [hab f]
+  (let [v (:version (habitat/snapshot hab))]
+    (f)
+    (habitat/await-snapshot hab #(> (:version %) v) 1000)))
+
 (defn call-tool
   "Run one tool. Returns {:data x :error? bool}."
-  [{:keys [genome store equiv]} tool-name {def-name :name :as args}]
+  [{:keys [genome store equiv] hab :habitat :as ctx} tool-name {def-name :name :as args}]
   (let [genome-call
         (fn [f]
           (if-let [e (bad-name def-name)]
@@ -148,6 +197,28 @@
 
       "log"
       {:data {:events (evolve/event-log genome)}}
+
+      "list_starters"
+      {:data {:starters (starters/catalog)}}
+
+      "load_starter"
+      (let [r (if (string? def-name)
+                (starters/load! genome hab def-name {:equiv (or equiv =) :author "mcp (starter)"})
+                {:error "name must be a string"})]
+        {:data r :error? (contains? r :error)})
+
+      "habitat"
+      {:data (habitat-data ctx (habitat/snapshot hab))}
+
+      "habitat_event"
+      (if (contains? args :event)
+        {:data (habitat-data ctx (after-change hab #(habitat/send! hab (:event args))))}
+        {:data {:error "event is required"} :error? true})
+
+      "set_world"
+      (if (contains? args :world)
+        {:data (habitat-data ctx (after-change hab #(habitat/set-world! hab (:world args))))}
+        {:data {:error "world is required"} :error? true})
 
       ::unknown)))
 

@@ -1,0 +1,2 @@
+;; Starters, in the order the UI lists them. Each name has a <name>.edn here.
+["counter" "life" "garden" "toolkit"]

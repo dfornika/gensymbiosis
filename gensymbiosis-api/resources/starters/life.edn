@@ -1,0 +1,52 @@
+{:title "Game of Life"
+ :description "Conway's cellular automaton on a 20x20 torus. Click cells, press Play, then try rewriting the rules."
+ :world {:size 20 :cells #{[1 0] [2 1] [0 2] [1 2] [2 2]} :generation 0 :running false :tick-ms 250}
+ :defs
+ [{:name "habitat-step"
+   :source "(fn [{:keys [world event]}]
+  (let [{:keys [size]} world
+        cells (set (:cells world))
+        wrap (fn [n] (mod n size))]
+    (case (:type event)
+      \"tick\" (if (:running world)
+               (let [counts (frequencies
+                             (for [[x y] cells dx [-1 0 1] dy [-1 0 1]
+                                   :when (not (= 0 dx dy))]
+                               [(wrap (+ x dx)) (wrap (+ y dy))]))]
+                 (assoc world
+                        :generation (inc (:generation world 0))
+                        :cells (set (for [[cell n] counts
+                                          :when (or (= n 3) (and (= n 2) (contains? cells cell)))]
+                                      cell))))
+               world)
+      \"toggle\" (let [cell [(:x event) (:y event)]]
+                 (assoc world :cells (if (contains? cells cell) (disj cells cell) (conj cells cell))))
+      \"play\" (assoc world :running (not (:running world)))
+      \"seed\" (assoc world :generation 0
+                     :cells (set (for [x (range size) y (range size)
+                                       :when (< (rand-int 100) 30)]
+                                   [x y])))
+      \"clear\" (assoc world :cells #{} :generation 0 :running false)
+      world)))"
+   :examples [{:input {:world {:size 5 :cells [] :running false} :event {:type "toggle" :x 1 :y 2}}
+               :output {:size 5 :cells [[1 2]] :running false}}
+              {:input {:world {:size 5 :cells [[0 1] [1 1] [2 1]] :running false} :event {:type "tick"}}
+               :output {:size 5 :cells [[0 1] [1 1] [2 1]] :running false}}
+              {:input {:world {:size 5 :cells [[1 1]] :running true :generation 0} :event {:type "tick"}}
+               :output {:size 5 :cells [] :running true :generation 1}}]}
+  {:name "habitat-view"
+   :source "(fn [{:keys [world]}]
+  (let [{:keys [size generation running]} world
+        cells (set (:cells world))
+        px 16]
+    [:div
+     [:div {:style {:display \"flex\" :gap \"8px\" :align-items \"center\"}}
+      [:button {:on-click {:type \"play\"}} (if running \"Pause\" \"Play\")]
+      [:button {:on-click {:type \"seed\"}} \"Seed\"]
+      [:button {:on-click {:type \"clear\"}} \"Clear\"]
+      [:span {:class \"muted\"} (str \"generation \" (or generation 0) \", \" (count cells) \" alive\")]]
+     [:svg {:width (* size px) :height (* size px) :style {:background \"#111\" :margin-top \"8px\"}}
+      (for [x (range size) y (range size)]
+        [:rect {:x (* x px) :y (* y px) :width (dec px) :height (dec px)
+                :fill (if (contains? cells [x y]) \"#7cfc00\" \"#222\")
+                :on-click {:type \"toggle\" :x x :y y}}])]]))"}]}

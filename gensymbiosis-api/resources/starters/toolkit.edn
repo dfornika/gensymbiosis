@@ -1,0 +1,20 @@
+{:title "Toolkit"
+ :description "Three plain definitions to call from the Call box or /x/{name}: word-count, shout and fizzbuzz."
+ :defs
+ [{:name "word-count"
+   :source "(fn [{:keys [body]}]
+  (frequencies (map str/lower-case (re-seq #\"[A-Za-z']+\" (str body)))))"
+   :examples [{:input {:body "the cat and the hat"} :output {:the 2 :cat 1 :and 1 :hat 1}}]}
+  {:name "shout"
+   :source "(fn [{:keys [body query-params]}]
+  (str (str/upper-case (str (or body (:text query-params) \"\"))) \"!\"))"
+   :examples [{:input {:body "hello"} :output "HELLO!"}
+              {:input {:query-params {:text "hi"}} :output "HI!"}]}
+  {:name "fizzbuzz"
+   :source "(fn [{:keys [body]}]
+  (for [n (range 1 (inc (or body 15)))]
+    (cond (zero? (mod n 15)) \"FizzBuzz\"
+          (zero? (mod n 3)) \"Fizz\"
+          (zero? (mod n 5)) \"Buzz\"
+          :else n)))"
+   :examples [{:input {:body 5} :output [1 2 "Fizz" 4 "Buzz"]}]}]}
