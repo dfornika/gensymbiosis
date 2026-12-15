@@ -1,0 +1,85 @@
+# gensymbiosis
+
+An experiment in a Clojure service that can be changed while it runs: from
+the outside through its HTTP API, and from the inside through the REPL.
+
+## Layout
+
+```
+gensymbiosis-api/
+  src/gensymbiosis/
+    main.clj            CLI entry point (-main)
+    config.clj          aero config loading and validation
+    system.clj          start/stop; the live Ring handler sits in an atom
+    store.clj           core domain: one EDN state value, optionally file-backed
+    evolve.clj          self-modification: a versioned "genome" of definitions
+    evolve/guard.clj    reading and allowlist-checking incoming source
+    http/router.clj     reitit router, malli coercion, OpenAPI
+    http/handlers.clj   the app's own endpoints
+    http/evolve_api.clj HTTP surface of the genome
+  dev/user.clj          (go) (halt) (reset), plus live middleware changes
+infrastructure/         AWS CDK app (still an empty stack)
+```
+
+`store` and `evolve` depend only on Clojure itself; everything HTTP-shaped is
+under `http/`.
+
+## Running
+
+```sh
+cd gensymbiosis-api
+clojure -M:test                 # tests
+clojure -M:run                  # serve on 127.0.0.1:8080
+clojure -T:build uber           # target/gensymbiosis.jar
+```
+
+From a REPL started with the `:dev` alias, `(go)` starts the server with the
+`:dev` profile, where evolution is on and the token is `dev-token`.
+
+Environment variables read by `resources/config.edn`: `PORT`,
+`GENSYMBIOSIS_HOST`, `GENSYMBIOSIS_STATE_FILE`, `GENSYMBIOSIS_EVOLVE`,
+`GENSYMBIOSIS_TOKEN`.
+
+## Endpoints
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/openapi.json` | OpenAPI 3 description of everything below |
+| GET | `/health`, `/echo` | liveness, request echo |
+| POST | `/greet` | `{"name": "..."}` → greeting |
+| GET/POST | `/state` | read or replace the whole state |
+| GET | `/api/defs`, `/api/defs/{name}` | the genome, with every version's source |
+| PUT | `/api/defs/{name}` | `{"source": "(fn [input] ...)"}` → new active version |
+| POST | `/api/defs/{name}/rollback` | previous version becomes active |
+| GET | `/api/log` | every change, oldest first |
+| GET/POST | `/x/{name}` | call a definition |
+
+A definition is one Clojure form that evaluates to a function of one
+argument. It receives `{:query-params {...} :body <json> :state <state>}` and
+returns data, which is sent back as `{"result": ...}`.
+
+```sh
+curl -X PUT localhost:8080/api/defs/hello \
+  -H 'Authorization: Bearer dev-token' -H 'Content-Type: application/json' \
+  -d '{"source": "(fn [{:keys [query-params]}] (str \"Hello, \" (get query-params \"name\" \"world\")))"}'
+curl 'localhost:8080/x/hello?name=Dan'
+```
+
+## Safety
+
+Changing the genome means compiling code that arrived over HTTP. So:
+
+- Evolution is **off** unless `:evolve :enabled?` is true, and the server
+  refuses to start with it on and no token set. Writes need
+  `Authorization: Bearer <token>`.
+- The server binds to `127.0.0.1` unless told otherwise.
+- Source is read with `*read-eval*` off and checked against an allowlist of
+  pure `clojure.core`, `clojure.string` and `clojure.set` functions. Interop,
+  `eval`, I/O, `def`, vars and refs are rejected.
+- Evolved functions only see data (never the request or the store) and get
+  a time limit per call.
+
+This is a guard rail, not a sandbox. A form can still loop forever or eat the
+heap, the JVM cannot kill a thread that ignores interruption, and an allowlist
+on symbols may have holes. Treat an enabled server as running code from
+anyone who holds the token.

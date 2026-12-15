@@ -1,0 +1,15 @@
+{:http {;; Bind to localhost unless told otherwise: with evolution enabled this
+        ;; server compiles code it receives over HTTP.
+        :host #or [#env GENSYMBIOSIS_HOST "127.0.0.1"]
+        :port #long #or [#env PORT 8080]}
+
+ ;; nil path = state lives in memory only
+ :store {:path #env GENSYMBIOSIS_STATE_FILE}
+
+ :evolve {;; Off by default. When on, PUT /api/defs/{name} and
+          ;; POST /api/defs/{name}/rollback need "Authorization: Bearer <token>".
+          :enabled? #boolean #or [#env GENSYMBIOSIS_EVOLVE #profile {:dev true :default false}]
+          :token #or [#env GENSYMBIOSIS_TOKEN #profile {:dev "dev-token"}]
+          ;; Allowlist check on incoming source. A guard rail, not a sandbox.
+          :guard? true
+          :timeout-ms 2000}}
