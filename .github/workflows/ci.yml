@@ -83,10 +83,17 @@ jobs:
             | jq -e '.result.isError == false'
           mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"call","arguments":{"name":"twice","body":21}}}' \
             | jq -e '.result.structuredContent.result == 42'
+          # Server eval: real eval, token only
+          mcp '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"eval","arguments":{"code":"(+ 1 2)"}}}' \
+            | jq -e '.result.structuredContent.value == "3"'
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/eval -H 'Content-Type: application/json' -d '{"code": "(+ 1 2)"}')" = 401 ]
+          curl -fsS -X POST http://127.0.0.1:8080/api/eval -H "Authorization: Bearer $GENSYMBIOSIS_TOKEN" \
+            -H 'Content-Type: application/json' -d '{"code": "(count (program))"}' | jq -e '.value == "7"'
+          curl -fsS http://127.0.0.1:8080/api/page | jq -e '.version == 0'
           # Drive the UI in headless Chrome: type, define, call, watch the log.
           (cd ../gensymbiosis-ui && BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN npm run e2e)
 
-      - name: A restart against XTDB keeps the genome and the world
+      - name: A restart against XTDB keeps the genome, the world and the page
         env:
           GENSYMBIOSIS_EVOLVE: "true"
           GENSYMBIOSIS_TOKEN: ci-token
@@ -106,6 +113,9 @@ jobs:
           curl -fsS -X PUT http://127.0.0.1:8090/api/habitat/world \
             -H 'Authorization: Bearer ci-token' -H 'Content-Type: application/json' \
             -d '{"colour": "teal", "n": 7}' -o /dev/null
+          curl -fsS -X POST http://127.0.0.1:8090/api/eval \
+            -H 'Authorization: Bearer ci-token' -H 'Content-Type: application/json' \
+            -d '{"code": "(set-cell! \"draw\" \"(defn draw [db f] [])\")"}' | jq .
           sleep 1
           kill $(cat /tmp/app.pid); wait $(cat /tmp/app.pid) || true
           up 2
@@ -113,6 +123,7 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8090/x/triple -H 'Content-Type: application/json' -d '14' \
             | jq -e '.result == 42'
           curl -fsS http://127.0.0.1:8090/api/habitat | jq -e '.world.colour == "teal" and .world.n == 7'
+          curl -fsS http://127.0.0.1:8090/api/page | jq -e '.cells | contains("(defn draw [db f] [])")'
           kill $(cat /tmp/app.pid)
 
   compose:

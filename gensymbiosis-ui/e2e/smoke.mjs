@@ -101,6 +101,65 @@ try {
   await stage.getByText(/generation [1-9]/).waitFor({ timeout: 15000 });
   check(true, 'the Game of Life starter runs on its own heartbeat');
 
+  // Code both ways. With the token, the canvas page links to the server; a
+  // second browser, with no token, watches.
+  await page.getByRole('tab', { name: 'Canvas' }).click();
+  await page.getByTestId('link').getByText(/linked/).waitFor({ timeout: 15000 });
+  check(true, 'with the token the canvas page links to the server');
+
+  const watcher = await (await browser.newContext()).newPage();
+  watcher.on('pageerror', (e) => errors.push(`watcher: ${e.message}`));
+  await watcher.goto(`${base}/ui/`);
+  await watcher.getByTestId('link').getByText(/watching/).waitFor({ timeout: 45000 });
+  const shapesIn = (p, pred, what) =>
+    p.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug().shapes)`, null, { timeout: 15000 })
+      .then(() => check(true, what));
+  await shapesIn(watcher, (n) => n === 180, 'a second page, without the token, watches');
+  const slider = (p, label) => p.getByRole('slider', { name: label });
+  const sliderIs = async (p, label, pred, what) => {
+    for (let i = 0; i < 60; i++) {
+      if (pred(await slider(p, label).inputValue())) return check(true, what);
+      await p.waitForTimeout(250);
+    }
+    check(false, `${what} (${label} is ${await slider(p, label).inputValue()})`);
+  };
+
+  await page.getByRole('tab', { name: 'server', exact: true }).click();
+  const serverCode = page.locator('.server-pane .cm-content');
+  const console_ = page.getByRole('log', { name: 'Console' });
+  await serverCode.click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('(+ 1 2)');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await console_.locator('.entry.value pre', { hasText: /^3$/ }).waitFor({ timeout: 15000 });
+  check(true, 'code typed in the server tab runs on the server');
+
+  await serverCode.click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('(page-eval! "(page/set-setting! :hue 330)")');
+  await page.getByRole('button', { name: 'Send to server' }).click();
+  await sliderIs(page, 'Hue', (v) => v === '330', 'the server sends code back, and this page runs it');
+  await sliderIs(watcher, 'Hue', (v) => v === '330', 'and so does every other open page');
+
+  await page.getByLabel('Examples').selectOption({ label: 'Echo: a feedback loop' });
+  await page.getByRole('button', { name: 'Send to server' }).click();
+  await sliderIs(page, 'Motes', (v) => v !== '90', 'the echo loop goes round: the page reports, the server answers');
+
+  await page.getByRole('tab', { name: 'draw', exact: true }).click();
+  await code.click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('(defn draw [db {:keys [width height]}] [{:shape :rect :x 0 :y 0 :w width :h height :color 0x442266}])');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await shapesIn(page, (n) => n === 1, 'an edit with the token runs here');
+  await shapesIn(watcher, (n) => n === 1, 'and reaches the other page');
+
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await shapesIn(page, (n) => n === 180, 'Reset puts this page back');
+  await shapesIn(watcher, (n) => n === 180, 'and the other page');
+  await sliderIs(watcher, 'Motes', (v) => v === '90', 'and the echo loop has stopped');
+  await page.waitForTimeout(2500);
+  await sliderIs(page, 'Motes', (v) => v === '90', 'and stays stopped');
+
   check(errors.length === 0, `no errors in the browser console${errors.length ? ': ' + errors.join(' | ') : ''}`);
 } finally {
   await browser.close();

@@ -277,3 +277,58 @@
           (is (next-message q #(= 99 (get-in % [:world :count])))))
         (.join (.sendClose ws WebSocket/NORMAL_CLOSURE "bye")))
       (finally (system/stop sys)))))
+
+(deftest page-over-http
+  (let [sys (test-system {})]
+    (is (= 0 (-> (request sys :get "/api/page") :body :version)))
+    (testing "eval needs the token"
+      (is (= 401 (:status (request sys :post "/api/eval" {:code "(+ 1 2)"})))))
+    (is (= {:value "3" :out ""} (:body (request sys :post "/api/eval" {:code "(+ 1 2)"} auth))))
+    (is (= 400 (:status (request sys :post "/api/eval" {:code "(/ 1 0)"} auth))))
+    (testing "a program shared over HTTP"
+      (let [r (request sys :put "/api/page" {:cells (pr-str [{:id "draw" :source "(defn draw [d f] [])"}])} auth)]
+        (is (= 200 (:status r)))
+        (is (= 1 (-> r :body :version))))
+      (is (= 400 (:status (request sys :put "/api/page" {:cells "{}"} auth))) "not a program"))
+    (testing "reset"
+      (request sys :post "/api/page/reset" nil auth)
+      (is (= 2 (-> (request sys :get "/api/page") :body :version))))
+    (system/stop sys)))
+
+(deftest page-websocket
+  (let [sys (system/start {:http {:host "127.0.0.1" :port 0 :allowed-origins ""}
+                           :store {}
+                           :evolve {:enabled? true :token token :guard? true :timeout-ms 1000}})
+        port (.getLocalPort ^ServerConnector (first (.getConnectors ^Server (:server sys))))
+        url (str "ws://127.0.0.1:" port "/api/page/ws")]
+    (try
+      (let [[ws q] (connect url {"Origin" (str "http://localhost:" port)})
+            [ws2 q2] (connect url {})]
+        (testing "the shared program arrives on connect"
+          (is (= 7 (count (read-string (:cells (next-message q #(= "program" (:type %)))))))))
+        (next-message q2 #(= "program" (:type %)))
+        (testing "eval before auth is refused"
+          (send-text ws {:type "eval" :id 1 :code "(+ 1 2)"})
+          (is (next-message q #(= "error" (:type %)))))
+        (send-text ws {:type "auth" :token token})
+        (is (true? (:ok (next-message q #(= "auth" (:type %))))))
+        (testing "code goes to the server and the answer comes back"
+          (send-text ws {:type "eval" :id 2 :code "(+ 1 2)"})
+          (is (= {:type "result" :id 2 :value "3" :out ""} (next-message q #(= "result" (:type %))))))
+        (testing "code the server pushes reaches every page, the watcher too"
+          (send-text ws {:type "eval" :id 3 :code "(page-eval! '(page/log! \"hi\"))"})
+          (is (= "(page/log! \"hi\")" (:code (next-message q2 #(= "eval" (:type %)))))))
+        (testing "a shared program reaches every page"
+          (send-text ws {:type "program" :cells (pr-str [{:id "draw" :source "(defn draw [d f] [])"}])})
+          (is (= 1 (:version (next-message q2 #(= "program" (:type %)))))))
+        (testing "reports reach the reflex, which can answer"
+          (send-text ws {:type "eval" :id 4 :code "(on-report! (fn [{:keys [n]}] (page-eval! (list 'page/log! (inc n)))))"})
+          (next-message q #(and (= "result" (:type %)) (= 4 (:id %))))
+          (send-text ws {:type "report" :data "{:n 41}"})
+          (is (= "(page/log! 42)" (:code (next-message q2 #(= "eval" (:type %)))))))
+        (testing "reset tells every page"
+          (send-text ws {:type "reset"})
+          (is (next-message q2 #(= "reset" (:type %)))))
+        (.join (.sendClose ws WebSocket/NORMAL_CLOSURE "bye"))
+        (.join (.sendClose ws2 WebSocket/NORMAL_CLOSURE "bye")))
+      (finally (system/stop sys)))))

@@ -5,6 +5,7 @@
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.sound :as sound]
             [gensymbiosis.ui.page.stage :as stage]
+            [gensymbiosis.ui.page.wire :as wire]
             [uix.core :as uix :refer [defui $]]))
 
 (def open-key "gensymbiosis-code-open")
@@ -49,6 +50,15 @@
      [])
     ($ :span {:class "muted fps" :data-testid "fps"} (str n " fps"))))
 
+(defui link-status []
+  (let [{:keys [connected? authed? version]} (code-view/use-atom wire/!wire)]
+    ($ :span {:class "muted link" :data-testid "link"
+              :title (str "The server's shared program is at version " version)}
+       (cond
+         (not connected?) "○ offline: this page runs on its own"
+         authed? "● linked: edits go to every open page"
+         :else "● watching: enter the token to share edits"))))
+
 (defui toolbar [{:keys [code-open? set-code-open!]}]
   (let [[sound? set-sound!] (uix/use-state (sound/on?))]
     ($ :div {:class "page-toolbar"}
@@ -61,9 +71,19 @@
                                  (-> (sound/start!) (.then #(set-sound! true)))))}
           (if sound? "Sound off" "Sound on"))
        ($ :button {:class "quiet" :on-click engine/reset-page!} "Reset")
-       ($ fps))))
+       ($ fps)
+       ($ link-status))))
 
-(defui page []
+(defui page [{:keys [token]}]
+  (uix/use-effect
+   (fn []
+     (wire/install!)
+     (wire/connect!)
+     js/undefined)
+   [])
+  (uix/use-effect
+   (fn [] (wire/set-token! token) js/undefined)
+   [token])
   (let [[code-open? set-open!] (uix/use-state #(= "true" (.getItem js/localStorage open-key)))
         set-code-open! (fn [v]
                          (.setItem js/localStorage open-key (str v))

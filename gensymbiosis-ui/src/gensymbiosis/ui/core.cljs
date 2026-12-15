@@ -264,7 +264,7 @@
        ($ header-bar {:live? live? :token token :set-token! set-token! :view view :set-view! set-view!})
        (if (= view "workbench")
          ($ workbench {:defs defs :events events :seen-at-load seen-at-load :token token})
-         ($ page/page)))))
+         ($ page/page {:token token})))))
 
 ;; ---------------------------------------------------------------------------
 ;; Entry points

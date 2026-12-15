@@ -1,41 +1,14 @@
 (ns gensymbiosis.ui.page.program
   "The page's program: a vector of cells of Clojure source, evaluated in
-  order by SCI into one namespace.
+  order by SCI into one namespace. (Cells as data, and the known-good
+  program, are in gensymbiosis.page.cells, shared with the server.)"
+  (:require [datascript.core :as d]
+            [gensymbiosis.page.cells :as cells]
+            [sci.core :as sci]))
 
-  A cell is {:id \"step\" :source \"(defn step ...)\"}. The program is
-  plain data, so it can be saved, sent over the wire, diffed and reset. In
-  the source text a cell starts with a line `;; == id ==`."
-  (:require [clojure.string :as str]
-            [datascript.core :as d]
-            [sci.core :as sci]
-            [shadow.resource :as rc]))
-
-(def known-good-text (rc/inline "./known_good.sci"))
-
-(def header-re #"^;; == ([a-z][a-z0-9-]*) ==\s*$")
-
-(defn parse
-  "Program text -> [{:id :source} ...]. Text before the first header is
-  dropped."
-  [text]
-  (->> (str/split-lines text)
-       (reduce (fn [cells line]
-                 (if-let [[_ id] (re-matches header-re line)]
-                   (conj cells {:id id :lines []})
-                   (if (seq cells)
-                     (update-in cells [(dec (count cells)) :lines] conj line)
-                     cells)))
-               [])
-       (mapv (fn [{:keys [id lines]}]
-               {:id id :source (str/trim (str/join "\n" lines))}))))
-
-(defn unparse
-  "[{:id :source} ...] -> program text."
-  [cells]
-  (str/join "\n\n" (for [{:keys [id source]} cells]
-                     (str ";; == " id " ==\n" source))))
-
-(def known-good (parse known-good-text))
+(def parse cells/parse)
+(def unparse cells/unparse)
+(def known-good cells/known-good)
 
 ;; ---------------------------------------------------------------------------
 ;; SCI
@@ -65,12 +38,16 @@
 
 (defn context
   "A fresh SCI context for a program: plain Clojure, datascript.core as
-  `d`, JavaScript's Math, and `hsl`."
-  []
-  (sci/init {:namespaces {'datascript.core datascript-ns
-                          'user            {'hsl hsl}}
-             :aliases    {'d 'datascript.core}
-             :classes    {'Math js/Math}}))
+  `d`, JavaScript's Math, `hsl`, and `page-ns` (the engine's helpers for
+  reaching the page and the server) as `page`."
+  ([] (context {}))
+  ([page-ns]
+   (sci/init {:namespaces {'datascript.core datascript-ns
+                           'gensymbiosis.page page-ns
+                           'user            {'hsl hsl}}
+              :aliases    {'d 'datascript.core
+                           'page 'gensymbiosis.page}
+              :classes    {'Math js/Math}})))
 
 (defn describe-error [e]
   (let [{:keys [line column]} (ex-data e)
@@ -85,7 +62,9 @@
   (when-let [v (sci/eval-string* ctx (str "(resolve '" sym ")"))]
     (deref v)))
 
-(defn- snapshot [ctx]
+(defn snapshot
+  "The hooks `ctx` defines now, {:step f ...}."
+  [ctx]
   (into {} (for [h hooks
                  :let [v (lookup ctx h)]
                  :when (some? v)]
@@ -95,9 +74,11 @@
   "Evaluate every cell in a fresh context. Returns
   {:values {:step f ...}   the hooks the program defines
    :owners {:step id ...}  which cell last defined each hook
-   :errors {id msg ...}}   cells that failed to evaluate (the rest still run)"
-  [cells]
-  (let [ctx (context)]
+   :errors {id msg ...}    cells that failed to evaluate (the rest still run)
+   :ctx    ctx}            the context, for evaluating more code later"
+  ([cells] (evaluate cells {}))
+  ([cells page-ns]
+  (let [ctx (context page-ns)]
     (reduce (fn [acc {:keys [id source]}]
               (let [before (snapshot ctx)
                     error  (try
@@ -109,5 +90,5 @@
                 (cond-> (assoc acc :values after)
                   (seq owned) (update :owners merge (zipmap owned (repeat id)))
                   error       (assoc-in [:errors id] error))))
-            {:values {} :owners {} :errors {}}
-            cells)))
+            {:values {} :owners {} :errors {} :ctx ctx}
+            cells))))

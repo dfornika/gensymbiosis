@@ -1,13 +1,17 @@
 (ns gensymbiosis.ui.page.code-view
-  "The code view: the page's own program, one cell at a time, in CodeMirror.
-  It slides in from the right, and its left edge drags to resize."
+  "The code view: the page's own program, one cell at a time, in CodeMirror,
+  and a server tab for sending code the other way. It slides in from the
+  right, and its left edge drags to resize."
   (:require ["@codemirror/state" :refer [Prec]]
             ["@codemirror/view" :refer [EditorView keymap]]
             ["@nextjournal/lang-clojure" :refer [clojure]]
             ["codemirror" :refer [basicSetup]]
             [clojure.string :as str]
+            [gensymbiosis.ui.page.console :as console]
             [gensymbiosis.ui.page.engine :as engine]
+            [gensymbiosis.ui.page.examples :as examples]
             [gensymbiosis.ui.page.program :as program]
+            [gensymbiosis.ui.page.wire :as wire]
             [uix.core :as uix :refer [defui $]]))
 
 (def width-key "gensymbiosis-code-width")
@@ -70,6 +74,66 @@
      [])
     ui))
 
+(defn use-atom
+  "The value of atom `a`, re-rendering when it changes."
+  [a]
+  (let [[v set-v!] (uix/use-state @a)]
+    (uix/use-effect
+     (fn []
+       (let [k (gensym "use-atom")]
+         (add-watch a k (fn [_ _ _ new] (set-v! new)))
+         (set-v! @a)
+         #(remove-watch a k)))
+     [a])
+    v))
+
+(def kind-label
+  {:sent "→ server" :value "← server" :out "← printed" :pushed "← pushed" :log "log"
+   :error "error" :note "·"})
+
+(defui console-log []
+  (let [entries  (use-atom console/!log)
+        end-ref  (uix/use-ref nil)]
+    (uix/use-effect
+     (fn []
+       (some-> ^js @end-ref (.scrollIntoView #js {:block "nearest"}))
+       js/undefined)
+     [entries])
+    ($ :div {:class "console" :role "log" :aria-label "Console"}
+       (if (empty? entries)
+         ($ :p {:class "muted"} "Nothing yet. What goes back and forth shows up here.")
+         (for [{:keys [id kind text times]} entries]
+           ($ :div {:key id :class (str "entry " (name kind))}
+              ($ :span {:class "kind"} (kind-label kind (name kind)) (when times (str " ×" times)))
+              ($ :pre text))))
+       ($ :div {:ref end-ref}))))
+
+(defui server-pane []
+  (let [{:keys [connected? authed? message]} (use-atom wire/!wire)
+        [code set-code!] (uix/use-state (:code (first examples/examples)))
+        send! #(wire/eval! code)]
+    ($ :div {:class "server-pane"}
+       ($ :p {:class "cell-meta muted"}
+          (cond
+            (not connected?) "Not connected to the server; trying again."
+            authed? "Clojure here runs on the server with real eval. (help) lists the helpers."
+            :else (or message "Enter the token at the top to send code to the server.")))
+       ($ :select {:aria-label "Examples"
+                   :value ""
+                   :on-change (fn [^js e]
+                                (let [i (js/parseInt (.. e -target -value))]
+                                  (when-let [ex (get examples/examples i)]
+                                    (set-code! (:code ex)))))}
+          ($ :option {:value ""} "Start from an example...")
+          (map-indexed (fn [i {:keys [title]}] ($ :option {:key i :value i} title))
+                       examples/examples))
+       ($ editor {:value code :on-change set-code! :on-run send!})
+       ($ :div {:class "row"}
+          ($ :button {:on-click send! :disabled (not authed?)} "Send to server")
+          ($ :button {:class "quiet" :on-click console/clear!} "Clear console")
+          ($ :span {:class "muted"} "Ctrl/⌘-Enter sends"))
+       ($ console-log))))
+
 (defn- use-width []
   (let [[width set-width!] (uix/use-state #(or (some-> (.getItem js/localStorage width-key) js/parseInt) 520))
         start-drag! (fn [^js e]
@@ -94,7 +158,9 @@
         [selected set-selected!] (uix/use-state "step")
         [drafts set-drafts!]     (uix/use-state {})
         [width start-drag!]      (use-width)
-        cell      (or (some #(when (= selected (:id %)) %) cells) (first cells))
+        server?   (= selected ::server)
+        cell      (when-not server?
+                    (or (some #(when (= selected (:id %)) %) cells) (first cells)))
         id        (:id cell)
         draft     (get drafts id (:source cell))
         changed?  (not= draft (:source cell))
@@ -118,7 +184,12 @@
                         :class (str "tab" (when (= cid id) " selected") (when (get errors cid) " has-error")
                                     (when (contains? drafts cid) " edited"))
                         :on-click #(set-selected! cid)}
-               cid)))
+               cid))
+          ($ :button {:role "tab" :aria-selected server?
+                      :class (str "tab server-tab" (when server? " selected"))
+                      :on-click #(set-selected! ::server)}
+             "server"))
+       (when server? ($ server-pane))
        (when cell
          ($ :<>
             ($ :div {:class "cell-meta muted"}

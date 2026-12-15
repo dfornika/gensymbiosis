@@ -8,6 +8,7 @@
   (MCP's Streamable HTTP transport, plain JSON responses only)."
   (:require [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
+            [gensymbiosis.playground :as playground]
             [gensymbiosis.starters :as starters]
             [gensymbiosis.store :as store]))
 
@@ -29,7 +30,10 @@
        "A person may be watching it in a browser, clicking things whose events come back to habitat-step. "
        "Hiccup in the view may use :on-click with an event map as its value. If the world has :tick-ms, "
        "habitat-step also gets {:type \"tick\"} that often. Use `habitat` to look at it, `habitat_event` "
-       "to poke it, `set_world` to replace the world, and `load_starter` (see `list_starters`) for ready-made ones."))
+       "to poke it, `set_world` to replace the world, and `load_starter` (see `list_starters`) for ready-made ones. "
+       "Finally, `eval` runs any Clojure on the server, unguarded, in a namespace with helpers ((help) lists them): "
+       "among them (program), (set-cell! id source) and (page-eval! form) reach the canvas page, whose own code "
+       "is a program of SCI cells running in every open browser, and (every! k ms f) starts a loop."))
 
 ;; ---------------------------------------------------------------------------
 ;; Tools
@@ -114,7 +118,17 @@
     :description "Replace the habitat's world. Returns the habitat once the new world has been rendered."
     :inputSchema {:type "object"
                   :properties {:world {:description "Any JSON value; usually an object."}}
-                  :required ["world"]}}])
+                  :required ["world"]}}
+
+   {:name "eval"
+    :description (str "Evaluate Clojure on the server: real eval, no guard, in the gensymbiosis.playground "
+                      "namespace, where (help) lists the helpers for the habitat, the genome, the canvas page's "
+                      "program, pushing code to open pages, and loops. Returns the printed value of the last form "
+                      "and anything printed, or the error. Gives up waiting after 5 seconds.")
+    :inputSchema {:type "object"
+                  :properties {:code {:type "string" :description "One or more Clojure forms."}}
+                  :required ["code"]}
+    :annotations {:destructiveHint true}}])
 
 (defn- tool-result
   "Wrap a tool's data in an MCP CallToolResult. `encode` turns data into a
@@ -219,6 +233,12 @@
       (if (contains? args :world)
         {:data (habitat-data ctx (after-change hab #(habitat/set-world! hab (:world args))))}
         {:data {:error "world is required"} :error? true})
+
+      "eval"
+      (if (string? (:code args))
+        (let [r (playground/eval-string (:code args))]
+          {:data r :error? (contains? r :error)})
+        {:data {:error "code must be a string"} :error? true})
 
       ::unknown)))
 

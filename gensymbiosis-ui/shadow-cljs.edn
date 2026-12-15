@@ -1,4 +1,5 @@
-{:source-paths ["src" "test"]
+{;; ../shared holds the page program code the browser and the server both use
+ :source-paths ["src" "test" "../shared"]
 
  ;; shadow-cljs's own server (port 9630, hot reload) is a JVM too. Plain IPv4
  ;; lets WSL2 forward it to a Windows browser, as with the API.

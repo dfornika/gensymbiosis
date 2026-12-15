@@ -84,6 +84,19 @@
     .cm-host .cm-editor { height: 100%; }
     .cell-error { display: flex; gap: .5rem; align-items: start; justify-content: space-between; margin-top: .4rem;
                   font: 12.5px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
+    .page-toolbar .link { padding: .2rem .5rem; border-radius: 5px; font-size: .8rem; background: rgba(10,10,20,.55); color: #dfe3ff; }
+    .cell-tabs .server-tab { margin-left: auto; font-style: italic; }
+    .server-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: .4rem; }
+    .server-pane select { align-self: start; }
+    .server-pane .cm-host { flex: 0 0 auto; min-height: 9rem; max-height: 40%; }
+    .console { flex: 1; min-height: 8rem; overflow: auto; border: 1px solid var(--line); border-radius: 5px; padding: .3rem .5rem;
+               font: 12px/1.4 ui-monospace, monospace; }
+    .console .entry { display: grid; grid-template-columns: 6.5rem 1fr; gap: .5rem; border-bottom: 1px dashed var(--line); padding: .15rem 0; }
+    .console .entry pre { margin: 0; white-space: pre-wrap; word-break: break-word; max-height: 12rem; overflow: auto; }
+    .console .kind { color: var(--muted); }
+    .console .entry.error pre { color: var(--bad); }
+    .console .entry.value pre { color: var(--ok); }
+    .console .entry.pushed .kind, .console .entry.sent .kind { color: var(--accent); }
     .boundary { padding: 2rem; }
     #app > main { flex: 1; overflow: auto; }
   </style>

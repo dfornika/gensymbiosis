@@ -19,6 +19,11 @@
 ;; Colours are numbers like 0xff8800; (hsl hue saturation lightness) makes
 ;; one from 0-360, 0-1, 0-1. Notes are names like "C4", played when Sound
 ;; is on. d is datascript.core; Math is JavaScript's Math.
+;;
+;; page/... reaches past the program: page/db, page/set-setting!,
+;; page/cell, page/set-cell!, page/send! (code for the server to eval),
+;; page/report! (data for it), page/every!, page/stop! and page/log!. The
+;; code view's server tab goes the other way.
 
 (def schema
   {:setting/id {:db/unique :db.unique/identity}})

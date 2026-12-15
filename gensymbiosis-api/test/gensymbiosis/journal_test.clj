@@ -5,36 +5,42 @@
             [gensymbiosis.db :as db]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
-            [gensymbiosis.journal :as journal]))
+            [gensymbiosis.journal :as journal]
+            [gensymbiosis.page :as page]
+            [gensymbiosis.page.cells :as cells]))
 
 (def url (System/getenv "GENSYMBIOSIS_TEST_DB_URL"))
 
 (defn- fresh []
   (let [g (evolve/create {})]
-    {:genome g :habitat (habitat/start! (habitat/create g))}))
+    {:genome g :habitat (habitat/start! (habitat/create g)) :page (page/create)}))
 
 (deftest a-restart-gets-everything-back
   (if-not (seq url)
     (is (nil? (db/connect {:url url})) "no URL, no database")
     (let [d (db/connect {:url url})
-          {g :genome h :habitat} (fresh)
+          {g :genome h :habitat p :page} (fresh)
           before (count (db/journal d))
-          rec (journal/start! d g h)]
+          rec (journal/start! d g h p)
+          program (cells/set-cell cells/known-good "draw" "(defn draw [db f] [])")]
       (evolve/define! g "habitat-step" "(fn [{:keys [world]}] (update world :n (fnil inc 0)))" {:author "test"})
       (evolve/define! g "shout" "(fn [s] (str/upper-case s))" {:author "test" :examples [{:input "a" :output "A"}]})
       (evolve/define! g "shout" "(fn [s] (str s \"!\"))" {:author "test"})
       (evolve/rollback! g "shout" {:author "test"})
       (habitat/set-world! h {:n 41 :cells #{[1 2]} :name "gaia"})
       (habitat/await-snapshot h #(= 41 (get-in % [:world :n])) 2000)
+      (page/set-program! p program "test")
       (journal/stop! rec)
       (habitat/stop! h)
-      (is (= (+ before 5) (count (db/journal d))) "3 defines, 1 rollback, 1 world")
+      (is (= (+ before 6) (count (db/journal d))) "3 defines, 1 rollback, 1 program, 1 world")
 
       (testing "a new genome and habitat replay the journal"
-        (let [{g2 :genome h2 :habitat} (fresh)
-              summary (journal/replay! (db/connect {:url url}) g2 h2)]
+        (let [{g2 :genome h2 :habitat p2 :page} (fresh)
+              summary (journal/replay! (db/connect {:url url}) g2 h2 p2)]
           (is (empty? (:broken summary)))
           (is (:world? summary))
+          (is (:program? summary))
+          (is (= program (:cells (page/program p2))) "the page's program came back")
           (is (= {:result "A"} (evolve/invoke g2 "shout" "a")) "the rollback stuck")
           (is (= [1 2] (map :version (get-in (evolve/describe g2) ["shout" :versions]))))
           (is (= [{:input "a" :output "A"}]
