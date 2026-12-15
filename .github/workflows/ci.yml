@@ -88,12 +88,13 @@ jobs:
             | jq -e '.result.structuredContent.value == "3"'
           [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/eval -H 'Content-Type: application/json' -d '{"code": "(+ 1 2)"}')" = 401 ]
           curl -fsS -X POST http://127.0.0.1:8080/api/eval -H "Authorization: Bearer $GENSYMBIOSIS_TOKEN" \
-            -H 'Content-Type: application/json' -d '{"code": "(count (program))"}' | jq -e '.value == "7"'
+            -H 'Content-Type: application/json' -d '{"code": "(count (program))"}' | jq -e '.value == "8"'
           curl -fsS http://127.0.0.1:8080/api/page | jq -e '.version == 0'
+          curl -fsS http://127.0.0.1:8080/api/portals | jq -e '.portals | contains("\"p1\"") and contains("prism")'
           # Drive the UI in headless Chrome: type, define, call, watch the log.
           (cd ../gensymbiosis-ui && BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN npm run e2e)
 
-      - name: A restart against XTDB keeps the genome, the world and the page
+      - name: A restart against XTDB keeps the genome, the world, the page and the portals
         env:
           GENSYMBIOSIS_EVOLVE: "true"
           GENSYMBIOSIS_TOKEN: ci-token
@@ -116,6 +117,9 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8090/api/eval \
             -H 'Authorization: Bearer ci-token' -H 'Content-Type: application/json' \
             -d '{"code": "(set-cell! \"draw\" \"(defn draw [db f] [])\")"}' | jq .
+          curl -fsS -X POST http://127.0.0.1:8090/api/eval \
+            -H 'Authorization: Bearer ci-token' -H 'Content-Type: application/json' \
+            -d '{"code": "(add-portal! \"breed\") (connect! \"p1\" \"p3\")"}' | jq .
           sleep 1
           kill $(cat /tmp/app.pid); wait $(cat /tmp/app.pid) || true
           up 2
@@ -124,6 +128,7 @@ jobs:
             | jq -e '.result == 42'
           curl -fsS http://127.0.0.1:8090/api/habitat | jq -e '.world.colour == "teal" and .world.n == 7'
           curl -fsS http://127.0.0.1:8090/api/page | jq -e '.cells | contains("(defn draw [db f] [])")'
+          curl -fsS http://127.0.0.1:8090/api/portals | jq -e '.portals | contains("breed") and contains(":to \"p3\"")'
           kill $(cat /tmp/app.pid)
 
   compose:

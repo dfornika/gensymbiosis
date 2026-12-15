@@ -305,8 +305,17 @@
       (let [[ws q] (connect url {"Origin" (str "http://localhost:" port)})
             [ws2 q2] (connect url {})]
         (testing "the shared program arrives on connect"
-          (is (= 7 (count (read-string (:cells (next-message q #(= "program" (:type %)))))))))
+          (is (= 8 (count (read-string (:cells (next-message q #(= "program" (:type %)))))))))
         (next-message q2 #(= "program" (:type %)))
+        (testing "the portals arrive on connect"
+          (is (= ["p1" "p2"] (map :id (read-string (:portals (next-message q #(= "portals" (:type %)))))))))
+        (testing "anyone can drop a mote into a portal; it comes out in every page"
+          (send-text ws {:type "through" :portal "p1" :motes (pr-str [{:r 1 :hue 0}])})
+          (is (next-message q2 (fn [m] (and (= "emerge" (:type m)) (= "p1" (:portal m))
+                                            (some #(= 60.0 (:hue %)) (read-string (:motes m))))))))
+        (testing "changing portals needs the token"
+          (send-text ws {:type "portal-add" :kind "grow"})
+          (is (next-message q #(= "error" (:type %)))))
         (testing "eval before auth is refused"
           (send-text ws {:type "eval" :id 1 :code "(+ 1 2)"})
           (is (next-message q #(= "error" (:type %)))))
@@ -326,9 +335,18 @@
           (next-message q #(and (= "result" (:type %)) (= 4 (:id %))))
           (send-text ws {:type "report" :data "{:n 41}"})
           (is (= "(page/log! 42)" (:code (next-message q2 #(= "eval" (:type %)))))))
+        (testing "with the token, portals can be added and linked"
+          (send-text ws {:type "portal-add" :kind "grow"})
+          (is (= 3 (count (read-string (:portals (next-message q2 #(and (= "portals" (:type %))
+                                                                           (= 3 (count (read-string (:portals %)))))))))))
+          (send-text ws {:type "portal-update" :id "p1" :changes (pr-str {:to "p3"})})
+          (is (= "p3" (:to (first (read-string (:portals (next-message q2 #(and (= "portals" (:type %))
+                                                                                  (:to (first (read-string (:portals %)))))))))))))
         (testing "reset tells every page"
           (send-text ws {:type "reset"})
-          (is (next-message q2 #(= "reset" (:type %)))))
+          (is (next-message q2 #(= "reset" (:type %))))
+          (is (= 2 (count (read-string (:portals (-> (request sys :get "/api/portals") :body)))))
+              "and the portals are back to known good"))
         (.join (.sendClose ws WebSocket/NORMAL_CLOSURE "bye"))
         (.join (.sendClose ws2 WebSocket/NORMAL_CLOSURE "bye")))
       (finally (system/stop sys)))))

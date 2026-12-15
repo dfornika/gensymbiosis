@@ -13,12 +13,22 @@
     {\"type\": \"result\", \"id\", \"value\": EDN, \"out\"} or {..., \"error\"}
         the answer to an eval sent by this page
     {\"type\": \"auth\", \"ok\": true|false}   {\"type\": \"error\", \"message\"}
-  and accepts (all but auth need the token first):
+    {\"type\": \"portals\", \"portals\": EDN, \"auto\": bool, \"kinds\": EDN}
+        every portal, on connect and whenever they change
+    {\"type\": \"emerge\", \"portal\": id, \"motes\": EDN}
+        motes coming out of a portal (after going through the server)
+  and accepts, from anyone (rate-limited):
+    {\"type\": \"through\", \"portal\": id, \"motes\": EDN}   motes fell into a portal
+  and, with the token first:
     {\"type\": \"auth\", \"token\": \"...\"}
     {\"type\": \"eval\", \"id\": n, \"code\": \"...\"}   Clojure for the server to eval
     {\"type\": \"program\", \"cells\": EDN}       share a new program with every page
     {\"type\": \"report\", \"data\": EDN}         data for the server's reflex
     {\"type\": \"reset\"}                         stop the server's loops, known-good program
+    {\"type\": \"portal-add\", \"kind\": name}   (or \"portal\": EDN with your own :source)
+    {\"type\": \"portal-remove\", \"id\": id}
+    {\"type\": \"portal-update\", \"id\": id, \"changes\": EDN}   :x :y :ox :oy :to :source
+    {\"type\": \"portals-auto\", \"on\": bool}
   The server eval is real `eval` (gensymbiosis.playground): with the token,
   anything goes."
   (:require [clojure.core.async :as a]
@@ -29,6 +39,7 @@
             [gensymbiosis.page :as page]
             [gensymbiosis.page.cells :as cells]
             [gensymbiosis.playground :as playground]
+            [gensymbiosis.portals :as portals]
             [muuntaja.core :as m]
             [ring.websocket :as ws]))
 
@@ -66,8 +77,17 @@
   (-> (select-keys p [:epoch :version :author :at])
       (assoc :type "program" :cells (pr-str (:cells p)))))
 
+(defn portals-message [ps]
+  {:type    "portals"
+   :portals (pr-str (portals/portals ps))
+   :auto    (portals/auto? ps)
+   :kinds   (pr-str (mapv #(select-keys % [:kind :about]) portals/kinds))})
+
 (defn- outgoing [{:keys [kind] :as msg}]
   (case kind
+    :portals {:type "portals" :portals (pr-str (:portals msg)) :auto (:auto? msg)
+              :kinds (pr-str (mapv #(select-keys % [:kind :about]) portals/kinds))}
+    :emerge  {:type "emerge" :portal (:portal msg) :motes (pr-str (:motes msg))}
     :program (program-message (:program msg))
     :eval    {:type "eval" :code (:code msg)}
     :log     {:type "log" :text (:text msg)}
@@ -82,7 +102,7 @@
 
 (defn ws-listener
   "A Ring WebSocket listener for one page."
-  [pg {:keys [enabled? token]}]
+  [pg ps {:keys [enabled? token]}]
   (let [authed?  (atom false)
         watching (atom nil)
         rate     (atom {:second 0 :n 0})
@@ -92,6 +112,7 @@
        (let [ch (page/watch! pg)]
          (reset! watching ch)
          (send-json! socket (program-message (page/program pg)))
+         (when ps (send-json! socket (portals-message ps)))
          (a/go-loop []
            (let [[msg port] (a/alts! [ch (a/timeout ping-ms)])]
              (if (= port ch)
@@ -106,6 +127,15 @@
      (fn [socket message]
        (let [{:keys [type] :as msg} (decode message)
              refuse (fn [why] (send-json! socket {:type "error" :message why}))
+             limited (fn [f]
+                       (if (over-rate? rate)
+                         (let [now (System/currentTimeMillis)]
+                           (when (> (- now @warned) 1000)
+                             (reset! warned now)
+                             (refuse (str "more than " max-messages-per-second
+                                          " messages a second; dropping some"))))
+                         (f)))
+             answer (fn [r] (when (:error r) (refuse (:error r))))
              gated  (fn [f]
                       (cond
                         (not @authed?)
@@ -151,7 +181,39 @@
            "reset"
            (gated (fn [] (playground/reset-page!)))
 
-           (refuse "expected a JSON object with type auth, eval, program, report or reset"))))
+           "through"
+           (limited (fn []
+                      (let [{:keys [value error]} (read-edn (:motes msg))]
+                        (cond
+                          (not ps) (refuse "no portals on this server")
+                          error (refuse error)
+                          (not (sequential? value)) (refuse "motes should be a vector of maps")
+                          (not (portals/through! ps (:portal msg) value))
+                          (refuse (str "no portal " (:portal msg)))))))
+
+           "portal-add"
+           (gated (fn []
+                    (if (string? (:portal msg))
+                      (let [{:keys [value error]} (read-edn (:portal msg))]
+                        (if (or error (not (map? value)))
+                          (refuse (or error "portal should be a map"))
+                          (answer (portals/add! ps value))))
+                      (answer (portals/add! ps {:kind (:kind msg)})))))
+
+           "portal-remove"
+           (gated (fn [] (answer (portals/remove! ps (:id msg)))))
+
+           "portal-update"
+           (gated (fn []
+                    (let [{:keys [value error]} (read-edn (:changes msg))]
+                      (if (or error (not (map? value)))
+                        (refuse (or error "changes should be a map"))
+                        (answer (portals/update! ps (:id msg) value))))))
+
+           "portals-auto"
+           (gated (fn [] (portals/set-auto! ps (boolean (:on msg)))))
+
+           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, portal-add, portal-remove, portal-update or portals-auto"))))
 
      :on-close
      (fn [_ _ _]
@@ -161,7 +223,7 @@
      (fn [_ e]
        (log/debug e "page websocket error"))}))
 
-(defn routes [{:keys [config page]}]
+(defn routes [{:keys [config page portals]}]
   (let [gate (evolve-api/wrap-writes (:evolve config))
         allowed-origins (mcp-api/parse-origins (get-in config [:http :allowed-origins]))]
     [["/api/page"
@@ -184,6 +246,9 @@
               :handler (fn [_]
                          (playground/reset-page!)
                          {:status 200 :body {:cells (pr-str cells/known-good)}})}}]
+     ["/api/portals"
+      {:get {:summary "Every portal, as EDN text"
+             :handler (fn [_] {:status 200 :body (dissoc (portals-message portals) :type)})}}]
      ["/api/eval"
       {:post {:summary "Evaluate Clojure on the server (real eval: token only): {\"code\": \"...\"}"
               :middleware [gate]
@@ -196,5 +261,5 @@
        :middleware [[mcp-api/wrap-local-origin allowed-origins]]
        :get {:handler (fn [request]
                         (if (ws/upgrade-request? request)
-                          {::ws/listener (ws-listener page (:evolve config))}
+                          {::ws/listener (ws-listener page portals (:evolve config))}
                           {:status 400 :body {:error "expected a WebSocket upgrade"}}))}}]]))

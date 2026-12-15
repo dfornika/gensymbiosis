@@ -36,6 +36,16 @@
    'touch d/touch 'datoms d/datoms 'entid d/entid
    'db-with d/db-with 'empty-db d/empty-db 'tempid d/tempid})
 
+(def page-names
+  "Every helper the engine puts in `page`. A context made without the
+  engine (in tests, say) gets do-nothing stand-ins, so a program that
+  mentions them still evaluates."
+  '[db transact! settings set-setting! cells cell set-cell! log! send! report!
+    every! stop! stop-all! read compile])
+
+(defn- stand-ins []
+  (into {} (for [n page-names] [n (fn [& _] nil)])))
+
 (defn context
   "A fresh SCI context for a program: plain Clojure, datascript.core as
   `d`, JavaScript's Math, `hsl`, and `page-ns` (the engine's helpers for
@@ -43,7 +53,7 @@
   ([] (context {}))
   ([page-ns]
    (sci/init {:namespaces {'datascript.core datascript-ns
-                           'gensymbiosis.page page-ns
+                           'gensymbiosis.page (merge (stand-ins) page-ns)
                            'user            {'hsl hsl}}
               :aliases    {'d 'datascript.core
                            'page 'gensymbiosis.page}
@@ -56,7 +66,7 @@
 
 (def hooks
   "The names the page looks for."
-  '[schema controls background setup step draw tap])
+  '[schema controls background setup step draw tap emerge])
 
 (defn- lookup [ctx sym]
   (when-let [v (sci/eval-string* ctx (str "(resolve '" sym ")"))]

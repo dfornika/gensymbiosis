@@ -1,6 +1,7 @@
 (ns gensymbiosis.ui.page.code-view
   "The code view: the page's own program, one cell at a time, in CodeMirror,
-  and a server tab for sending code the other way. It slides in from the
+  a server tab for sending code the other way, and a portal list tab for the
+  server's portals and their code. It slides in from the
   right, and its left edge drags to resize."
   (:require ["@codemirror/state" :refer [Prec]]
             ["@codemirror/view" :refer [EditorView keymap]]
@@ -134,6 +135,83 @@
           ($ :span {:class "muted"} "Ctrl/⌘-Enter sends"))
        ($ console-log))))
 
+(def portal-colours
+  ;; As the known-good portals cell draws them.
+  {"prism" "hsl(300 90% 62%)" "transpose" "hsl(140 90% 62%)" "reverse" "hsl(30 90% 62%)"
+   "split" "hsl(200 90% 62%)" "grow" "hsl(55 90% 62%)" "breed" "hsl(100 90% 62%)"
+   "past" "hsl(260 90% 62%)"})
+
+(defui portal-row [{:keys [portal others authed? selected? on-select]}]
+  (let [{:keys [id kind to]} portal]
+    ($ :li {:class (str "portal-row" (when selected? " selected"))}
+       ($ :button {:class "quiet portal-name" :on-click on-select :aria-pressed selected?
+                   :title "Show this portal's code"}
+          ($ :span {:class "dot" :style {:background (get portal-colours kind "hsl(0 90% 62%)")}})
+          (str id " " kind))
+       ($ :label {:class "muted"} "leads to "
+          ($ :select {:aria-label (str id " leads to")
+                      :value (or to "")
+                      :disabled (not authed?)
+                      :on-change (fn [^js e]
+                                   (let [v (.. e -target -value)]
+                                     (wire/update-portal! id {:to (when (seq v) v)})))}
+             ($ :option {:value ""} "the page")
+             (for [o others] ($ :option {:key o :value o} o))))
+       ($ :button {:class "quiet" :disabled (not authed?)
+                   :aria-label (str "Remove " id)
+                   :on-click #(wire/remove-portal! id)} "×"))))
+
+(defui portals-pane []
+  (let [{:keys [portals auto? kinds from-server?]} (use-atom engine/!portals)
+        {:keys [connected? authed?]} (use-atom wire/!wire)
+        [selected set-selected!] (uix/use-state nil)
+        [kind set-kind!] (uix/use-state "breed")
+        [drafts set-drafts!] (uix/use-state {})
+        current (or (some #(when (= selected (:id %)) %) portals) (first portals))
+        sid     (:id current)
+        draft   (get drafts sid (:source current ""))
+        changed? (not= draft (:source current))
+        apply!  (fn []
+                  (when (wire/update-portal! sid {:source draft})
+                    (set-drafts! #(dissoc % sid))))]
+    ($ :div {:class "portals-pane"}
+       ($ :p {:class "cell-meta muted"}
+          (cond
+            (not connected?) "Not connected: motes that fall in come straight back out, unchanged."
+            authed? "Motes that fall into a portal's ring go to the server, through its code, and out of its small ring. Drag a ring to move it."
+            :else "Anyone can throw motes in. Enter the token at the top to add, link, move or rewrite portals."))
+       ($ :ul {:class "portal-list" :aria-label "Portals"}
+          (for [p portals]
+            ($ portal-row {:key (:id p) :portal p :authed? authed?
+                           :selected? (= sid (:id p))
+                           :on-select #(set-selected! (:id p))
+                           :others (remove #{(:id p)} (map :id portals))})))
+       ($ :div {:class "row"}
+          ($ :select {:aria-label "Portal kind" :value kind :disabled (not authed?)
+                      :on-change (fn [^js e] (set-kind! (.. e -target -value)))}
+             (for [{k :kind about :about} kinds]
+               ($ :option {:key k :value k :title about} k)))
+          ($ :button {:disabled (not authed?) :on-click #(wire/add-portal! kind)} "Add portal")
+          ($ :label {:class "muted"}
+             ($ :input {:type "checkbox" :checked (boolean auto?) :disabled (not authed?)
+                        :aria-label "The server throws motes on its own"
+                        :on-change (fn [^js e] (wire/set-auto! (.. e -target -checked)))})
+             " the server throws motes on its own"))
+       (when-let [about (some #(when (= kind (:kind %)) (:about %)) kinds)]
+         ($ :p {:class "muted"} (str kind ": " about)))
+       (when (and current from-server?)
+         ($ :<>
+            ($ :div {:class "cell-meta muted"}
+               (str sid "'s code: a function of {:keys [mote past portal]}, run on the server"))
+            ($ editor {:key sid
+                       :value draft
+                       :on-change (fn [text] (set-drafts! #(assoc % sid text)))
+                       :on-run apply!})
+            ($ :div {:class "row"}
+               ($ :button {:on-click apply! :disabled (or (not authed?) (not changed?))} "Apply to portal")
+               ($ :button {:class "quiet" :disabled (not changed?)
+                           :on-click #(set-drafts! (fn [d] (dissoc d sid)))} "Discard edits")))))))
+
 (defn- use-width []
   (let [[width set-width!] (uix/use-state #(or (some-> (.getItem js/localStorage width-key) js/parseInt) 520))
         start-drag! (fn [^js e]
@@ -159,7 +237,8 @@
         [drafts set-drafts!]     (uix/use-state {})
         [width start-drag!]      (use-width)
         server?   (= selected ::server)
-        cell      (when-not server?
+        portals?  (= selected ::portals)
+        cell      (when-not (or server? portals?)
                     (or (some #(when (= selected (:id %)) %) cells) (first cells)))
         id        (:id cell)
         draft     (get drafts id (:source cell))
@@ -188,8 +267,13 @@
           ($ :button {:role "tab" :aria-selected server?
                       :class (str "tab server-tab" (when server? " selected"))
                       :on-click #(set-selected! ::server)}
-             "server"))
+             "server")
+          ($ :button {:role "tab" :aria-selected portals?
+                      :class (str "tab server-tab" (when portals? " selected"))
+                      :on-click #(set-selected! ::portals)}
+             "portal list"))
        (when server? ($ server-pane))
+       (when portals? ($ portals-pane))
        (when cell
          ($ :<>
             ($ :div {:class "cell-meta muted"}

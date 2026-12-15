@@ -5,7 +5,10 @@
   Watching needs no token: the page gets the server's shared program and
   whatever code the server pushes. With the token it can also send code for
   the server to evaluate, share its program with every other page, report
-  data to the server's reflex, and reset the server."
+  data to the server's reflex, and reset the server.
+
+  Portals: anyone may drop motes into one (through!); adding, removing,
+  linking, moving and rewriting portals needs the token."
   (:require [cljs.reader]
             [gensymbiosis.ui.page.console :as console]
             [gensymbiosis.ui.page.engine :as engine]))
@@ -65,6 +68,15 @@
                   (console/add! :pushed code)
                   (when error (console/add! :error error)))
       "log"     (console/add! :log (get m "text"))
+      "portals" (try
+                  (engine/set-portals! {:portals (cljs.reader/read-string (get m "portals"))
+                                        :auto?   (get m "auto")
+                                        :kinds   (cljs.reader/read-string (get m "kinds"))})
+                  (catch :default e
+                    (console/add! :error (str "couldn't read the server's portals: " (ex-message e)))))
+      "emerge"  (try
+                  (engine/emerge! (get m "portal") (cljs.reader/read-string (get m "motes")))
+                  (catch :default _ nil))
       "reset"   (do (engine/reset-here!)
                     (console/add! :note "the server reset every page"))
       "result"  (do (when (seq (get m "out")) (console/add! :out (get m "out")))
@@ -126,7 +138,30 @@
   (when (authed?)
     (send-json! {:type "reset"})))
 
+(defn- through!
+  "Motes fell into `portal` here. True if they're on their way."
+  [portal motes]
+  (send-json! {:type "through" :portal portal :motes (pr-str motes)}))
+
+(defn- with-token [msg]
+  (if (authed?)
+    (send-json! msg)
+    (do (console/add! :error "Enter the token at the top to change portals.") nil)))
+
+(defn update-portal!
+  "Change portal `id` on the server: {:x :y :ox :oy :to :source}."
+  [id changes]
+  (when (authed?)
+    (send-json! {:type "portal-update" :id id :changes (pr-str changes)})))
+
+(defn add-portal! [kind] (with-token {:type "portal-add" :kind kind}))
+
+(defn remove-portal! [id] (with-token {:type "portal-remove" :id id}))
+
+(defn set-auto! [on?] (with-token {:type "portals-auto" :on (boolean on?)}))
+
 (defn install!
   "Let the engine (and so the program) reach the server through this socket."
   []
-  (reset! engine/!link {:eval eval! :report report! :share share! :reset reset-server!}))
+  (reset! engine/!link {:eval eval! :report report! :share share! :reset reset-server!
+                        :through through! :portal-update update-portal!}))

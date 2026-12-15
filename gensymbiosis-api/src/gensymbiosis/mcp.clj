@@ -33,7 +33,10 @@
        "to poke it, `set_world` to replace the world, and `load_starter` (see `list_starters`) for ready-made ones. "
        "Finally, `eval` runs any Clojure on the server, unguarded, in a namespace with helpers ((help) lists them): "
        "among them (program), (set-cell! id source) and (page-eval! form) reach the canvas page, whose own code "
-       "is a program of SCI cells running in every open browser, and (every! k ms f) starts a loop."))
+       "is a program of SCI cells running in every open browser, and (every! k ms f) starts a loop. "
+       "The canvas has portals: motes that fall into one travel here as data, go through its guarded "
+       "function, and come back out changed; (portal-list), (add-portal! kind), (connect! from to) and "
+       "(throw! id motes) play with them."))
 
 ;; ---------------------------------------------------------------------------
 ;; Tools
@@ -123,7 +126,7 @@
    {:name "eval"
     :description (str "Evaluate Clojure on the server: real eval, no guard, in the gensymbiosis.playground "
                       "namespace, where (help) lists the helpers for the habitat, the genome, the canvas page's "
-                      "program, pushing code to open pages, and loops. Returns the printed value of the last form "
+                      "program, pushing code to open pages, portals, and loops. Returns the printed value of the last form "
                       "and anything printed, or the error. Gives up waiting after 5 seconds.")
     :inputSchema {:type "object"
                   :properties {:code {:type "string" :description "One or more Clojure forms."}}
