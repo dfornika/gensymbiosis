@@ -1,0 +1,12 @@
+{:source-paths ["src"]
+
+ :dependencies [[com.pitch/uix.core "1.4.9"]
+                [com.pitch/uix.dom "1.4.9"]]
+
+ :builds
+ {:app {:target :browser
+        ;; Straight into the API's classpath, so the server serves it at /ui
+        ;; (same origin, so no CORS) and the uberjar ships it.
+        :output-dir "../gensymbiosis-api/resources/public/ui/js"
+        :asset-path "/ui/js"
+        :modules {:main {:init-fn gensymbiosis.ui.core/init}}}}}

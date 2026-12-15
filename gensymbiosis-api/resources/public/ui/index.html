@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>gensymbiosis</title>
+  <style>
+    :root { --fg: #1d1d1f; --muted: #6e6e73; --line: #d9d9de; --bg: #fafafa; --panel: #fff;
+            --accent: #3d5afe; --ok: #1b873f; --bad: #c62828; --new: #fff8d6; }
+    @media (prefers-color-scheme: dark) {
+      :root { --fg: #e8e8ea; --muted: #9a9aa2; --line: #34343a; --bg: #16161a; --panel: #1e1e23;
+              --accent: #8c9eff; --ok: #66bb6a; --bad: #ef5350; --new: #3a3420; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+    header { display: flex; gap: 1rem; align-items: center; padding: .6rem 1rem; border-bottom: 1px solid var(--line); background: var(--panel); }
+    header h1 { font-size: 1rem; margin: 0; }
+    header .spacer { flex: 1; }
+    main { display: grid; grid-template-columns: 14rem 1fr 22rem; gap: 1rem; padding: 1rem; align-items: start; }
+    section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: .8rem; }
+    section + section { margin-top: 1rem; }
+    h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 .6rem; }
+    ul.plain { list-style: none; padding: 0; margin: 0; }
+    .defs li { padding: .3rem .4rem; border-radius: 5px; cursor: pointer; display: flex; justify-content: space-between; }
+    .defs li.selected { background: var(--accent); color: #fff; }
+    .muted { color: var(--muted); }
+    pre, textarea, input, code { font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    pre { margin: .3rem 0; padding: .5rem; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; overflow-x: auto; white-space: pre-wrap; }
+    textarea, input[type=text], input[type=password] { width: 100%; padding: .4rem; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: var(--fg); }
+    textarea { min-height: 6rem; resize: vertical; }
+    label { display: block; margin: .5rem 0 .2rem; color: var(--muted); font-size: .85rem; }
+    button { padding: .35rem .8rem; border: 1px solid var(--accent); border-radius: 5px; background: var(--accent); color: #fff; cursor: pointer; }
+    button.quiet { background: transparent; color: var(--accent); }
+    button:disabled { opacity: .5; cursor: default; }
+    .row { display: flex; gap: .5rem; align-items: center; margin-top: .6rem; }
+    .version { border-top: 1px solid var(--line); padding-top: .5rem; margin-top: .5rem; }
+    .badge { font-size: .75rem; padding: 0 .4rem; border-radius: 4px; border: 1px solid var(--line); }
+    .badge.active { border-color: var(--ok); color: var(--ok); }
+    .ok { color: var(--ok); } .bad { color: var(--bad); }
+    .log li { padding: .3rem 0; border-bottom: 1px solid var(--line); }
+    .log li.fresh { background: var(--new); }
+    table { border-collapse: collapse; width: 100%; margin-top: .4rem; }
+    td, th { border: 1px solid var(--line); padding: .25rem .4rem; vertical-align: top; text-align: left; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <p style="padding:1rem">The UI hasn't been built. From <code>gensymbiosis-ui/</code> run
+      <code>npm install</code> and <code>npx shadow-cljs release app</code> (or <code>watch app</code>), then reload.</p>
+  </div>
+  <script src="/ui/js/main.js"></script>
+</body>
+</html>

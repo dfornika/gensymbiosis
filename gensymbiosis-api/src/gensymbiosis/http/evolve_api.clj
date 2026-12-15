@@ -116,7 +116,17 @@
                             {:status (if (:error r) 409 200) :body r}))}}]
       ["/log"
        {:get {:summary "Every change to the genome, oldest first"
-              :handler (fn [_] {:status 200 :body (evolve/event-log genome)})}}]]
+              :handler (fn [_] {:status 200 :body (evolve/event-log genome)})}}]
+      ["/changes"
+       {:get {:summary "Long poll for changes"
+              :description (str "Events after the first `after`, waiting up to `wait` seconds for one to "
+                                "appear. Pass back the `next` you got. Used by the UI's live view.")
+              :parameters {:query [:map
+                                   [:after {:optional true} [:int {:min 0}]]
+                                   [:wait {:optional true} [:int {:min 0 :max 25}]]]}
+              :handler (fn [request]
+                         (let [{:keys [after wait] :or {after 0 wait 0}} (-> request :parameters :query)]
+                           {:status 200 :body (evolve/events-since genome after (* 1000 wait))}))}}]]
 
      ["/x/:name"
       {:tags #{"evolved"}

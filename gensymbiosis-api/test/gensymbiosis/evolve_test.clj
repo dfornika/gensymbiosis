@@ -85,3 +85,21 @@
     (is (= {:name "interop" :version 1}
            (evolve/define! g "interop" "(fn [_] (Math/abs -3))" {})))
     (is (= {:result 3} (evolve/invoke g "interop" nil)))))
+
+(deftest events-since-long-polls
+  (let [g (evolve/create {})]
+    (evolve/define! g "a" "(fn [x] x)" {})
+    (testing "returns at once when there is something new"
+      (is (= [[:define "a"]] (map (juxt :event :name) (:events (evolve/events-since g 0 5000)))))
+      (is (= 1 (:next (evolve/events-since g 0 0)))))
+    (testing "times out with nothing new"
+      (is (= {:events [] :next 1} (evolve/events-since g 1 50))))
+    (testing "wakes up when a change lands while waiting"
+      (let [waiting (future (evolve/events-since g 1 5000))]
+        (Thread/sleep 100)
+        (evolve/define! g "b" "(fn [x] x)" {})
+        (is (= ["b"] (map :name (:events (deref waiting 2000 nil)))))))
+    (testing "an `after` beyond the log (say after a restart) answers at once"
+      (let [t0 (System/currentTimeMillis)]
+        (is (= {:events [] :next 2} (evolve/events-since g 10 5000)))
+        (is (< (- (System/currentTimeMillis) t0) 1000))))))
