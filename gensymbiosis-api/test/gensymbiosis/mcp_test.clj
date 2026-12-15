@@ -45,7 +45,7 @@
 
 (deftest tools-list
   (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"
-           "list_starters" "load_starter" "habitat" "habitat_event" "set_world"}
+           "list_starters" "load_starter" "habitat" "habitat_event" "set_world" "eval"}
          (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
 
 (deftest driving-the-genome
@@ -111,3 +111,8 @@
         (is (:isError (tool c "habitat_event" {})))
         (is (:isError (tool c "set_world" {}))))
       (finally (habitat/stop! (:habitat c))))))
+
+(deftest eval-tool
+  (is (= {:value "3" :out ""} (:structuredContent (tool (ctx) "eval" {:code "(+ 1 2)"}))))
+  (is (:isError (tool (ctx) "eval" {:code "(/ 1 0)"})))
+  (is (:isError (tool (ctx) "eval" {}))))

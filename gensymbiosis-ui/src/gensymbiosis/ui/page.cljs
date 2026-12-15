@@ -1,0 +1,97 @@
+(ns gensymbiosis.ui.page
+  "The canvas page: the program's world drawn with Pixi, its sliders, and
+  the code view that shows (and changes) the program itself."
+  (:require [gensymbiosis.ui.page.code-view :as code-view]
+            [gensymbiosis.ui.page.engine :as engine]
+            [gensymbiosis.ui.page.sound :as sound]
+            [gensymbiosis.ui.page.stage :as stage]
+            [gensymbiosis.ui.page.wire :as wire]
+            [uix.core :as uix :refer [defui $]]))
+
+(def open-key "gensymbiosis-code-open")
+
+(def error-boundary
+  "Catches a render error below it (say, a control the program made that
+  React can't draw) and offers a way back, instead of a blank page."
+  (uix/create-error-boundary
+   {:derive-error-state (fn [error] {:error error})
+    :did-catch          (fn [error _info] (js/console.warn "page error boundary:" error))}
+   (fn [[state set-state!] {:keys [children]}]
+     (if-let [e (:error state)]
+       ($ :div {:class "boundary bad" :role "alert"}
+          ($ :p (str "Something on this page broke: " (ex-message e)))
+          ($ :button {:on-click (fn []
+                                  (engine/reset-page!)
+                                  (set-state! {}))}
+             "Reset to known good"))
+       children))))
+
+(defui controls-panel []
+  (let [{:keys [controls settings]} (code-view/use-ui)]
+    ($ :div {:class "controls" :aria-label "Controls"}
+       (for [{:keys [id label step] lo :min hi :max} controls
+             :let [v (get settings id)]]
+         ($ :label {:key (str id)}
+            ($ :span (str (or label (name id)) " "
+                          (cond (integer? v) v (number? v) (.toFixed v 2) :else "")))
+            ($ :input {:type "range"
+                       :aria-label (or label (name id))
+                       :min (or lo 0) :max (or hi 1) :step (or step 0.01)
+                       :value (if (number? v) v 0)
+                       :on-change (fn [^js e]
+                                    (engine/set-setting! id (js/parseFloat (.. e -target -value))))}))))))
+
+(defui fps []
+  (let [[n set-n!] (uix/use-state 0)]
+    (uix/use-effect
+     (fn []
+       (let [id (js/setInterval #(set-n! @stage/!fps) 500)]
+         #(js/clearInterval id)))
+     [])
+    ($ :span {:class "muted fps" :data-testid "fps"} (str n " fps"))))
+
+(defui link-status []
+  (let [{:keys [connected? authed? version]} (code-view/use-atom wire/!wire)]
+    ($ :span {:class "muted link" :data-testid "link"
+              :title (str "The server's shared program is at version " version)}
+       (cond
+         (not connected?) "○ offline: this page runs on its own"
+         authed? "● linked: edits go to every open page"
+         :else "● watching: enter the token to share edits"))))
+
+(defui toolbar [{:keys [code-open? set-code-open!]}]
+  (let [[sound? set-sound!] (uix/use-state (sound/on?))]
+    ($ :div {:class "page-toolbar"}
+       ($ :button {:on-click #(set-code-open! (not code-open?)) :aria-pressed code-open?}
+          (if code-open? "Hide code" "Code"))
+       ($ :button {:class "quiet"
+                   :on-click (fn []
+                               (if sound?
+                                 (do (sound/stop!) (set-sound! false))
+                                 (-> (sound/start!) (.then #(set-sound! true)))))}
+          (if sound? "Sound off" "Sound on"))
+       ($ :button {:class "quiet" :on-click engine/reset-page!} "Reset")
+       ($ fps)
+       ($ link-status))))
+
+(defui page [{:keys [token]}]
+  (uix/use-effect
+   (fn []
+     (wire/install!)
+     (wire/connect!)
+     js/undefined)
+   [])
+  (uix/use-effect
+   (fn [] (wire/set-token! token) js/undefined)
+   [token])
+  (let [[code-open? set-open!] (uix/use-state #(= "true" (.getItem js/localStorage open-key)))
+        set-code-open! (fn [v]
+                         (.setItem js/localStorage open-key (str v))
+                         (set-open! v))]
+    ($ error-boundary
+       ($ :div {:class "page"}
+          ($ :div {:class "page-main"}
+             ($ toolbar {:code-open? code-open? :set-code-open! set-code-open!})
+             ($ stage/stage)
+             ($ controls-panel))
+          ($ code-view/code-view {:open? code-open? :on-close #(set-code-open! false)})))))

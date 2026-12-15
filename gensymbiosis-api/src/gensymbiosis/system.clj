@@ -10,6 +10,8 @@
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.journal :as journal]
+            [gensymbiosis.page :as page]
+            [gensymbiosis.playground :as playground]
             [gensymbiosis.http.router :as router]
             [gensymbiosis.store :as store]
             [ring.adapter.jetty :as jetty]))
@@ -23,28 +25,33 @@
 (defn- open-journal
   "With a database configured: replay its journal into the genome and the
   habitat, then keep recording. Returns the journal handle, or nil."
-  [db-config genome hab]
+  [db-config genome hab pg]
   (when-let [db (db/connect db-config)]
-    (let [{:keys [events versions broken world?]} (journal/replay! db genome hab)]
+    (let [{:keys [events versions broken world? program?]} (journal/replay! db genome hab pg)]
       (log/info "XTDB journal replayed:" events "events," versions "versions"
-                (if world? "and the habitat's world" "(no saved world)"))
+                (if world? "and the habitat's world" "(no saved world)")
+                (if program? "and the page's program" "(no saved page program)"))
       (when (seq broken)
         (log/warn "These versions no longer compile and can't be called:" broken)))
-    (journal/start! db genome hab)))
+    (journal/start! db genome hab pg)))
 
 (defn init
   "Everything except the HTTP server. Handy for tests."
   [config]
   (config/validate! config)
   (let [genome (evolve/create (:evolve config))
-        hab    (habitat/start! (habitat/create genome))]
-    (rebuild-handler! {:config     config
-                       :store      (store/create (:store config))
-                       :genome     genome
-                       :habitat    hab
-                       :journal    (open-journal (:db config) genome hab)
-                       :middleware (atom [])
-                       :handler    (atom nil)})))
+        hab    (habitat/start! (habitat/create genome))
+        pg     (page/create)]
+    (-> {:config     config
+         :store      (store/create (:store config))
+         :genome     genome
+         :habitat    hab
+         :page       pg
+         :journal    (open-journal (:db config) genome hab pg)
+         :middleware (atom [])
+         :handler    (atom nil)}
+        playground/install!
+        rebuild-handler!)))
 
 (defn loopback? [host]
   (contains? #{"127.0.0.1" "localhost" "::1"} host))
@@ -65,6 +72,7 @@
 (defn stop [{:keys [server habitat journal] :as system}]
   (when server
     (.stop ^org.eclipse.jetty.server.Server server))
+  (playground/stop-all!)
   (some-> journal journal/stop!)
   (some-> habitat habitat/stop!)
   (dissoc system :server))

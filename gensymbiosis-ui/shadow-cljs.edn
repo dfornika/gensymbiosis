@@ -1,10 +1,15 @@
-{:source-paths ["src" "test"]
+{;; ../shared holds the page program code the browser and the server both use
+ :source-paths ["src" "test" "../shared"]
 
  ;; shadow-cljs's own server (port 9630, hot reload) is a JVM too. Plain IPv4
  ;; lets WSL2 forward it to a Windows browser, as with the API.
  :jvm-opts ["-Djava.net.preferIPv4Stack=true"]
 
  :dependencies [[com.pitch/uix.core "1.4.9"]
+                ;; the interpreter the page runs its own code with
+                [org.babashka/sci "0.15.60"]
+                ;; the page's world
+                [datascript/datascript "1.7.8"]
                 [com.pitch/uix.dom "1.4.9"]]
 
  :builds

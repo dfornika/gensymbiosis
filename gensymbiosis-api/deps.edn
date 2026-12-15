@@ -1,4 +1,5 @@
-{:paths ["src" "resources"]
+{;; ../shared holds the page program code the browser and the server both use
+ :paths ["src" "resources" "../shared"]
 
  :deps {org.clojure/clojure {:mvn/version "1.12.8"}
         org.clojure/tools.cli {:mvn/version "1.4.256"}

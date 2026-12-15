@@ -13,7 +13,9 @@ gensymbiosis-api/
     system.clj          start/stop; the live Ring handler sits in an atom
     store.clj           core domain: one EDN state value, optionally file-backed
     db.clj              XTDB over the Postgres wire protocol: an append-only journal
-    journal.clj         recording the genome and the world to XTDB, replaying on start
+    journal.clj         recording the genome, the world and the page to XTDB, replaying on start
+    page.clj            the canvas page's shared program; code pushed to pages, reports back
+    playground.clj      where code sent to the server is eval'd, and its helpers
     evolve.clj          self-modification: a versioned "genome" of definitions
     evolve/guard.clj    reading and allowlist-checking incoming source
     habitat.clj         a live world shaped by two definitions (core.async loop)
@@ -24,9 +26,12 @@ gensymbiosis-api/
     mcp.clj             MCP tools over the genome (transport-free)
     http/mcp_api.clj    POST /mcp, MCP's Streamable HTTP transport
     http/habitat_api.clj  the habitat's WebSocket and REST endpoints, starters
+    http/page_api.clj   the page's WebSocket (code both ways), /api/page, /api/eval
   dev/user.clj          (go) (halt) (reset), plus live middleware changes
   resources/public/ui/  the web UI's page; the built JS lands in js/
 gensymbiosis-ui/        ClojureScript UI (shadow-cljs, UIx), served at /ui/
+  src/gensymbiosis/ui/page/  the canvas: SCI program, DataScript world, Pixi, Tone, code view
+shared/gensymbiosis/page/  used by both: cells.cljc (the program as data), known_good.sci
 docker-compose.yml      XTDB, and optionally the app (profile `app`)
 Dockerfile              the app as one image: UI build plus uberjar
 ```
@@ -135,6 +140,11 @@ hostname as the page.
 | POST | `/api/habitat/events` | queue an event for `habitat-step` (token) |
 | PUT | `/api/habitat/world` | replace the world (token) |
 | GET | `/api/habitat/ws` | WebSocket: snapshots out, events in (see below) |
+| GET | `/api/page` | the canvas page's shared program (cells as EDN text) |
+| PUT | `/api/page` | `{"cells": "<EDN>"}` → every open page runs it (token) |
+| POST | `/api/page/reset` | known-good program, server loops stopped (token) |
+| POST | `/api/eval` | `{"code": "..."}` → real `eval` on the server (token) |
+| GET | `/api/page/ws` | WebSocket: code both ways (see "Code both ways") |
 | GET/POST | `/x/{name}` | call a definition |
 | POST | `/mcp` | MCP server for agents (see below) |
 
@@ -157,6 +167,72 @@ curl -X PUT localhost:8080/api/defs/hello \
                     {"input": {}, "output": "Hello, world"}]}'
 curl 'localhost:8080/x/hello?name=Dan'
 ```
+
+## The canvas
+
+`/ui/` opens on a canvas that runs its own code. The page's program is a
+handful of cells of Clojure, evaluated in order by
+[SCI](https://github.com/babashka/sci) in the browser. Its world is a
+[DataScript](https://github.com/tonsky/datascript) database, PixiJS draws
+it, and Tone.js plays the notes it asks for once you press Sound on.
+
+The program defines a few names the page looks for: `schema`, `controls`
+(the sliders), `(setup settings)`, `(step db frame)` and `(tap db frame)`,
+which return DataScript transactions (and optionally notes), and
+`(draw db frame)`, which returns shapes as plain maps. The `about` cell
+spells out the details.
+
+**Code** opens the code view: one tab per cell, in CodeMirror. Change a
+cell and press Apply (or Ctrl/Cmd-Enter); the program is re-evaluated and
+the world carries on. If a cell doesn't evaluate, or a hook throws while it
+runs, the error shows on that cell and the page goes back to the last
+version of that hook that ran cleanly. A render error anywhere on the page
+lands in an error boundary with a way back. Drag the code view's left edge
+to resize it.
+
+**Reset** goes back to the known-good program in
+`shared/gensymbiosis/page/known_good.sci` and starts the world over.
+
+The workbench (definitions, starters, the habitat, the log) is the other
+tab.
+
+## Code both ways
+
+The canvas page keeps a WebSocket to the server (`/api/page/ws`). Code and
+data cross it as EDN text, so a form is just data until someone evaluates
+it. With the token entered at the top, the toolbar says **linked**;
+without it, **watching**.
+
+- **One program, shared.** The server keeps the page's program (in XTDB
+  too, when there is one). Every page runs it. With the token, Apply sends
+  your edit to the server and every open page picks it up; Reset resets
+  them all. Without the token your edits stay in your browser until the
+  shared program next changes.
+- **Page to server.** The code view's **server** tab sends Clojure to the
+  server, which evaluates it with plain `eval` in
+  `gensymbiosis.playground`. `(help)` lists the helpers: the habitat
+  (`world`, `send!`), the genome (`defs`, `define!`), the page's program
+  (`program`, `cell`, `set-cell!`), `page-eval!` to send a form to every
+  open page, `on-report!` to answer what pages report, `every!` and
+  `stop!` for loops, and `nudge` to change one number in some source. The
+  same goes for `POST /api/eval` and the MCP `eval` tool, so an agent can
+  join in.
+- **Server to page.** What `page-eval!` sends, each page evaluates with SCI
+  in its running program, so it can call the program's own functions and
+  even redefine `draw` or `step` (until the program next loads). The
+  program reaches back through `page/...`: `page/db`, `page/set-setting!`,
+  `page/cell`, `page/set-cell!`, `page/send!` (code for the server),
+  `page/report!` (data for the server's reflex), `page/every!` and
+  `page/log!`.
+
+That is enough for loops. The server tab has examples to start from: a
+heartbeat that recolours every page, code that drifts as the server nudges
+its numbers, an echo between the page's mote count and the server, a
+takeover of `draw`, and an ouroboros where the page sends its own draw cell
+to the server to be nudged and sent back. Pushes, sends and socket messages
+are rate-limited, a hook that breaks falls back to the last one that
+worked, and Reset (or `(reset-page!)`) stops the server's loops and every
+page's timers.
 
 ## The habitat
 
@@ -283,7 +359,15 @@ can't reach it through your browser.
 
 ## Safety
 
-Changing the genome means compiling code that arrived over HTTP. So:
+**Server eval is real eval.** `/api/eval`, the page WebSocket's `eval`
+and the MCP `eval` tool run any Clojure with the server's permissions: they
+can read and write files, start processes and open connections. That's on
+purpose. It needs evolution on and the token, like every write. If you
+bind to `0.0.0.0` (as under WSL), anyone who can reach your machine and has
+the token can run code on it, so pick a token that isn't `dev-token`.
+
+Defining genome functions is the guarded path. Changing the genome means
+compiling code that arrived over HTTP. So:
 
 - Evolution is **off** unless `:evolve :enabled?` is true, and the server
   refuses to start with it on and no token set. Writes need

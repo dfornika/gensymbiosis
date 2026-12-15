@@ -16,7 +16,7 @@
 (defn uber [_]
   (clean nil)
   (println (str "Copying sources to " class-dir "..."))
-  (b/copy-dir {:src-dirs ["src" "resources"]
+  (b/copy-dir {:src-dirs ["src" "resources" "../shared"]
                :target-dir class-dir})
   (println (str "Compiling " lib " " version "..."))
   (b/compile-clj {:basis @basis

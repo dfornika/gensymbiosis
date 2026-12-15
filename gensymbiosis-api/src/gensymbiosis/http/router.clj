@@ -4,6 +4,7 @@
             [gensymbiosis.http.habitat-api :as habitat-api]
             [gensymbiosis.http.handlers :as handlers]
             [gensymbiosis.http.mcp-api :as mcp-api]
+            [gensymbiosis.http.page-api :as page-api]
             [muuntaja.core :as m]
             [reitit.coercion.malli :as malli]
             [reitit.openapi :as openapi]
@@ -32,6 +33,7 @@
                :post {:summary "Replace the whole application state" :handler (handlers/set-state store)}}]]
    (concat (evolve-api/routes system)
            (habitat-api/routes system)
+           (page-api/routes system)
            (mcp-api/routes system))))
 
 (def base-middleware
