@@ -81,7 +81,7 @@ try {
   await page.locator('.defs li', { hasText: 'shout' }).click();
   await page.getByLabel('Call body').fill('"quiet please"');
   await page.getByRole('button', { name: 'Call' }).click();
-  await page.getByText('QUIET PLEASE').waitFor({ timeout: 15000 });
+  await page.locator('pre.ok', { hasText: 'QUIET PLEASE' }).waitFor({ timeout: 15000 });
   check(true, 'calling the definition returns its result');
 
   await page.getByRole('button', { name: 'New definition' }).click();
