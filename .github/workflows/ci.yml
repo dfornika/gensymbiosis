@@ -17,6 +17,10 @@ jobs:
         image: ghcr.io/xtdb/xtdb
         ports:
           - 5432:5432
+        # The image's own health check never turns healthy on the Actions
+        # runner (XTDB itself starts fine), and Actions waits on it. The app
+        # waits for XTDB to answer anyway.
+        options: --no-healthcheck
     env:
       XTDB_URL: jdbc:postgresql://127.0.0.1:5432/xtdb?user=xtdb&password=xtdb
     steps:
