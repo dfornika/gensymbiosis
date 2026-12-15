@@ -5,6 +5,10 @@
  :jvm-opts ["-Djava.net.preferIPv4Stack=true"]
 
  :dependencies [[com.pitch/uix.core "1.4.9"]
+                ;; the interpreter the page runs its own code with
+                [org.babashka/sci "0.15.60"]
+                ;; the page's world
+                [datascript/datascript "1.7.8"]
                 [com.pitch/uix.dom "1.4.9"]]
 
  :builds

@@ -3,6 +3,7 @@
   (:require [clojure.string :as str]
             [gensymbiosis.ui.api :as api]
             [gensymbiosis.ui.habitat :as habitat]
+            [gensymbiosis.ui.page :as page]
             [gensymbiosis.ui.util :refer [pretty parse-json on-text]]
             [uix.core :as uix :refer [defui $]]
             [uix.dom]))
@@ -74,9 +75,17 @@
 ;; ---------------------------------------------------------------------------
 ;; Components
 
-(defui header-bar [{:keys [live? token set-token!]}]
+(def view-key "gensymbiosis-view")
+
+(defui header-bar [{:keys [live? token set-token! view set-view!]}]
   ($ :header
      ($ :h1 "gensymbiosis")
+     ($ :nav {:class "views" :role "tablist"}
+        (for [[v label] [["canvas" "Canvas"] ["workbench" "Workbench"]]]
+          ($ :button {:key v :role "tab" :aria-selected (= v view)
+                      :class (str "tab" (when (= v view) " selected"))
+                      :on-click #(set-view! v)}
+             label)))
      ($ :span {:class (if live? "ok" "bad")} (if live? "● live" "○ reconnecting"))
      ($ :span {:class "spacer"})
      ($ :label {:style {:margin 0}} "Token")
@@ -223,30 +232,39 @@
                   (when examples-passed ($ :span {:class "ok"} (str " ✓ " examples-passed " examples"))))
                ($ :div {:class "muted"} (str author " · " at))))))))
 
-(defui app []
-  (let [{:keys [defs events seen-at-load live?]} (use-genome)
-        [token set-token!]       (use-token)
-        [selected set-selected!] (uix/use-state nil)
+(defui workbench [{:keys [defs events seen-at-load token]}]
+  (let [[selected set-selected!] (uix/use-state nil)
         the-def                  (when selected (get defs (keyword selected)))
         active                   (when the-def
                                    (some #(when (= (:version %) (:active the-def)) %) (:versions the-def)))]
+    ($ :main
+       ($ :div
+          ($ def-list {:defs defs :selected selected :on-select set-selected!})
+          ($ habitat/starters-panel {:token token}))
+       ($ :div
+          ($ habitat/habitat-panel {:token token})
+          (when the-def
+            ($ :<>
+               ($ caller {:key (str "call-" selected) :def-name selected})
+               ($ versions-view {:def-name selected :the-def the-def :token token})))
+          ;; Keyed on the active version so it refills when the definition
+          ;; changes underneath (say, Claude defines a new version).
+          ($ editor {:key (str selected "@" (:active the-def))
+                     :def-name selected :active active :token token}))
+       ($ :div ($ event-log {:events events :seen-at-load seen-at-load})))))
+
+(defui app []
+  (let [{:keys [defs events seen-at-load live?]} (use-genome)
+        [token set-token!]       (use-token)
+        [view set-view-state!]   (uix/use-state #(or (.getItem js/localStorage view-key) "canvas"))
+        set-view!                (fn [v]
+                                   (.setItem js/localStorage view-key v)
+                                   (set-view-state! v))]
     ($ :<>
-       ($ header-bar {:live? live? :token token :set-token! set-token!})
-       ($ :main
-          ($ :div
-             ($ def-list {:defs defs :selected selected :on-select set-selected!})
-             ($ habitat/starters-panel {:token token}))
-          ($ :div
-             ($ habitat/habitat-panel {:token token})
-             (when the-def
-               ($ :<>
-                  ($ caller {:key (str "call-" selected) :def-name selected})
-                  ($ versions-view {:def-name selected :the-def the-def :token token})))
-             ;; Keyed on the active version so it refills when the definition
-             ;; changes underneath (say, Claude defines a new version).
-             ($ editor {:key (str selected "@" (:active the-def))
-                        :def-name selected :active active :token token}))
-          ($ :div ($ event-log {:events events :seen-at-load seen-at-load}))))))
+       ($ header-bar {:live? live? :token token :set-token! set-token! :view view :set-view! set-view!})
+       (if (= view "workbench")
+         ($ workbench {:defs defs :events events :seen-at-load seen-at-load :token token})
+         ($ page/page)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Entry points
