@@ -16,6 +16,13 @@
     (.send ws (js/JSON.stringify (clj->js x)))
     true))
 
+(defn- authenticate!
+  "Send the token as the socket's auth message. Outside the component, so
+  the effects below can use it without listing it as a dependency."
+  [ws token]
+  (when (seq token)
+    (send-json! ws {:type "auth" :token token})))
+
 (defn use-habitat
   "Connect to the habitat and stay connected. Watching needs no token; the
   token (when there is one) is sent as the first message so events can go
@@ -27,10 +34,7 @@
         [message set-message!]      (uix/use-state nil)
         ws-ref                      (uix/use-ref nil)
         token-ref                   (uix/use-ref token)
-        authed-ref                  (uix/use-ref false)
-        authenticate!               (fn [ws]
-                                      (when (seq @token-ref)
-                                        (send-json! ws {:type "auth" :token @token-ref})))]
+        authed-ref                  (uix/use-ref false)]
     (uix/use-effect
      (fn []
        (let [stopped? (atom false)]
@@ -38,7 +42,7 @@
                    (let [ws (js/WebSocket. (ws-url))]
                      (reset! ws-ref ws)
                      (set! (.-onopen ws)
-                           (fn [] (set-connected! true) (authenticate! ws)))
+                           (fn [] (set-connected! true) (authenticate! ws @token-ref)))
                      (set! (.-onmessage ws)
                            (fn [e]
                              (let [m (js->clj (js/JSON.parse (.-data e)))]
@@ -65,7 +69,7 @@
     (uix/use-effect
      (fn []
        (reset! token-ref token)
-       (when (seq token) (authenticate! @ws-ref))
+       (authenticate! @ws-ref token)
        js/undefined)
      [token])
     {:snapshot snapshot
