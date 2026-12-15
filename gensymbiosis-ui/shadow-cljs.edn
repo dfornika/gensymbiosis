@@ -1,5 +1,9 @@
 {:source-paths ["src"]
 
+ ;; shadow-cljs's own server (port 9630, hot reload) is a JVM too. Plain IPv4
+ ;; lets WSL2 forward it to a Windows browser, as with the API.
+ :jvm-opts ["-Djava.net.preferIPv4Stack=true"]
+
  :dependencies [[com.pitch/uix.core "1.4.9"]
                 [com.pitch/uix.dom "1.4.9"]]
 

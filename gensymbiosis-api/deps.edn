@@ -13,7 +13,10 @@
         ch.qos.logback/logback-classic {:mvn/version "1.6.8"}}
 
  :aliases
- {:dev {:extra-paths ["dev" "dev/resources" "test"]
+ {;; Java on Linux listens on an IPv6 socket even for 127.0.0.1, which can keep
+  ;; WSL2 from forwarding the port to Windows. Plain IPv4 avoids that.
+  :dev {:jvm-opts ["-Djava.net.preferIPv4Stack=true"]
+        :extra-paths ["dev" "dev/resources" "test"]
         :extra-deps {io.github.tonsky/clj-reload {:mvn/version "1.0.0"}
                      djblue/portal {:mvn/version "0.69.2"}
                      metosin/reitit-dev {:mvn/version "0.11.0"}}}
@@ -28,4 +31,5 @@
           :ns-default build}
 
   ;; clojure -M:run [-c config.edn]
-  :run {:main-opts ["-m" "gensymbiosis.main"]}}}
+  :run {:jvm-opts ["-Djava.net.preferIPv4Stack=true"]
+        :main-opts ["-m" "gensymbiosis.main"]}}}

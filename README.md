@@ -42,7 +42,44 @@ From a REPL started with the `:dev` alias, `(go)` starts the server with the
 
 Environment variables read by `resources/config.edn`: `PORT`,
 `GENSYMBIOSIS_HOST`, `GENSYMBIOSIS_STATE_FILE`, `GENSYMBIOSIS_EVOLVE`,
-`GENSYMBIOSIS_TOKEN`.
+`GENSYMBIOSIS_TOKEN`, `GENSYMBIOSIS_ALLOWED_ORIGINS`.
+
+### Running under WSL
+
+WSL2 forwards a port to Windows only when the Linux side listens on a plain
+IPv4 or wildcard socket. Java on Linux listens on an IPv6 socket even when
+asked for `127.0.0.1` (`ss -ltn` shows `[::ffff:127.0.0.1]:8080`), so a
+Windows browser gets "connection refused". Two fixes:
+
+1. **Plain IPv4 on localhost (the default now).** The `:run` and `:dev`
+   aliases, and shadow-cljs, start the JVM with
+   `-Djava.net.preferIPv4Stack=true`, so `ss -ltn` shows `127.0.0.1:8080`.
+   For the jar: `java -Djava.net.preferIPv4Stack=true -jar target/gensymbiosis.jar`.
+2. **Listen on every interface**, if 1 isn't enough on your setup:
+   `GENSYMBIOSIS_HOST=0.0.0.0 clojure -M:run`. For `(go)`, set it before
+   starting the REPL.
+
+What changes with `0.0.0.0`: anything that can reach the machine can reach
+the server, which under WSL2's default networking is mainly Windows itself,
+but with mirrored networking or a port proxy it can include your LAN. Reads
+(the genome, the log, `/x/{name}`, `/state`) are open to them; writes and
+`/mcp` still need the token. The server logs a warning when it isn't on
+localhost.
+
+The `/mcp` origin check looks only at the browser's `Origin` header, not at
+where the connection comes from. It lets through requests with no `Origin`
+(Claude Code and other non-browser clients) and `http(s)://localhost`,
+`127.0.0.1` or `[::1]` on any port, which is what a Windows browser sends
+when it opens the server through WSL's localhost forwarding. Everything else
+gets 403, however the server is bound. If you open it by another address,
+say the WSL VM's IP, add that origin exactly:
+`GENSYMBIOSIS_ALLOWED_ORIGINS=http://172.20.1.5:8080` (comma-separated for
+more). The web UI doesn't use `/mcp`, so this only matters for browser-based
+MCP clients.
+
+The UI calls the API with relative URLs, so it works under whatever address
+you open it by. Hot reload connects to shadow-cljs on port 9630 at the same
+hostname as the page.
 
 ## Endpoints
 
@@ -158,7 +195,8 @@ Changing the genome means compiling code that arrived over HTTP. So:
 - Evolution is **off** unless `:evolve :enabled?` is true, and the server
   refuses to start with it on and no token set. Writes need
   `Authorization: Bearer <token>`.
-- The server binds to `127.0.0.1` unless told otherwise.
+- The server binds to `127.0.0.1` unless told otherwise (see "Running under
+  WSL" for what `0.0.0.0` opens up).
 - Source is read with `*read-eval*` off and checked against an allowlist of
   pure `clojure.core`, `clojure.string` and `clojure.set` functions. Interop,
   `eval`, I/O, `def`, vars and refs are rejected.

@@ -46,13 +46,15 @@ jobs:
           GENSYMBIOSIS_EVOLVE: "true"
           GENSYMBIOSIS_TOKEN: ci-token
         run: |
-          java -jar target/gensymbiosis.jar &
+          java -Djava.net.preferIPv4Stack=true -jar target/gensymbiosis.jar &
           up=""
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8080/health; then up=1; break; fi
             sleep 1
           done
           [ -n "$up" ] || { echo "server did not come up"; exit 1; }
+          # A plain IPv4 socket, which WSL2 can forward to Windows (not [::ffff:127.0.0.1])
+          ss -ltn | tee /dev/stderr | grep -q ' 127.0.0.1:8080 '
           curl -fsS http://127.0.0.1:8080/ui/ | grep -q '/ui/js/main.js'
           curl -fsS -o /dev/null http://127.0.0.1:8080/ui/js/main.js
           curl -fsS 'http://127.0.0.1:8080/api/changes?after=0&wait=0' | jq -e '.next == 0'

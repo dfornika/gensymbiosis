@@ -1,6 +1,7 @@
 (ns gensymbiosis.http.router-test
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
+            [gensymbiosis.http.mcp-api :as mcp-api]
             [gensymbiosis.system :as system]
             [muuntaja.core :as m])
   (:import [java.io InputStream]))
@@ -123,6 +124,13 @@
       (is (= 403 (:status (rpc ping {"origin" "https://example.com"}))))
       (is (= 403 (:status (rpc ping {"origin" "http://localhost.example.com"}))))
       (is (= 200 (:status (rpc ping {"origin" "http://localhost:3000"})))))
+    (testing "extra allowed origins are exact matches"
+      (let [allowed (mcp-api/parse-origins " http://172.20.1.5:8080/ ,,http://wsl.local:8080")]
+        (is (= #{"http://172.20.1.5:8080" "http://wsl.local:8080"} allowed))
+        (is (mcp-api/local-origin? allowed "http://172.20.1.5:8080"))
+        (is (mcp-api/local-origin? allowed "http://127.0.0.1:8080"))
+        (is (not (mcp-api/local-origin? allowed "http://172.20.1.5:9999")))
+        (is (not (mcp-api/local-origin? allowed "https://example.com")))))
 
     (testing "initialize, then the initialized notification"
       (let [r (rpc {:jsonrpc "2.0" :id 1 :method "initialize"
