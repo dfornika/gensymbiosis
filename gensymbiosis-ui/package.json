@@ -3,13 +3,16 @@
   "private": true,
   "scripts": {
     "watch": "shadow-cljs watch app",
-    "release": "shadow-cljs release app"
+    "release": "shadow-cljs release app",
+    "test": "shadow-cljs compile test && node out/test.js",
+    "e2e": "node e2e/smoke.mjs"
   },
   "dependencies": {
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "playwright-core": "1.66.0",
     "shadow-cljs": "3.6.0"
   }
 }

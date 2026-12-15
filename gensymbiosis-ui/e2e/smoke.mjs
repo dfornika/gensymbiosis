@@ -1,0 +1,55 @@
+// Headless check that the UI is interactive: type, define, call, see the log.
+// Needs a running server with evolution on and a built UI. Usage:
+//   BASE_URL=http://127.0.0.1:8080 TOKEN=dev-token node e2e/smoke.mjs
+// Uses an installed Chrome (playwright-core downloads no browser).
+import { chromium } from 'playwright-core';
+
+const base = process.env.BASE_URL ?? 'http://127.0.0.1:8080';
+const token = process.env.TOKEN ?? 'dev-token';
+
+function check(ok, what) {
+  if (!ok) throw new Error(`smoke check failed: ${what}`);
+  console.log(`ok - ${what}`);
+}
+
+const browser = await chromium.launch({ channel: 'chrome' });
+const errors = [];
+try {
+  const page = await browser.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+
+  await page.goto(`${base}/ui/`);
+  await page.getByText('● live').waitFor({ timeout: 45000 });
+  check(true, 'page loads and the change feed is live');
+
+  // Type like a person, one key at a time, and read the box back.
+  const name = page.getByLabel('Name');
+  await name.pressSequentially('shout');
+  check((await name.inputValue()) === 'shout', 'typing into the name box sticks');
+
+  await page.getByLabel('Token').pressSequentially(token);
+  await page.getByLabel('Source').fill('(fn [{:keys [body]}] (clojure.string/upper-case body))');
+  await page.getByLabel('Examples').fill('[{"input": {"body": "hi"}, "output": "HI"}]');
+  await page.getByRole('button', { name: 'Define' }).click();
+  await page.getByText('shout version 1 is live.').waitFor({ timeout: 15000 });
+  check(true, 'Define puts version 1 live');
+
+  // The live log and the list pick it up without a reload.
+  await page.locator('.log li', { hasText: 'define shout' }).waitFor({ timeout: 30000 });
+  check(true, 'the change log shows the new definition');
+
+  await page.locator('.defs li', { hasText: 'shout' }).click();
+  await page.getByLabel('Call body').fill('"quiet please"');
+  await page.getByRole('button', { name: 'Call' }).click();
+  await page.getByText('QUIET PLEASE').waitFor({ timeout: 15000 });
+  check(true, 'calling the definition returns its result');
+
+  await page.getByRole('button', { name: 'New definition' }).click();
+  await page.getByLabel('Name').waitFor({ timeout: 5000 });
+  check(true, '"New definition" switches back to an empty form');
+
+  check(errors.length === 0, `no errors in the browser console${errors.length ? ': ' + errors.join(' | ') : ''}`);
+} finally {
+  await browser.close();
+}

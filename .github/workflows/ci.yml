@@ -36,6 +36,7 @@ jobs:
         working-directory: gensymbiosis-ui
         run: |
           npm ci
+          npm test
           npx shadow-cljs release app
       - name: Test
         run: clojure -M:test
@@ -71,6 +72,8 @@ jobs:
             | jq -e '.result.isError == false'
           mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"call","arguments":{"name":"twice","body":21}}}' \
             | jq -e '.result.structuredContent.result == 42'
+          # Drive the UI in headless Chrome: type, define, call, watch the log.
+          (cd ../gensymbiosis-ui && BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN npm run e2e)
 
   infrastructure:
     runs-on: ubuntu-latest
