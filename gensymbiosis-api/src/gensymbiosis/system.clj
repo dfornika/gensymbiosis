@@ -27,6 +27,9 @@
                      :middleware (atom [])
                      :handler    (atom nil)}))
 
+(defn loopback? [host]
+  (contains? #{"127.0.0.1" "localhost" "::1"} host))
+
 (defn start [config]
   (let [{:keys [handler] :as system} (init config)
         {:keys [host port]} (:http config)
@@ -34,6 +37,9 @@
                                 {:host host :port port :join? false})]
     (log/info "gensymbiosis listening on" (str host ":" port)
               "| evolution" (if (get-in config [:evolve :enabled?]) "ENABLED" "disabled"))
+    (when-not (loopback? host)
+      (log/warn "Listening on" host "so other machines that can reach this one can reach the server."
+                "Reads are open to them; writes and /mcp still need the token."))
     (assoc system :server server)))
 
 (defn stop [{:keys [server] :as system}]

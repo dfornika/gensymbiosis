@@ -1,7 +1,12 @@
 {:http {;; Bind to localhost unless told otherwise: with evolution enabled this
         ;; server compiles code it receives over HTTP.
         :host #or [#env GENSYMBIOSIS_HOST "127.0.0.1"]
-        :port #long #or [#env PORT 8080]}
+;; 0.0.0.0 listens on every interface, which WSL2 needs before a
+        ;; Windows browser can reach it. See "Running under WSL" in the README.
+        :port #long #or [#env PORT 8080]
+        ;; Comma-separated extra browser origins allowed to call /mcp, on top
+        ;; of localhost, e.g. "http://172.20.1.5:8080".
+        :allowed-origins #or [#env GENSYMBIOSIS_ALLOWED_ORIGINS ""]}
 
  ;; nil path = state lives in memory only
  :store {:path #env GENSYMBIOSIS_STATE_FILE}
