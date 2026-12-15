@@ -1,14 +1,17 @@
 (ns gensymbiosis.mcp-test
   (:require [clojure.test :refer [deftest is testing]]
             [gensymbiosis.evolve :as evolve]
+            [gensymbiosis.habitat :as habitat]
             [gensymbiosis.mcp :as mcp]
             [gensymbiosis.store :as store]))
 
 (defn- ctx []
-  {:genome (evolve/create {:timeout-ms 500})
-   :store (store/create {:initial {:greeting "Hello"}})
-   :equiv =
-   :encode pr-str})
+  (let [genome (evolve/create {:timeout-ms 500})]
+    {:genome genome
+     :habitat (habitat/start! (habitat/create genome))
+     :store (store/create {:initial {:greeting "Hello"}})
+     :equiv =
+     :encode pr-str}))
 
 (defn- rpc [ctx method params]
   (mcp/handle ctx {:jsonrpc "2.0" :id 1 :method method :params params}))
@@ -41,7 +44,8 @@
       (is (nil? (mcp/handle-payload c [{:jsonrpc "2.0" :method "notifications/initialized"}]))))))
 
 (deftest tools-list
-  (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"}
+  (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"
+           "list_starters" "load_starter" "habitat" "habitat_event" "set_world"}
          (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
 
 (deftest driving-the-genome
@@ -85,3 +89,25 @@
 
     (testing "unknown tools are a protocol error"
       (is (= -32602 (-> (rpc c "tools/call" {:name "format_disk" :arguments {}}) :error :code))))))
+
+(deftest habitat-tools
+  (let [c (ctx)]
+    (try
+      (testing "starters are listed"
+        (is (some #{"counter"} (map :name (:starters (:structuredContent (tool c "list_starters" {}))))))
+        (is (:isError (tool c "load_starter" {:name "nope"}))))
+      (testing "loading the counter, then poking it"
+        (let [r (tool c "load_starter" {:name "counter"})]
+          (is (false? (:isError r)) (pr-str r)))
+        (habitat/await-snapshot (:habitat c) #(:view %) 2000)
+        (let [r (tool c "habitat_event" {:event {:type "inc"}})]
+          (is (false? (:isError r)))
+          (is (= {:count 1} (-> r :structuredContent :world))))
+        (is (= {:count 1} (-> (tool c "habitat" {}) :structuredContent :world))))
+      (testing "set_world"
+        (is (= {:count 41} (-> (tool c "set_world" {:world {:count 41}}) :structuredContent :world)))
+        (is (= {:count 42} (-> (tool c "habitat_event" {:event {:type "inc"}}) :structuredContent :world))))
+      (testing "missing arguments are tool errors"
+        (is (:isError (tool c "habitat_event" {})))
+        (is (:isError (tool c "set_world" {}))))
+      (finally (habitat/stop! (:habitat c))))))

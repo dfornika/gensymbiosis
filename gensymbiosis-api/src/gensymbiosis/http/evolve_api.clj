@@ -10,7 +10,7 @@
 (def def-name-schema
   [:re {:description "lower-case letters, digits and dashes"} evolve/name-pattern])
 
-(defn- constant-time= [^String a ^String b]
+(defn constant-time= [^String a ^String b]
   (MessageDigest/isEqual (.getBytes a StandardCharsets/UTF_8)
                          (.getBytes b StandardCharsets/UTF_8)))
 
@@ -54,10 +54,12 @@
     (= expected (json-roundtrip actual))
     (catch Exception _ false)))
 
-(defn- json-safe [x]
+(defn json-safe
+  "x as a JSON client would see it, or its printed form if it has no JSON form."
+  [x]
   (try (json-roundtrip x) (catch Exception _ (pr-str x))))
 
-(defn- author [request]
+(defn author [request]
   (or (get-in request [:headers "x-author"]) "anonymous"))
 
 (defn- def-name [request]

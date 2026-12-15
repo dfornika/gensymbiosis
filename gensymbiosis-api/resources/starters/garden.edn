@@ -1,0 +1,45 @@
+{:title "Garden"
+ :description "Click the soil to plant. Plants grow on every tick, blooms seed their neighbours, and each seedling's colour drifts a little from its parent's."
+ :world {:plants [] :day 0 :tick-ms 300}
+ :defs
+ [{:name "habitat-step"
+   :source "(fn [{:keys [world event]}]
+  (case (:type event)
+    \"plant\" (update world :plants conj {:x (:x event) :h 0 :age 0 :hue (rand-int 360)})
+    \"tick\" (let [grown (for [p (:plants world)
+                              :let [p (-> p
+                                          (update :age inc)
+                                          (update :h (fn [h] (min 120 (+ h (rand-int 4))))))]
+                              :when (< (:age p) 160)]
+                          p)
+                 seeds (for [p grown
+                             :when (and (> (:h p) 80) (zero? (rand-int 60)))]
+                         {:x (max 5 (min 595 (+ (:x p) (- (rand-int 120) 60))))
+                          :h 0 :age 0
+                          :hue (mod (+ (:hue p) (- (rand-int 40) 20)) 360)})]
+             (assoc world
+                    :plants (vec (take 80 (concat grown seeds)))
+                    :day (inc (:day world 0))))
+    \"clear\" (assoc world :plants [] :day 0)
+    world))"
+   :examples [{:input {:world {:plants [] :day 0} :event {:type "clear"}}
+               :output {:plants [] :day 0}}
+              {:input {:world {:plants [{:x 10 :h 0 :age 159 :hue 5}] :day 3} :event {:type "tick"}}
+               :output {:plants [] :day 4}}]}
+  {:name "habitat-view"
+   :source "(fn [{:keys [world]}]
+  (let [ground 270]
+    [:div
+     [:p {:class \"muted\"} (str \"Day \" (:day world 0) \", \" (count (:plants world)) \" plants. Click the soil to plant.\")]
+     [:svg {:width 600 :height 300 :style {:background \"#0b1020\" :border-radius \"6px\"}}
+      (for [{:keys [x h hue]} (:plants world)]
+        [:g
+         [:line {:x1 x :y1 ground :x2 x :y2 (- ground h) :stroke \"#3a7d44\" :stroke-width 2}]
+         (when (> h 30)
+           [:circle {:cx x :cy (- ground h) :r (+ 2 (quot h 12))
+                     :fill (str \"hsl(\" hue \",70%,60%)\")}])])
+      (for [i (range 30)]
+        [:rect {:x (* i 20) :y ground :width 20 :height 30
+                :fill (if (even? i) \"#3b2a1a\" \"#432f1d\")
+                :on-click {:type \"plant\" :x (+ (* i 20) 10)}}])]
+     [:div [:button {:on-click {:type \"clear\"}} \"Clear\"]]]))"}]}

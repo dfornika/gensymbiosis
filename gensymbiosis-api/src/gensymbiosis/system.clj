@@ -7,6 +7,7 @@
   (:require [clojure.tools.logging :as log]
             [gensymbiosis.config :as config]
             [gensymbiosis.evolve :as evolve]
+            [gensymbiosis.habitat :as habitat]
             [gensymbiosis.http.router :as router]
             [gensymbiosis.store :as store]
             [ring.adapter.jetty :as jetty]))
@@ -21,11 +22,13 @@
   "Everything except the HTTP server. Handy for tests."
   [config]
   (config/validate! config)
-  (rebuild-handler! {:config     config
-                     :store      (store/create (:store config))
-                     :genome     (evolve/create (:evolve config))
-                     :middleware (atom [])
-                     :handler    (atom nil)}))
+  (let [genome (evolve/create (:evolve config))]
+    (rebuild-handler! {:config     config
+                       :store      (store/create (:store config))
+                       :genome     genome
+                       :habitat    (habitat/start! (habitat/create genome))
+                       :middleware (atom [])
+                       :handler    (atom nil)})))
 
 (defn loopback? [host]
   (contains? #{"127.0.0.1" "localhost" "::1"} host))
@@ -42,7 +45,8 @@
                 "Reads are open to them; writes and /mcp still need the token."))
     (assoc system :server server)))
 
-(defn stop [{:keys [server] :as system}]
+(defn stop [{:keys [server habitat] :as system}]
   (when server
     (.stop ^org.eclipse.jetty.server.Server server))
+  (some-> habitat habitat/stop!)
   (dissoc system :server))

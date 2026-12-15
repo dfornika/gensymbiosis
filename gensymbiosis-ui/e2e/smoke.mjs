@@ -49,6 +49,24 @@ try {
   await page.getByLabel('Name').waitFor({ timeout: 5000 });
   check(true, '"New definition" switches back to an empty form');
 
+  // Starters and the habitat: the view comes over the WebSocket, clicks go back.
+  await page.getByRole('button', { name: 'Load Counter' }).click();
+  await page.getByText('Loaded counter.').waitFor({ timeout: 15000 });
+  const stage = page.locator('.habitat .stage');
+  await stage.getByRole('button', { name: '+' }).waitFor({ timeout: 15000 });
+  check(true, 'the counter starter loads and its view arrives over the WebSocket');
+  await page.getByText('connected: click away').waitFor({ timeout: 15000 });
+  await stage.getByRole('button', { name: '+' }).click();
+  await stage.getByRole('button', { name: '+' }).click();
+  await stage.getByText('2', { exact: true }).waitFor({ timeout: 15000 });
+  check(true, 'clicks in the view go back to habitat-step and the new world comes back');
+
+  await page.getByRole('button', { name: 'Load Game of Life' }).click();
+  await stage.getByText(/generation 0/).waitFor({ timeout: 15000 });
+  await stage.getByRole('button', { name: 'Play' }).click();
+  await stage.getByText(/generation [1-9]/).waitFor({ timeout: 15000 });
+  check(true, 'the Game of Life starter runs on its own heartbeat');
+
   check(errors.length === 0, `no errors in the browser console${errors.length ? ': ' + errors.join(' | ') : ''}`);
 } finally {
   await browser.close();
