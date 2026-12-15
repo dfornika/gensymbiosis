@@ -45,7 +45,7 @@
   [page]
   (:program @(:state page)))
 
-(defn- emit! [{:keys [out]} msg]
+(defn emit! [{:keys [out]} msg]
   (a/put! out msg))
 
 (defn set-program!
