@@ -111,8 +111,48 @@
              (map #(select-keys % [:event :version :examples-passed])
                   (:body (request sys :get "/api/log"))))))))
 
+(deftest mcp-over-http
+  (let [sys (test-system {})
+        ping {:jsonrpc "2.0" :id 1 :method "ping"}
+        rpc (fn ([msg] (request sys :post "/mcp" msg auth))
+              ([msg headers] (request sys :post "/mcp" msg (merge auth headers))))]
+    (testing "needs the token"
+      (is (= 401 (:status (request sys :post "/mcp" ping)))))
+
+    (testing "refuses browser origins other than localhost"
+      (is (= 403 (:status (rpc ping {"origin" "https://example.com"}))))
+      (is (= 403 (:status (rpc ping {"origin" "http://localhost.example.com"}))))
+      (is (= 200 (:status (rpc ping {"origin" "http://localhost:3000"})))))
+
+    (testing "initialize, then the initialized notification"
+      (let [r (rpc {:jsonrpc "2.0" :id 1 :method "initialize"
+                    :params {:protocolVersion "2025-06-18" :capabilities {}
+                             :clientInfo {:name "test" :version "0"}}})]
+        (is (= 200 (:status r)))
+        (is (= "2025-06-18" (-> r :body :result :protocolVersion))))
+      (is (= 202 (:status (rpc {:jsonrpc "2.0" :method "notifications/initialized"})))))
+
+    (testing "define with examples compared as JSON, then call"
+      (let [r (rpc {:jsonrpc "2.0" :id 2 :method "tools/call"
+                    :params {:name "define"
+                             :arguments {:name "status"
+                                         :source "(fn [{:keys [body]}] {:ok :yes :n (inc (:n body))})"
+                                         :examples [{:input {:body {:n 1}} :output {:ok "yes" :n 2}}]}}})]
+        (is (false? (-> r :body :result :isError)))
+        (is (= {:name "status" :version 1} (-> r :body :result :structuredContent))))
+      (is (= {:result {:ok "yes" :n 42}}
+             (-> (rpc {:jsonrpc "2.0" :id 3 :method "tools/call"
+                       :params {:name "call" :arguments {:name "status" :body {:n 41}}}})
+                 :body :result :structuredContent)))
+      (testing "and the same definition is live over plain HTTP"
+        (is (= {:result {:ok "yes" :n 42}} (:body (request sys :post "/x/status" {:n 41}))))))
+
+    (testing "GET has no event stream"
+      (is (= 405 (:status (request sys :get "/mcp" nil auth)))))))
+
 (deftest evolution-disabled
   (let [sys (test-system {:enabled? false})]
+    (is (= 403 (:status (request sys :post "/mcp" {:jsonrpc "2.0" :id 1 :method "ping"} auth))))
     (is (= 403 (:status (request sys :put "/api/defs/hello" {:source "(fn [x] x)"} auth))))
     (is (= {} (:body (request sys :get "/api/defs"))))))
 

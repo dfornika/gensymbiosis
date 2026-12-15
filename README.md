@@ -17,6 +17,8 @@ gensymbiosis-api/
     http/router.clj     reitit router, malli coercion, OpenAPI
     http/handlers.clj   the app's own endpoints
     http/evolve_api.clj HTTP surface of the genome
+    mcp.clj             MCP tools over the genome (transport-free)
+    http/mcp_api.clj    POST /mcp, MCP's Streamable HTTP transport
   dev/user.clj          (go) (halt) (reset), plus live middleware changes
 infrastructure/         AWS CDK app (still an empty stack)
 ```
@@ -53,6 +55,7 @@ Environment variables read by `resources/config.edn`: `PORT`,
 | POST | `/api/defs/{name}/rollback` | previous version becomes active |
 | GET | `/api/log` | every change, oldest first |
 | GET/POST | `/x/{name}` | call a definition |
+| POST | `/mcp` | MCP server for agents (see below) |
 
 A definition is one Clojure form that evaluates to a function of one
 argument. It receives `{:query-params {...} :body <json> :state <state>}`
@@ -73,6 +76,49 @@ curl -X PUT localhost:8080/api/defs/hello \
                     {"input": {}, "output": "Hello, world"}]}'
 curl 'localhost:8080/x/hello?name=Dan'
 ```
+
+## Driving it from Claude Code (MCP)
+
+`/mcp` speaks the Model Context Protocol over Streamable HTTP (JSON
+responses, no event stream). It offers six tools: `list_definitions`,
+`get_definition`, `define` (with `examples`), `call`, `rollback` and `log`.
+Tool failures such as a failing example or a guard rejection come back as
+tool errors the agent can read and fix. Every change is logged with author
+`mcp`.
+
+1. Start the server with evolution on and a token of your own:
+
+   ```sh
+   export GENSYMBIOSIS_TOKEN=$(openssl rand -hex 24)
+   GENSYMBIOSIS_EVOLVE=true clojure -M:run
+   ```
+
+   From the REPL, `(go)` does the same with the token `dev-token`.
+
+2. In another terminal (same `GENSYMBIOSIS_TOKEN`), register it with
+   Claude Code:
+
+   ```sh
+   claude mcp add --transport http gensymbiosis http://127.0.0.1:8080/mcp \
+     --header "Authorization: Bearer $GENSYMBIOSIS_TOKEN"
+   ```
+
+   Or check in a project-level `.mcp.json`, which reads the token from the
+   environment:
+
+   ```json
+   {"mcpServers": {"gensymbiosis": {"type": "http",
+                                    "url": "http://127.0.0.1:8080/mcp",
+                                    "headers": {"Authorization": "Bearer ${GENSYMBIOSIS_TOKEN}"}}}}
+   ```
+
+3. In Claude Code, `/mcp` should list gensymbiosis as connected. Then ask
+   for something like "define `word-count` that counts the words in the
+   body's text, with three examples, and call it on this paragraph".
+
+`/mcp` needs both evolution on and the token, even for read-only tools, and
+answers 403 to requests whose `Origin` header isn't localhost, so a web page
+can't reach it through your browser.
 
 ## Safety
 

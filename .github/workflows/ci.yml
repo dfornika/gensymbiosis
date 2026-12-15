@@ -31,14 +31,31 @@ jobs:
         run: clojure -M:test
       - name: Build uberjar
         run: clojure -T:build uber
-      - name: Smoke test the jar
+      - name: Smoke test the jar, including the MCP endpoint
+        env:
+          GENSYMBIOSIS_EVOLVE: "true"
+          GENSYMBIOSIS_TOKEN: ci-token
         run: |
           java -jar target/gensymbiosis.jar &
+          up=""
           for i in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:8080/health && exit 0
+            if curl -fsS http://127.0.0.1:8080/health; then up=1; break; fi
             sleep 1
           done
-          echo "server did not come up" && exit 1
+          [ -n "$up" ] || { echo "server did not come up"; exit 1; }
+          mcp() {
+            curl -fsS http://127.0.0.1:8080/mcp \
+              -H "Authorization: Bearer $GENSYMBIOSIS_TOKEN" \
+              -H 'Content-Type: application/json' \
+              -H 'Accept: application/json, text/event-stream' \
+              -d "$1"
+          }
+          mcp '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
+            | jq -e '.result.serverInfo.name == "gensymbiosis"'
+          mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"define","arguments":{"name":"twice","source":"(fn [{:keys [body]}] (* 2 body))","examples":[{"input":{"body":2},"output":4}]}}}' \
+            | jq -e '.result.isError == false'
+          mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"call","arguments":{"name":"twice","body":21}}}' \
+            | jq -e '.result.structuredContent.result == 42'
 
   infrastructure:
     runs-on: ubuntu-latest

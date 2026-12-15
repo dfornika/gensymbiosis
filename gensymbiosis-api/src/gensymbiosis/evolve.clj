@@ -17,6 +17,14 @@
 
 (def sandbox-ns-name 'gensymbiosis.evolve.sandbox)
 
+(def name-pattern
+  "Definition names: lower-case letters, digits and dashes, starting with a letter."
+  #"^[a-z][a-z0-9-]{0,62}$")
+
+(def max-examples
+  "Most examples one new version may carry."
+  50)
+
 (defn sandbox-ns
   "The namespace evolved code is read and compiled in. It refers clojure.core
   and has `str` and `set` aliases for clojure.string and clojure.set."
