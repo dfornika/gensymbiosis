@@ -20,7 +20,7 @@
     @sent))
 
 (deftest the-known-good-program-is-shared-with-the-server
-  (is (= ["about" "palette" "controls" "setup" "portals" "step" "draw" "tap"] (mapv :id cells/known-good)))))
+  (is (= ["about" "palette" "controls" "setup" "portals" "step" "draw" "tap"] (mapv :id cells/known-good))))
 
 (deftest pushed-code-runs-in-the-program
   (engine/reset-page!)
