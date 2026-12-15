@@ -5,7 +5,7 @@
            [java.time Instant]))
 
 (defn root [_request]
-  {:status 200 :body {:name "gensymbiosis" :openapi "/openapi.json"}})
+  {:status 200 :body {:name "gensymbiosis" :ui "/ui/" :openapi "/openapi.json"}})
 
 (defn health [_request]
   {:status 200

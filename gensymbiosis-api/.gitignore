@@ -31,3 +31,6 @@ profiles.clj
 
 /.shadow-cljs/
 node_modules/
+
+# Built by gensymbiosis-ui (shadow-cljs)
+/resources/public/ui/js/

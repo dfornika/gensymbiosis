@@ -1,0 +1,270 @@
+(ns gensymbiosis.ui.core
+  "A small UI for watching and changing the genome while it runs."
+  (:require [clojure.string :as str]
+            [gensymbiosis.ui.api :as api]
+            [uix.core :as uix :refer [defui $]]
+            [uix.dom]))
+
+;; ---------------------------------------------------------------------------
+;; Helpers
+
+(defn pretty [x]
+  (js/JSON.stringify (clj->js x) nil 2))
+
+(defn parse-json
+  "{:value v} or {:error msg}. Blank text is {:value nil}."
+  [s]
+  (if (str/blank? s)
+    {:value nil}
+    (try
+      {:value (js->clj (js/JSON.parse s))}
+      (catch :default e
+        {:error (.-message e)}))))
+
+(defn- on-text [set!]
+  (fn [e] (set! (.. e -target -value))))
+
+(def token-key "gensymbiosis-token")
+
+(defn use-token []
+  (let [[token set-token!] (uix/use-state #(or (.getItem js/localStorage token-key) ""))]
+    [token (fn [t]
+             (.setItem js/localStorage token-key t)
+             (set-token! t))]))
+
+;; ---------------------------------------------------------------------------
+;; Live genome: definitions plus the event log, kept current by long polling
+;; /api/changes. Changes made anywhere (this page, curl, Claude over MCP)
+;; show up within a moment.
+
+(defn use-genome []
+  (let [[defs set-defs!]           (uix/use-state {})
+        [events set-events!]       (uix/use-state [])
+        [seen-at-load set-seen!]   (uix/use-state nil)
+        [live? set-live!]          (uix/use-state false)]
+    (uix/use-effect
+     (fn []
+       (let [stopped? (atom false)
+             refresh-defs! (fn []
+                             (-> (api/defs)
+                                 (.then (fn [{:keys [body]}] (set-defs! (or body {}))))))
+             reload-all! (fn []
+                           (refresh-defs!)
+                           (-> (api/log)
+                               (.then (fn [{:keys [body]}]
+                                        (let [log (vec body)]
+                                          (set-events! log)
+                                          (set-seen! (fn [s] (or s (count log))))
+                                          (count log))))))]
+         (letfn [(poll [after]
+                   (when-not @stopped?
+                     (-> (api/changes after 20)
+                         (.then (fn [{:keys [status body]}]
+                                  (if (not= 200 status)
+                                    (throw (js/Error. (str "status " status)))
+                                    (let [{new-events :events next :next} body]
+                                      (set-live! true)
+                                      (cond
+                                        ;; The server restarted with a shorter log: start over.
+                                        (< next after)
+                                        (do (set-seen! 0)
+                                            (-> (reload-all!) (.then poll)))
+
+                                        (seq new-events)
+                                        (do (set-events! (fn [old] (into old new-events)))
+                                            (refresh-defs!)
+                                            (poll next))
+
+                                        :else (poll next))))))
+                         (.catch (fn [_]
+                                   (set-live! false)
+                                   (js/setTimeout #(-> (reload-all!) (.then poll)) 2000))))))]
+           (-> (reload-all!)
+               (.then poll)
+               (.catch (fn [_]
+                         (set-live! false)
+                         (js/setTimeout #(-> (reload-all!) (.then poll)) 2000)))))
+         (fn [] (reset! stopped? true))))
+     [])
+    {:defs defs :events events :seen-at-load (or seen-at-load 0) :live? live?}))
+
+;; ---------------------------------------------------------------------------
+;; Components
+
+(defui header-bar [{:keys [live? token set-token!]}]
+  ($ :header
+     ($ :h1 "gensymbiosis")
+     ($ :span {:class (if live? "ok" "bad")} (if live? "● live" "○ reconnecting"))
+     ($ :span {:class "spacer"})
+     ($ :label {:style {:margin 0}} "Token")
+     ($ :input {:type "password" :value token :placeholder "needed to change anything"
+                :style {:width "16rem"} :on-change (on-text set-token!)})))
+
+(defui def-list [{:keys [defs selected on-select]}]
+  ($ :section
+     ($ :h2 "Definitions")
+     (if (empty? defs)
+       ($ :p {:class "muted"} "None yet.")
+       ($ :ul {:class "plain defs"}
+          (for [[k {:keys [active versions]}] (sort-by key defs)
+                :let [n (name k)]]
+            ($ :li {:key n
+                    :class (when (= n selected) "selected")
+                    :on-click #(on-select n)}
+               ($ :span n)
+               ($ :span (str "v" active "/" (count versions)))))))
+     ($ :div {:class "row"}
+        ($ :button {:class "quiet" :on-click #(on-select nil)} "New definition"))))
+
+(defui failures-table [{:keys [failures]}]
+  ($ :table
+     ($ :thead ($ :tr ($ :th "#") ($ :th "input") ($ :th "expected") ($ :th "got")))
+     ($ :tbody
+        (for [{:keys [index input expected actual error]} failures]
+          ($ :tr {:key index}
+             ($ :td index)
+             ($ :td ($ :code (pretty input)))
+             ($ :td ($ :code (pretty expected)))
+             ($ :td {:class "bad"} ($ :code (or error (pretty actual)))))))))
+
+(defui result-view [{:keys [status body]}]
+  (let [{:keys [error problems failures]} (when (map? body) body)]
+    (cond
+      (nil? status) nil
+
+      (< status 300)
+      ($ :pre {:class "ok"} (pretty body))
+
+      :else
+      ($ :div
+         ($ :p {:class "bad"} (str status ": " (or error (pretty body))))
+         (when (seq problems)
+           ($ :ul (for [p problems] ($ :li {:key p} ($ :code p)))))
+         (when (seq failures)
+           ($ failures-table {:failures failures}))))))
+
+(defui editor
+  "Define a new version. Prefilled from the active version when one is selected."
+  [{:keys [def-name active token]}]
+  (let [[n set-n!]               (uix/use-state (or def-name ""))
+        [source set-source!]     (uix/use-state (or (:source active) "(fn [{:keys [query-params body state]}]\n  body)"))
+        [examples set-examples!] (uix/use-state (if (seq (:examples active)) (pretty (:examples active)) ""))
+        [result set-result!]     (uix/use-state nil)
+        [busy? set-busy!]        (uix/use-state false)
+        parsed                   (parse-json examples)
+        submit!                  (fn []
+                                   (set-busy! true)
+                                   (-> (api/define! token n source (:value parsed))
+                                       (.then set-result!)
+                                       (.catch (fn [e] (set-result! {:status 0 :body {:error (.-message e)}})))
+                                       (.finally #(set-busy! false))))]
+    ($ :section
+       ($ :h2 (if def-name (str "New version of " def-name) "New definition"))
+       (when-not def-name
+         ($ :<>
+            ($ :label "Name")
+            ($ :input {:type "text" :value n :placeholder "word-count" :on-change (on-text set-n!)})))
+       ($ :label "Source: one form that evaluates to (fn [input] ...)")
+       ($ :textarea {:value source :rows 8 :on-change (on-text set-source!)})
+       ($ :label "Examples (JSON): [{\"input\": ..., \"output\": ...}]. The new version only goes live if all pass.")
+       ($ :textarea {:value examples :rows 4 :placeholder "[{\"input\": {\"body\": 2}, \"output\": 4}]"
+                     :on-change (on-text set-examples!)})
+       (when-let [e (:error parsed)] ($ :p {:class "bad"} (str "Examples aren't valid JSON: " e)))
+       ($ :div {:class "row"}
+          ($ :button {:disabled (or busy? (str/blank? n) (str/blank? token) (some? (:error parsed)))
+                      :on-click submit!}
+             (if busy? "Checking..." "Define"))
+          (when (str/blank? token) ($ :span {:class "muted"} "Enter the token above to make changes.")))
+       ($ result-view result))))
+
+(defui caller [{:keys [def-name]}]
+  (let [[body set-body!]     (uix/use-state "")
+        [query set-query!]   (uix/use-state "")
+        [result set-result!] (uix/use-state nil)
+        parsed               (parse-json body)
+        call!                (fn []
+                               (-> (api/call! def-name (:value parsed) query)
+                                   (.then set-result!)
+                                   (.catch (fn [e] (set-result! {:status 0 :body {:error (.-message e)}})))))]
+    ($ :section
+       ($ :h2 (str "Call " def-name))
+       ($ :label "Body (JSON, sent with POST; leave blank to GET)")
+       ($ :textarea {:value body :rows 3 :on-change (on-text set-body!)})
+       ($ :label "Query string (GET only)")
+       ($ :input {:type "text" :value query :placeholder "name=Dan" :on-change (on-text set-query!)})
+       (when-let [e (:error parsed)] ($ :p {:class "bad"} (str "Body isn't valid JSON: " e)))
+       ($ :div {:class "row"}
+          ($ :button {:disabled (some? (:error parsed)) :on-click call!} "Call"))
+       ($ result-view result))))
+
+(defui versions-view [{:keys [def-name the-def token]}]
+  (let [{:keys [active versions]} the-def
+        [result set-result!] (uix/use-state nil)]
+    ($ :section
+       ($ :h2 (str def-name ": " (count versions) " versions"))
+       ($ :div {:class "row"}
+          ($ :button {:class "quiet"
+                      :disabled (or (<= active 1) (str/blank? token))
+                      :on-click #(-> (api/rollback! token def-name) (.then set-result!))}
+             (str "Roll back to v" (dec active))))
+       ($ result-view result)
+       (for [{:keys [version source author at examples]} (reverse versions)]
+         ($ :div {:key version :class "version"}
+            ($ :div
+               ($ :strong (str "v" version)) " "
+               (when (= version active) ($ :span {:class "badge active"} "active")) " "
+               ($ :span {:class "muted"} (str author " · " at)))
+            ($ :pre source)
+            (when (seq examples)
+              ($ :details
+                 ($ :summary {:class "muted"} (str (count examples) " examples"))
+                 ($ :pre (pretty examples)))))))))
+
+(defui event-log [{:keys [events seen-at-load]}]
+  ($ :section
+     ($ :h2 "Change log")
+     (if (empty? events)
+       ($ :p {:class "muted"} "No changes yet.")
+       ($ :ul {:class "plain log"}
+          (for [[i {:keys [event name version author at examples-passed]}]
+                (reverse (map-indexed vector events))]
+            ($ :li {:key i :class (when (>= i seen-at-load) "fresh")}
+               ($ :div ($ :strong (str event " " name " → v" version))
+                  (when examples-passed ($ :span {:class "ok"} (str " ✓ " examples-passed " examples"))))
+               ($ :div {:class "muted"} (str author " · " at))))))))
+
+(defui app []
+  (let [{:keys [defs events seen-at-load live?]} (use-genome)
+        [token set-token!]       (use-token)
+        [selected set-selected!] (uix/use-state nil)
+        the-def                  (when selected (get defs (keyword selected)))
+        active                   (when the-def
+                                   (some #(when (= (:version %) (:active the-def)) %) (:versions the-def)))]
+    ($ :<>
+       ($ header-bar {:live? live? :token token :set-token! set-token!})
+       ($ :main
+          ($ :div ($ def-list {:defs defs :selected selected :on-select set-selected!}))
+          ($ :div
+             (when the-def
+               ($ :<>
+                  ($ caller {:key (str "call-" selected) :def-name selected})
+                  ($ versions-view {:def-name selected :the-def the-def :token token})))
+             ;; Keyed on the active version so it refills when the definition
+             ;; changes underneath (say, Claude defines a new version).
+             ($ editor {:key (str selected "@" (:active the-def))
+                        :def-name selected :active active :token token}))
+          ($ :div ($ event-log {:events events :seen-at-load seen-at-load}))))))
+
+;; ---------------------------------------------------------------------------
+;; Entry points
+
+(defonce root (delay (uix.dom/create-root (js/document.getElementById "app"))))
+
+(defn render []
+  (uix.dom/render-root ($ app) @root))
+
+(defn ^:export init []
+  (render))
+
+(defn ^:dev/after-load reload! []
+  (render))

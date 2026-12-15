@@ -150,6 +150,19 @@
     (testing "GET has no event stream"
       (is (= 405 (:status (request sys :get "/mcp" nil auth)))))))
 
+(deftest live-changes-and-ui
+  (let [sys (test-system {})]
+    (is (= {:events [] :next 0} (:body (request sys :get "/api/changes?after=0&wait=0"))))
+    (request sys :put "/api/defs/one" {:source "(fn [x] x)"} auth)
+    (let [{:keys [events next]} (:body (request sys :get "/api/changes?after=0&wait=1"))]
+      (is (= ["one"] (map :name events)))
+      (is (= 1 next)))
+    (is (= 400 (:status (request sys :get "/api/changes?wait=600"))))
+    (testing "the UI page is served from the classpath"
+      (let [r (request sys :get "/ui/index.html")]
+        (is (= 200 (:status r)))
+        (is (re-find #"gensymbiosis" (slurp (:body r))))))))
+
 (deftest evolution-disabled
   (let [sys (test-system {:enabled? false})]
     (is (= 403 (:status (request sys :post "/mcp" {:jsonrpc "2.0" :id 1 :method "ping"} auth))))

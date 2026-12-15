@@ -20,6 +20,8 @@ gensymbiosis-api/
     mcp.clj             MCP tools over the genome (transport-free)
     http/mcp_api.clj    POST /mcp, MCP's Streamable HTTP transport
   dev/user.clj          (go) (halt) (reset), plus live middleware changes
+  resources/public/ui/  the web UI's page; the built JS lands in js/
+gensymbiosis-ui/        ClojureScript UI (shadow-cljs, UIx), served at /ui/
 infrastructure/         AWS CDK app (still an empty stack)
 ```
 
@@ -54,6 +56,8 @@ Environment variables read by `resources/config.edn`: `PORT`,
 | PUT | `/api/defs/{name}` | `{"source": "(fn [input] ...)", "examples": [...]}` → new active version |
 | POST | `/api/defs/{name}/rollback` | previous version becomes active |
 | GET | `/api/log` | every change, oldest first |
+| GET | `/api/changes?after=n&wait=s` | long poll: changes after the first `n`, waiting up to `s` seconds (max 25) |
+| GET | `/ui/` | the web UI |
 | GET/POST | `/x/{name}` | call a definition |
 | POST | `/mcp` | MCP server for agents (see below) |
 
@@ -76,6 +80,33 @@ curl -X PUT localhost:8080/api/defs/hello \
                     {"input": {}, "output": "Hello, world"}]}'
 curl 'localhost:8080/x/hello?name=Dan'
 ```
+
+## Web UI
+
+A small ClojureScript app at http://127.0.0.1:8080/ui/ for watching and
+poking at the genome: list definitions and every version, call one, define a
+new version with examples (failing examples are shown in a table), roll back,
+and follow the change log live. It long-polls `/api/changes`, so changes
+made anywhere (curl, the REPL, Claude over MCP) show up as they land.
+
+Reading needs nothing. To change anything, paste the token into the box at
+the top; it is kept in the browser's localStorage and sent as a bearer
+token. The page is served by the API itself, so it is same-origin and only
+reachable where the server is.
+
+```sh
+cd gensymbiosis-ui
+npm install
+npx shadow-cljs watch app       # dev build with hot reload
+# or: npx shadow-cljs release app   (optimized; what CI puts in the jar)
+```
+
+Then start the server (`(go)` in the REPL or `clojure -M:run`) and open
+http://127.0.0.1:8080/ui/. The build writes to
+`gensymbiosis-api/resources/public/ui/js/`, which git ignores; without it,
+`/ui/` shows a note saying how to build. The UI build is optional for running
+and testing the API locally. CI builds it before the uberjar, so the jar
+always carries it.
 
 ## Driving it from Claude Code (MCP)
 

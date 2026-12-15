@@ -167,6 +167,29 @@
 (defn event-log [{:keys [state]}]
   (:log @state))
 
+(defn events-since
+  "Log events after the first `after` ones, waiting up to `timeout-ms` for
+  at least one to appear. Returns {:events [...] :next n}, where `n` is the
+  `after` to pass next time. For long polling."
+  [{:keys [state]} after timeout-ms]
+  (let [after (max 0 after)
+        p     (promise)
+        k     (gensym "events-since")]
+    (add-watch state k (fn [_ _ _ new-state]
+                         (when (> (count (:log new-state)) after)
+                           (deliver p true))))
+    (try
+      ;; Only wait when the caller is up to date. An `after` past the end
+      ;; (the server restarted) returns at once so the caller can resync.
+      (when (= (count (:log @state)) after)
+        (deref p timeout-ms nil))
+      (finally
+        (remove-watch state k)))
+    (let [log (:log @state)
+          n   (count log)]
+      {:events (if (< after n) (subvec log after) [])
+       :next   n})))
+
 (defn lookup
   "The compiled function for the active version of `def-name`, or nil."
   [{:keys [state]} def-name]
