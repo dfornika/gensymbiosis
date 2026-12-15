@@ -53,6 +53,13 @@ jobs:
         run: clojure -M:test
       - name: Build uberjar
         run: clojure -T:build uber
+      # The jar, UI included, for anyone who wants to run this commit without
+      # building it: java -jar gensymbiosis.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gensymbiosis-jar
+          path: gensymbiosis-api/target/gensymbiosis.jar
+          retention-days: 7
       - name: Smoke test the jar, including the MCP endpoint
         env:
           GENSYMBIOSIS_EVOLVE: "true"
