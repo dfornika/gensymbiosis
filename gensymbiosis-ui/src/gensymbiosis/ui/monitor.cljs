@@ -166,6 +166,13 @@
                         :on-change #(post! token "/api/watch" {:algedonic {:on (.. % -target -checked)}}
                                            (fn [err] (set-status! err) (refresh!)))})
              " Pain signal")
+          (when (:on algedonic)
+            ($ :label {:class "inline" :title "If a place hurts again soon after its lockdown lifts, lock every world down"}
+               ($ :input {:type "checkbox" :checked (boolean (:escalate algedonic)) :disabled (empty? token)
+                          :aria-label "Escalate"
+                          :on-change #(post! token "/api/watch" {:algedonic {:escalate (.. % -target -checked)}}
+                                             (fn [err] (set-status! err) (refresh!)))})
+               " Escalate"))
           ($ :label {:class "inline" :title "Beer's System 3*: every few rounds, pay to count every robot in one world picked at random, so a stale estimate there snaps to the truth"}
              ($ :input {:type "checkbox" :checked (boolean (:on audit)) :disabled (empty? token)
                         :aria-label "Random audits"
@@ -177,6 +184,7 @@
                (when (pos? (:steps controller 0)) (str " · " (:steps controller) " uniselector steps"))
                (when (pos? (:out controller 0)) (str " · out of bounds " (:out controller) " rounds"))
                (when (pos? (:alarms algedonic 0)) (str " · " (:alarms algedonic) " pain alarms"))
+               (when (pos? (:escalations algedonic 0)) (str ", " (:escalations algedonic) " escalated"))
                (when (pos? (:audits audit 0))
                  (str " · " (:audits audit) " audits, reports off by " (js/Math.round (* 100 (:off audit 0))) " points on average"))))
        (when-let [e (:error controller)] ($ :p {:class "bad"} e)))))
@@ -209,6 +217,8 @@
          "deep-scan" (str " " (:env e) " (" (:scanned result) " scanned, " (:positive result) " infected, "
                           (:latent result) " asleep)")
          "uniselector-step" (str " " (pr-str (:knobs e)))
+         "algedonic-escalation" (str " from " (:env e) ": it hurt again after its lockdown, so every world is locked "
+                                     (:rounds e) " rounds")
          "audit" (str " " (:env e) ": counted " (:counted e) " robots, "
                       (if (some? (:estimate e))
                         (str "reported " (js/Math.round (* 100 (:estimate e))) "%, really ")

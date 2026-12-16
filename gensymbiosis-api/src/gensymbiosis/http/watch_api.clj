@@ -42,7 +42,8 @@
                                                                   [:jump {:optional true} number?]
                                                                   [:span {:optional true} number?]
                                                                   [:factor {:optional true} number?]
-                                                                  [:rounds {:optional true} number?]]]]}
+                                                                  [:rounds {:optional true} number?]
+                                                                  [:escalate {:optional true} :boolean]]]]}
                 :handler (fn [req]
                            (let [{:keys [scheme fog income mode knobs ultrastable patch awareness algedonic audit]} (-> req :parameters :body)
                                  r (or (when scheme (let [r (surveillance/set-scheme! es scheme)] (when (:error r) r)))

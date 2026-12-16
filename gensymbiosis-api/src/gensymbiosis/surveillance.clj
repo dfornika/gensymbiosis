@@ -84,9 +84,13 @@
 ;; sampling, the lag and the controller. When the share of robots that are
 ;; really infected somewhere rises by more than :jump over :span rounds,
 ;; that place is locked down at once, free, for :rounds rounds. It's fast
-;; and it's crude: it says where it hurts, not which strain.
+;; and it's crude: it says where it hurts, not which strain. With :escalate,
+;; a place that hurts again within :rounds of its lockdown lifting (so the
+;; lockdown didn't fix it) locks every world down, as Beer's alarm goes up
+;; the chain when nothing lower down deals with it. It's off by default: in
+;; paired runs it locked worlds that didn't need it and cost robots.
 (def default-algedonic
-  {:on false :jump 0.15 :span 3 :factor 0.3 :rounds 15})
+  {:on false :jump 0.15 :span 3 :factor 0.3 :rounds 15 :escalate false})
 
 (def default-budget {:points 40.0 :income 1.0 :cap 200.0})
 
@@ -347,12 +351,14 @@
 (defn set-algedonic!
   "Turn the pain signal on or off and tune it: :jump (the rise that hurts,
   0.02-1), :span (over how many rounds, 1-20), :factor (how far contact
-  drops in the lockdown, 0-1) and :rounds (how long it lasts, 1-100)."
-  [es {:keys [on jump span factor rounds]}]
+  drops in the lockdown, 0-1), :rounds (how long it lasts, 1-100) and
+  :escalate (lock every world when a place hurts again soon after)."
+  [es {:keys [on jump span factor rounds escalate]}]
   (:algedonic
    (swap-watch! es update :algedonic
                 (fn [a] (cond-> (merge default-algedonic a)
                           (some? on) (assoc :on (boolean on))
+                          (some? escalate) (assoc :escalate (boolean escalate))
                           (number? jump) (assoc :jump (double (clamp [0.02 1] jump)))
                           (number? span) (assoc :span (long (clamp [1 20] span)))
                           (number? factor) (assoc :factor (double (clamp [0 1] factor)))
@@ -360,24 +366,38 @@
 
 (declare ^:private note)
 
+(defn- lock-for-pain!
+  "Lock `id` down, free, for `rounds` rounds, noting `entry` if given."
+  [es id factor rounds entry]
+  (when-let [wo (envs/world-of es id)]
+    (let [c (:contact (world/params wo))]
+      (world/set-params! wo {:contact (* c factor)})
+      (swap-watch! es (fn [w] (cond-> (assoc-in w [:locks id] {:until (+ (:round w) rounds) :contact c})
+                                entry (note entry)))))))
+
 (defn- algedonic!
   "Each round with the pain signal on: lock down, free, every place where
-  the infection has jumped and that isn't locked already."
+  the infection has jumped and that isn't locked already; and if a place
+  hurts again soon after its lockdown, lock every world down."
   [es]
   (let [w (watch es)
-        {:keys [on jump span factor rounds]} (merge default-algedonic (:algedonic w))]
+        {:keys [on jump span factor rounds escalate]} (merge default-algedonic (:algedonic w))]
     (when on
       (doseq [id (envs/ids es)
-              :let [wo (envs/world-of es id)
-                    p (pain w id span)]
-              :when (and wo (> p jump) (not (contains? (:locks w) id)))]
-        (let [c (:contact (world/params wo))]
-          (world/set-params! wo {:contact (* c factor)})
-          (swap-watch! es (fn [w] (-> w
-                                      (assoc-in [:locks id] {:until (+ (:round w) rounds) :contact c})
-                                      (update :alarms (fnil inc 0))
-                                      (note {:do :algedonic-alarm :env id :by :algedonic
-                                             :pain (r3 p) :rounds rounds})))))))))
+              :let [p (pain w id span)]
+              :when (and (envs/world-of es id) (> p jump) (not (contains? (:locks (watch es)) id)))]
+        (let [before (get-in (watch es) [:pain-at id])
+              again? (and escalate before (<= (- (:round w) before) (* 2 rounds)))]
+          (lock-for-pain! es id factor rounds {:do :algedonic-alarm :env id :by :algedonic
+                                               :pain (r3 p) :rounds rounds})
+          (swap-watch! es (fn [w] (-> w (update :alarms (fnil inc 0)) (assoc-in [:pain-at id] (:round w)))))
+          (when again?
+            (doseq [other (envs/ids es) :when (not (contains? (:locks (watch es)) other))]
+              (lock-for-pain! es other factor rounds nil))
+            (swap-watch! es (fn [w] (-> w
+                                        (update :escalations (fnil inc 0))
+                                        (note {:do :algedonic-escalation :env id :by :algedonic
+                                               :rounds rounds}))))))))))
 
 (defn set-audit!
   "Turn the random audits on or off and tune them: :every (how many rounds
@@ -615,6 +635,7 @@
   (str/join " + " (cond-> [(name (get-in w [:controller :mode] :off))]
                     (get-in w [:awareness :on]) (conj "awareness")
                     (get-in w [:algedonic :on]) (conj "pain")
+                    (and (get-in w [:algedonic :on]) (get-in w [:algedonic :escalate])) (conj "escalate")
                     (= :leaky (:patch w)) (conj "leaky")
                     (get-in w [:audit :on]) (conj "audits"))))
 
@@ -763,7 +784,8 @@
       :fog (:fog w)
       :patch (or (:patch w) :blocking)
       :awareness (merge default-awareness (:awareness w))
-      :algedonic (assoc (merge default-algedonic (:algedonic w)) :alarms (:alarms w 0))
+      :algedonic (assoc (merge default-algedonic (:algedonic w)) :alarms (:alarms w 0)
+                        :escalations (:escalations w 0))
       :audit (assoc (merge default-audit (:audit w)) :audits (:audits w 0)
                     :off (when (pos? (:audits w 0)) (r3 (/ (:audit-off w 0.0) (:audits w)))))
       :budget (update (:budget w) :points r3)
