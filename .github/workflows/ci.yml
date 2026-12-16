@@ -224,7 +224,7 @@ jobs:
         run: |
           docker run -d --name lgtm -p 3000:3000 -p 4318:4318 \
             -v "$PWD/../observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/gensymbiosis.yaml:ro" \
-            -v "$PWD/../observability/grafana/gensymbiosis.json:/otel-lgtm/grafana/conf/provisioning/dashboards/custom/gensymbiosis.json:ro" \
+            -v "$PWD/../observability/grafana/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/custom:ro" \
             grafana/otel-lgtm:0.43.0
           for i in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:3000/api/health && break; sleep 2; done
           # The collector inside takes a little longer than Grafana
