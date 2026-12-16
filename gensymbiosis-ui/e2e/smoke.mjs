@@ -262,6 +262,13 @@ try {
       }
       await page.waitForTimeout(150);
     }
+    if (!(await card.isVisible())) {
+      const d = await page.evaluate(() => {
+        const d = gensymbiosis.ui.page.stage.debug();
+        return { zoom: d.zoom, robots: d.robots.slice(0, 5), screen: d.screen.robots.slice(0, 5), where: d.where, canvas: [innerWidth, innerHeight] };
+      });
+      console.log('robot click debug', JSON.stringify(d), JSON.stringify(box));
+    }
     check(await card.isVisible(), 'clicking a robot opens its profile');
     const name = await card.getByRole('heading').textContent();
     check(/^[A-Z][a-z]+$/.test(name), `and it has a name (${name})`);
