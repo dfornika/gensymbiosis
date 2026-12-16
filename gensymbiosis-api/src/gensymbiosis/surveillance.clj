@@ -109,6 +109,14 @@
 
 (def ^:private gate-actions #{:close-gate :open-gate :throttle})
 
+(def default-ration
+  "Beer's System 3, resource allocation, as a dose rationer: with it on,
+  each world has an allowance of points that fills every round with its
+  share of the income, shared out by how infected it's reported to be
+  (with a floor of :floor each), and the controller can't spend more on a
+  world than its allowance. A hand on the panel isn't rationed."
+  {:on false :floor 0.1})
+
 (def history-size 240)
 (def log-size 60)
 (def max-actions-per-round 4)
@@ -183,6 +191,7 @@
    :alarms 0
    :audit default-audit
    :coordination default-coordination
+   :ration default-ration
    :controller {:mode :off :source default-controller-source :knobs default-knobs
                 :ultrastable default-ultrastable :steps 0 :out 0 :error nil}})
 
@@ -429,6 +438,40 @@
                           (some? on) (assoc :on (boolean on))
                           (number? hold) (assoc :hold (long (clamp [1 100] hold))))))))
 
+(defn set-ration!
+  "Turn the dose rationer (see `default-ration`) on or off, and set the
+  floor each world's share starts from (0-1)."
+  [es {:keys [on floor]}]
+  (:ration
+   (swap-watch! es update :ration
+                (fn [r] (cond-> (merge default-ration r)
+                          (some? on) (assoc :on (boolean on))
+                          (number? floor) (assoc :floor (double (clamp [0 1] floor))))))))
+
+(defn- action-env
+  "The world an action spends on: its :env, or the world a gate leads out of."
+  [a]
+  (or (:env a) (:from a)))
+
+(declare estimate)
+
+(defn- refill
+  "With the rationer on, top up each world's allowance with its share of
+  the income: its estimate plus the floor, over the same for every world.
+  No world's allowance goes over the budget's cap."
+  [w ids]
+  (let [{:keys [on floor]} (merge default-ration (:ration w))]
+    (if-not on
+      w
+      (let [need (into {} (for [id ids] [id (+ floor (or (:estimate (estimate w id)) 0.0))]))
+            total (reduce + 0.0 (vals need))
+            {:keys [income cap]} (:budget w)]
+        (update w :allow
+                (fn [allow]
+                  (into {} (for [id ids]
+                             [id (min cap (+ (get allow id 0.0)
+                                             (if (pos? total) (* income (/ (need id) total)) 0.0)))]))))))))
+
 (defn- held
   "If coordination is on and the gate `a` acts on changed fewer than :hold
   rounds ago, how many rounds ago. Otherwise nil."
@@ -596,6 +639,12 @@
              w    (watch es)
              ago  (when (= :controller by) (held w a))]
          (cond
+           (and (= :controller by) (get-in w [:ration :on])
+                (> cost (get-in w [:allow (action-env a)] 0.0)))
+           (do (swap-watch! es update :rationed (fnil inc 0))
+               {:error (str "rationed: " (name (:do a)) " in " (action-env a) " costs " (format "%.1f" (double cost))
+                            ", and its allowance is " (format "%.1f" (double (get-in w [:allow (action-env a)] 0.0))))})
+
            ago
            (do (swap-watch! es update :damped (fnil inc 0))
                {:error (str "coordination: the gate from " (:from a) " to " (:to a) " changed " ago
@@ -627,6 +676,8 @@
                                                                     {:round (:round w) :sampled (:scanned r)
                                                                      :positive (:positive r) :latent (:latent r)
                                                                      :strains (frequencies (keep :strain (:samples r)))}))
+                                          (cond-> (and (= :controller by) (get-in w [:ration :on]))
+                                            (update-in [:allow (action-env a)] (fnil - 0.0) cost))
                                           (update-in [:budget :points] - cost)
                                           (update :spent + cost)
                                           (note (assoc a :by by :cost cost :result (dissoc r :restore :contact :samples))))))]
@@ -682,7 +733,8 @@
                     (and (get-in w [:algedonic :on]) (get-in w [:algedonic :escalate])) (conj "escalate")
                     (= :leaky (:patch w)) (conj "leaky")
                     (get-in w [:audit :on]) (conj "audits")
-                    (get-in w [:coordination :on]) (conj "coordination"))))
+                    (get-in w [:coordination :on]) (conj "coordination")
+                    (get-in w [:ration :on]) (conj "rationing"))))
 
 (defn- keep-score [w]
   (let [now (keep #(second (last (val %))) (:truth w))]
@@ -752,10 +804,12 @@
                             collect-results
                             (record-truth-and-estimates es)
                             keep-score
+                            (refill ids)
                             ;; Forget environments that have gone.
                             (update :results select-keys ids)
                             (update :truth select-keys ids)
-                            (update :estimates select-keys ids)))))
+                            (update :estimates select-keys ids)
+                            (update :allow select-keys ids)))))
     (lift-locks! es)
     (worry! es)
     (algedonic! es)
@@ -834,6 +888,8 @@
       :audit (assoc (merge default-audit (:audit w)) :audits (:audits w 0)
                     :off (when (pos? (:audits w 0)) (r3 (/ (:audit-off w 0.0) (:audits w)))))
       :coordination (assoc (merge default-coordination (:coordination w)) :flaps (:flaps w 0) :damped (:damped w 0))
+      :ration (assoc (merge default-ration (:ration w)) :rationed (:rationed w 0)
+                     :allow (update-vals (:allow w {}) r3))
       :budget (update (:budget w) :points r3)
       :spent (r3 (:spent w))
       :envs (vec (for [id (ordered-ids es)
@@ -899,7 +955,7 @@
   source is evaluated again)."
   [es saved]
   (when (map? saved)
-    (swap-watch! es (fn [w] (-> (merge w (select-keys saved [:scheme :fog :budget :closed :patch :awareness :algedonic :audit :coordination]))
+    (swap-watch! es (fn [w] (-> (merge w (select-keys saved [:scheme :fog :budget :closed :patch :awareness :algedonic :audit :coordination :ration]))
                                 (update :controller merge (:controller saved)))))
     (swap! control-fns dissoc es)
     (control-fn es))
