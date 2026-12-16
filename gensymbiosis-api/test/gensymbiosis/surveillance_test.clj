@@ -173,3 +173,31 @@
         (is (seq pending))
         (is (not-any? :latent pending))))
     (is (:error (sv/intervene! es {:do :deep-scan})))))
+
+(deftest the-variety-ledger-counts-bits
+  (let [[a b c d] ["f00102030405060708" "f10102030405060708"      ; two macros, two kinds
+                   "000102030405060708" "020102030405060708"]     ; no proteins, one kind
+        w {:round 50
+           :results {"home" [{:round 5 :strains {"ff" 9}}           ; too old
+                             {:round 20 :strains {a 4 b 4}}
+                             {:round 30 :strains {c 4 d 4}}]}
+           :estimates {"home" [[20 0.05] [30 0.45] [40 0.45] [45 0.05]]}
+           :log [{:round 8 :do :signature :env "home" :strain "ff"}  ; too old
+                 {:round 21 :do :signature :env "home" :strain a}
+                 {:round 22 :do :signature :env "home" :strain a}
+                 {:round 23 :do :signature :env "marsh" :strain b}]}
+        v (sv/variety w "home")]
+    (testing "mutants that make the same proteins are one kind of threat"
+      (is (= 4 (:strains v)))
+      (is (= 3 (:kinds v)))
+      (is (= 1.5 (:disturbance v))))
+    (testing "one kind of response, however often, is no bits"
+      (is (= 1 (:responses v)))
+      (is (= 0.0 (:regulation v))))
+    (testing "the gap is what the regulator can't answer, and the outcome wanders a bit"
+      (is (= 1.5 (:gap v)))
+      (is (= 1.0 (:outcome v)))))
+  (testing "the report carries the ledger"
+    (let [es (fresh)]
+      (sv/set-scheme! es {:rate 0.5 :delay 1})
+      (is (every? #(number? (get-in % [:variety :disturbance])) (:envs (rounds es 5)))))))

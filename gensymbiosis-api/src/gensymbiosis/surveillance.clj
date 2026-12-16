@@ -571,6 +571,53 @@
 ;; ---------------------------------------------------------------------------
 ;; Looking
 
+(def variety-window
+  "How many rounds back the variety ledger looks."
+  40)
+
+(defn- bits
+  "Shannon entropy, in bits, of a collection of counts."
+  [counts]
+  (let [n (double (reduce + counts))]
+    (if (pos? n)
+      (- (reduce + (for [c counts :when (pos? c) :let [p (/ c n)]] (* p (/ (Math/log p) (Math/log 2))))))
+      0.0)))
+
+(defn- response-of
+  "The kind of response a log entry is, for environment `env`, or nil when
+  it isn't one there: a signature counts once per strain, a gate once per
+  link, lockdowns and deep scans once each."
+  [env {kind :do :keys [strain from to] :as e}]
+  (case kind
+    :signature (when (= env (:env e)) [kind strain])
+    (:close-gate :throttle :open-gate) (when (= env to) [kind from])
+    (:lockdown :deep-scan) (when (= env (:env e)) [kind])
+    nil))
+
+(defn variety
+  "Ashby's ledger for one environment over the last `variety-window` rounds:
+  the variety (in bits) of the disturbance (strains seen in samples,
+  counting mutants that make the same proteins as one kind), of
+  the regulation (kinds of response made there) and of the outcome (the
+  estimate, in tenths). The law of requisite variety says the outcome
+  can't be held to less than disturbance minus regulation, so `:gap` is a
+  floor: when it is above zero the regulator is outmatched."
+  [w env]
+  (let [since (- (:round w) variety-window)
+        strains (apply merge-with + (map :strains (filter #(> (:round %) since) (get-in w [:results env]))))
+        ;; Mutants that make the same proteins are one kind of threat.
+        kinds (apply merge-with + (for [[hex n] strains]
+                                    {(or (some-> (dna/parse-hex hex) dna/proteins) hex) n}))
+        responses (frequencies (keep #(when (> (:round %) since) (response-of env %)) (:log w)))
+        outcome (frequencies (for [[r x] (get-in w [:estimates env]) :when (> r since)]
+                               (min 9 (long (* 10 x)))))
+        d (bits (vals kinds))
+        r (bits (vals responses))]
+    {:disturbance (r3 d) :strains (count strains) :kinds (count kinds)
+     :regulation (r3 r) :responses (count responses)
+     :outcome (r3 (bits (vals outcome)))
+     :gap (r3 (max 0.0 (- d r)))}))
+
 
 (defn report
   "The monitoring centre's view: the scheme, the budget, per environment
@@ -602,7 +649,8 @@
                             :estimates (mapv (fn [[r x]] [r (r3 x)]) (take-last points (get-in w [:estimates id])))
                             :locked (some-> (get-in w [:locks id]) :until)
                             :distancing (r3 (get-in w [:caution id :distancing] 0))
-                            :worry-at (r3 (get-in w [:caution id :threshold]))}
+                            :worry-at (r3 (get-in w [:caution id :threshold]))
+                            :variety (variety w id)}
                      (not hide-truth?)
                      (assoc :truth (r3 (second (last (get-in w [:truth id]))))
                             :truths (mapv (fn [[r x]] [r (r3 x)]) (take-last points (get-in w [:truth id])))
