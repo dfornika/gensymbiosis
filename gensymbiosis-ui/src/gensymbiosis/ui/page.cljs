@@ -29,9 +29,18 @@
              "Reset to known good"))
        children))))
 
+(defn- phone?
+  "Is the screen phone-narrow? Panels start folded away there, so the
+  robots aren't hidden under them."
+  []
+  (.-matches (js/matchMedia "(max-width: 700px)")))
+
 (defui controls-panel []
-  (let [{:keys [controls settings]} (code-view/use-ui)]
-    ($ :div {:class "controls" :aria-label "Controls"}
+  (let [{:keys [controls settings]} (code-view/use-ui)
+        [open? set-open!] (uix/use-state #(not (phone?)))]
+    ($ :details {:class "controls" :aria-label "Controls" :open open?
+                 :on-toggle (fn [^js e] (set-open! (.. e -target -open)))}
+       ($ :summary "Sliders")
        (for [{:keys [id label step] lo :min hi :max} controls
              :let [v (get settings id)]]
          ($ :label {:key (str id)}
@@ -106,8 +115,10 @@
         set-code-open! (fn [v]
                          (.setItem js/localStorage open-key (str v))
                          (set-open! v))
-        ;; Open unless someone closed it here.
-        [envs-open? set-envs!] (uix/use-state #(not= "false" (.getItem js/localStorage envs-key)))
+        ;; Open unless someone closed it here, or the screen is a phone's.
+        [envs-open? set-envs!] (uix/use-state #(if-let [v (.getItem js/localStorage envs-key)]
+                                                 (not= "false" v)
+                                                 (not (phone?))))
         set-envs-open! (fn [v]
                          (.setItem js/localStorage envs-key (str v))
                          (set-envs! v))]

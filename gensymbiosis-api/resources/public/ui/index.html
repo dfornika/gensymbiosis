@@ -100,6 +100,16 @@
                 padding: .6rem .8rem; border-radius: 8px; background: rgba(10,10,20,.55); color: #dfe3ff; backdrop-filter: blur(4px); min-width: 14rem; }
     .controls label { color: #dfe3ff; margin: 0; display: grid; gap: .1rem; }
     .controls input[type=range] { width: 100%; }
+    .controls summary { cursor: pointer; font-size: .85rem; color: #dfe3ff; }
+    .controls:not([open]) { min-width: 0; }
+    @media (max-width: 700px) {
+      header { gap: .5rem; padding: .4rem .6rem; overflow-x: auto; }
+      header h1 { font-size: .9rem; }
+      .views { flex-shrink: 0; }
+      .page { position: relative; }
+      .code-view { position: absolute; inset: 0; z-index: 4; min-width: 0; border-left: 0; }
+      .controls { min-width: 0; max-width: calc(100% - 1.2rem); }
+    }
     .code-view { display: flex; flex-direction: column; position: relative; background: var(--panel); border-left: 1px solid var(--line);
                  min-width: 280px; padding: .6rem .8rem .8rem 1rem; overflow: auto; }
     .code-view.closed { display: none; }
