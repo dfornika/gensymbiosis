@@ -42,7 +42,7 @@ try {
     const box = await page.getByTestId('stage').boundingBox();
     const card = page.getByTestId('profile');
     for (let i = 0; i < 40 && !(await card.isVisible()); i++) {
-      const robots = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().robots);
+      const robots = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().screen.robots);
       if (robots.length > 0) {
         const [x, y] = robots[i % robots.length];
         await page.mouse.click(box.x + x * box.width, box.y + y * box.height);

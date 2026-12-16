@@ -255,7 +255,7 @@ try {
     const box = await page.getByTestId('stage').boundingBox();
     const card = page.getByTestId('profile');
     for (let i = 0; i < 40 && !(await card.isVisible()); i++) {
-      const robots = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().robots);
+      const robots = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().screen.robots);
       if (robots.length > 0) {
         const [x, y] = robots[i % robots.length];
         await page.mouse.click(box.x + x * box.width, box.y + y * box.height);
@@ -300,7 +300,7 @@ try {
   // Drag p1's ring across the canvas; the other page sees it move.
   const canvas = page.locator('[data-testid=stage] canvas');
   const box = await canvas.boundingBox();
-  const [px, py] = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().where.p1);
+  const [px, py] = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().screen.where.p1);
   await page.mouse.move(box.x + px * box.width, box.y + py * box.height);
   await page.mouse.down();
   await page.mouse.move(box.x + 0.5 * box.width, box.y + 0.5 * box.height, { steps: 8 });

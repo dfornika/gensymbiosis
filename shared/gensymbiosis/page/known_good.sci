@@ -301,19 +301,20 @@
 
 (defn draw-census
   "The server's census, lately: susceptible, infected and recovered hosts,
-  and free viruses, as lines in the bottom-left corner."
-  [{:keys [height]}]
+  and free viruses, as lines in the bottom-left corner of the view. The
+  :hud layer stays put when the world pans and zooms."
+  [{:keys [height view-height]}]
   (when-let [{:keys [history]} (page/census)]
     (let [rows   (take-last 60 history)
           top    (max 1 (reduce max 1 (map #(reduce max 1 %) rows)))
-          w 180 h 56 x0 12 y0 (- height 12)
+          w 180 h 56 x0 12 y0 (- (or view-height height) 12)
           px     (fn [i] (+ x0 (* w (/ i (max 1 (dec (count rows)))))))
           py     (fn [v] (- y0 (* h (/ v top))))]
       (concat
-       [{:shape :rect :x (- x0 6) :y (- y0 h 6) :w (+ w 12) :h (+ h 12) :color 0x000000 :alpha 0.35}]
+       [{:shape :rect :layer :hud :x (- x0 6) :y (- y0 h 6) :w (+ w 12) :h (+ h 12) :color 0x000000 :alpha 0.35}]
        (for [[k hue] [[0 130] [1 0] [2 210] [3 300]]
              [i [a b]] (map-indexed vector (partition 2 1 rows))]
-         {:shape :line :x1 (px i) :y1 (py (nth a k)) :x2 (px (inc i)) :y2 (py (nth b k))
+         {:shape :line :layer :hud :x1 (px i) :y1 (py (nth a k)) :x2 (px (inc i)) :y2 (py (nth b k))
           :width 2 :color (hsl hue 0.8 0.6) :alpha 0.9})))))
 
 ;; == step ==
