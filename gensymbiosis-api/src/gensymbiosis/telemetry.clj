@@ -286,14 +286,18 @@
     (let [route  (or (some-> request :reitit.core/match :template) (:uri request))
           method (str/upper-case (name (:request-method request)))
           t0     (System/nanoTime)
-          resp   (tel/trace!
+          resp   (volatile! nil)
+          ;; The trace's value is the status, not the response (which would
+          ;; go into the log record whole, body and all).
+          _      (tel/trace!
                   {:id     :http/request
                    :level  :info
                    :msg    (str method " " route)
                    :otel/span-kind :server
                    :otel/attrs {"http.request.method" method
                                 "http.route" route}}
-                  (handler request))]
+                  (:status (vreset! resp (handler request))))
+          resp   @resp]
       (when-let [{:keys [requests duration]} (:http @state)]
         (let [attrs (-> (Attributes/builder)
                         (.put "http.request.method" ^String method)

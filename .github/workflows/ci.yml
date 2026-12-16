@@ -223,6 +223,17 @@ jobs:
           [ -n "$got" ] || { echo "no world metrics in Prometheus"; tail -30 /tmp/app-otel.log; exit 1; }
           q '{__name__=~"gensymbiosis_world_hosts.*"}' | jq -c '[.data.result[] | {world: .metric.world, hosts: .value[1]}]'
           q '{__name__=~"gensymbiosis_http_requests.*_total"}' | jq -e '.data.result | length > 0'
+          # The dashboard's own query, as Grafana runs it for a panel
+          curl -fsS -u admin:admin -H 'Content-Type: application/json' http://127.0.0.1:3000/api/ds/query \
+            -d '{"from":"now-5m","to":"now","queries":[{"refId":"A","datasource":{"type":"prometheus","uid":"prometheus"},"expr":"max by (world) ({__name__=~\"gensymbiosis_world_hosts.*\"})","range":true,"intervalMs":15000,"maxDataPoints":100}]}' \
+            | jq -e '.results.A.frames | length >= 3'
+          # Request spans reach Tempo
+          spans=""
+          for i in $(seq 1 20); do
+            if curl -fsS -u admin:admin -G http://127.0.0.1:3000/api/datasources/proxy/uid/tempo/api/search --data-urlencode 'tags=service.name=gensymbiosis' | jq -e '.traces | length > 0' > /dev/null; then spans=1; break; fi
+            sleep 3
+          done
+          [ -n "$spans" ] || { echo "no request spans in Tempo"; exit 1; }
           # The dashboard was provisioned
           curl -fsS -u admin:admin 'http://127.0.0.1:3000/api/search?query=gensymbiosis' | jq -e 'any(.[]; .uid == "gensymbiosis")'
           # A screenshot of it, as text in the log like the others. Not a check.
