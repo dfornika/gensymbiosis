@@ -365,10 +365,10 @@
 (defn frame!
   "One frame: step, then draw. Returns {:shapes [...] :notes [...]
   :background colour}."
-  [{:keys [dt width height]}]
+  [{:keys [dt width height pixel]}]
   (let [t      (+ (:t @!run) dt)
         _      (swap! !run assoc :t t)
-        frame  {:t t :dt dt :width width :height height
+        frame  {:t t :dt dt :width width :height height :pixel (or pixel 1)
                 :settings (settings-of @(:conn @!run))}
         back   (take-emerged! frame)
         result (guarded :step @(:conn @!run) frame)
