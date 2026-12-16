@@ -241,6 +241,36 @@
                 ($ :td (fmt outcome))))))
      ($ :p {:class "muted"} (ledger-verdict envs))))
 
+
+(defn score-verdict
+  "Words for the scoreboard: which setup has kept infection lowest, once
+  there's more than one with a few rounds behind it."
+  [scores now]
+  (let [fair (filter #(>= (:rounds %) 20) scores)]
+    (if (< (count fair) 2)
+      (str "Running " now ". Change the controller, awareness or the pain signal to race another setup.")
+      (let [[a b] fair]
+        (str (:setup a) " leads: " (pct (:infected a)) " infected on average over " (:rounds a)
+             " rounds, against " (pct (:infected b)) " for " (:setup b) ".")))))
+
+(defui scoreboard
+  "How each way of running the centre has done since the last reset."
+  [{:keys [scores setup]}]
+  ($ :section {:data-testid "scoreboard"}
+     ($ :h2 "Scoreboard")
+     (when (seq scores)
+       ($ :table {:class "ledger"}
+          ($ :colgroup ($ :col {:style {:width "46%"}}) ($ :col) ($ :col) ($ :col))
+          ($ :thead ($ :tr ($ :th "Setup")
+                       ($ :th {:title "Rounds run this way"} "Rounds")
+                       ($ :th {:title "The true share infected, averaged over the worlds and the rounds"} "Infected")
+                       ($ :th {:title "Points spent a round"} "Cost")))
+          ($ :tbody
+             (for [{s :setup :keys [rounds infected points]} scores]
+               ($ :tr {:key s :class (when (= s setup) "now")}
+                  ($ :td s) ($ :td rounds) ($ :td (pct infected)) ($ :td (fmt points)))))))
+     ($ :p {:class "muted"} (score-verdict scores setup))))
+
 (defui monitor-view [{:keys [token]}]
   (let [[report refresh!]    (use-watch)
         [status set-status!] (uix/use-state nil)
@@ -271,6 +301,7 @@
                   ($ :div {:class "muted"} (str (fmt points) " of " (fmt cap) " points, " (fmt income)
                                                 " a round; " (fmt spent) " spent")))))
           ($ variety-ledger {:envs envs})
+          ($ scoreboard {:scores (:scores report) :setup (:setup report)})
           ($ :section
              ($ :h2 "Log")
              (if (empty? log)

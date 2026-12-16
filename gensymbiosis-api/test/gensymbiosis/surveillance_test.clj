@@ -229,3 +229,18 @@
     (let [es (fresh)]
       (sv/set-scheme! es {:rate 0.5 :delay 1})
       (is (every? #(number? (get-in % [:variety :disturbance])) (:envs (rounds es 5)))))))
+
+(deftest the-scoreboard-races-setups
+  (let [es (fresh)]
+    (rounds es 3)
+    (sv/set-controller! es {:mode "rules"})
+    (sv/set-algedonic! es {:on true})
+    (let [r (rounds es 2)
+          by (into {} (map (juxt :setup identity)) (:scores r))]
+      (is (= "rules + pain" (:setup r)))
+      (is (= #{"off" "rules + pain"} (set (keys by))))
+      (is (= 3 (:rounds (by "off"))))
+      (is (= 2 (:rounds (by "rules + pain"))))
+      (is (every? #(<= 0 (:infected %) 1) (:scores r)))
+      (is (= (sort (map :infected (:scores r))) (map :infected (:scores r))) "best first")
+      (is (zero? (:points (by "off"))) "nobody spent anything with the controller off"))))

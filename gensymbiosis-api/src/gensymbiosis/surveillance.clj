@@ -38,7 +38,8 @@
 
   With fog on, the pages see the environments only through these
   estimates (see `through-fog`)."
-  (:require [clojure.tools.logging :as log]
+  (:require [clojure.string :as str]
+            [clojure.tools.logging :as log]
             [gensymbiosis.environments :as envs]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.world :as world]))
@@ -558,6 +559,32 @@
                 e (update-in [:estimates id] conj-last history-size [(:round w) (:estimate e)]))))
           w (envs/ids es)))
 
+;; The scoreboard: how each way of running the centre has done, so they
+;; can be raced against each other. A setup is the controller's mode and
+;; whichever of awareness, the pain signal and leaky patches are on; each
+;; round adds the true share infected (averaged over the worlds) and the
+;; points spent to its row.
+
+(defn setup
+  "The name of the way the centre is run in `w`, like \"rules + pain\"."
+  [w]
+  (str/join " + " (cond-> [(name (get-in w [:controller :mode] :off))]
+                    (get-in w [:awareness :on]) (conj "awareness")
+                    (get-in w [:algedonic :on]) (conj "pain")
+                    (= :leaky (:patch w)) (conj "leaky"))))
+
+(defn- keep-score [w]
+  (let [now (keep #(second (last (val %))) (:truth w))]
+    (if (empty? now)
+      w
+      (let [mean  (/ (reduce + now) (double (count now)))
+            spent (- (:spent w 0) (:scored-spent w 0))]
+        (-> w
+            (update-in [:scores (setup w)]
+                       (fn [{:keys [rounds infected points] :or {rounds 0 infected 0.0 points 0.0}}]
+                         {:rounds (inc rounds) :infected (+ infected mean) :points (+ points spent)}))
+            (assoc :scored-spent (:spent w 0)))))))
+
 (defn- lift-locks! [es]
   (let [w (watch es)]
     (doseq [[id {:keys [until contact]}] (:locks w)
@@ -613,6 +640,7 @@
                             (update :pending into new)
                             collect-results
                             (record-truth-and-estimates es)
+                            keep-score
                             ;; Forget environments that have gone.
                             (update :results select-keys ids)
                             (update :truth select-keys ids)
@@ -717,6 +745,11 @@
       :costs {:signature "2 + 20 x share" :close-gate 3 :throttle 1 :open-gate 0
               :lockdown "0.5 x rounds x (1 - factor)" :deep-scan "1 + 0.5 x n"}
       :controller (dissoc (:controller w) :source)
+      :setup (setup w)
+      :scores (vec (sort-by :infected
+                            (for [[k {:keys [rounds infected points]}] (:scores w)]
+                              {:setup k :rounds rounds :infected (r3 (/ infected rounds))
+                               :points (r3 (/ points rounds))})))
       :log (vec (reverse (:log w)))})))
 
 (defn controller-source [es] (get-in (watch es) [:controller :source]))
