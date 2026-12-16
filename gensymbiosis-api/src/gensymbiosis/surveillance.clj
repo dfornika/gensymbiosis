@@ -94,6 +94,13 @@
 
 (def default-budget {:points 40.0 :income 1.0 :cap 200.0})
 
+;; Beer's System 3*: the sporadic audit. Every :every rounds the centre
+;; pays :cost to count one world it picks at random, every robot, there
+;; and then, and files the count with the samples, so a stale or unlucky
+;; estimate there snaps towards the truth. It checks the reports rather
+;; than replacing them.
+(def default-audit {:on false :every 10 :cost 2.0})
+
 (def history-size 240)
 (def log-size 60)
 (def max-actions-per-round 4)
@@ -166,6 +173,7 @@
    :caution {}       ; env -> {:threshold now :distancing now}
    :algedonic default-algedonic
    :alarms 0
+   :audit default-audit
    :controller {:mode :off :source default-controller-source :knobs default-knobs
                 :ultrastable default-ultrastable :steps 0 :out 0 :error nil}})
 
@@ -391,6 +399,42 @@
                                         (note {:do :algedonic-escalation :env id :by :algedonic
                                                :rounds rounds}))))))))))
 
+(defn set-audit!
+  "Turn the random audits on or off and tune them: :every (how many rounds
+  apart, 1-100) and :cost (points each, 0-20)."
+  [es {:keys [on every cost]}]
+  (:audit
+   (swap-watch! es update :audit
+                (fn [a] (cond-> (merge default-audit a)
+                          (some? on) (assoc :on (boolean on))
+                          (number? every) (assoc :every (long (clamp [1 100] every)))
+                          (number? cost) (assoc :cost (double (clamp [0 20] cost))))))))
+
+(defn- audit!
+  "With the audits on, every :every rounds: count one world picked at
+  random, if the budget allows, and file the count as a result."
+  [es]
+  (let [w (watch es)
+        {:keys [on every cost]} (merge default-audit (:audit w))
+        ids (filter #(envs/world-of es %) (envs/ids es))]
+    (when (and on (seq ids) (zero? (mod (:round w) every)) (>= (get-in w [:budget :points]) cost))
+      (let [id (rand-nth (vec ids))
+            hosts (vals (:hosts (world/state (envs/world-of es id))))
+            n (count hosts)
+            sick (count (filter :infection hosts))
+            truth (if (pos? n) (/ sick (double n)) 0.0)
+            before (:estimate (estimate w id))]
+        (swap-watch! es (fn [w] (-> w
+                                    (update-in [:results id] conj-last history-size
+                                               {:round (:round w) :sampled n :positive sick :latent 0
+                                                :strains (frequencies (keep #(some-> % :infection :genes vec dna/hex) hosts))})
+                                    (update-in [:budget :points] - cost)
+                                    (update :spent + cost)
+                                    (update :audits (fnil inc 0))
+                                    (update :audit-off (fnil + 0.0) (if before (Math/abs (- before truth)) 0.0))
+                                    (note {:do :audit :env id :by :audit :cost cost :counted n
+                                           :estimate (r3 before) :truth (r3 truth)}))))))))
+
 (defn set-fog!
   "With fog on, pages see the environments only through surveillance."
   [es on?]
@@ -592,7 +636,8 @@
                     (get-in w [:awareness :on]) (conj "awareness")
                     (get-in w [:algedonic :on]) (conj "pain")
                     (and (get-in w [:algedonic :on]) (get-in w [:algedonic :escalate])) (conj "escalate")
-                    (= :leaky (:patch w)) (conj "leaky"))))
+                    (= :leaky (:patch w)) (conj "leaky")
+                    (get-in w [:audit :on]) (conj "audits"))))
 
 (defn- keep-score [w]
   (let [now (keep #(second (last (val %))) (:truth w))]
@@ -669,6 +714,7 @@
     (lift-locks! es)
     (worry! es)
     (algedonic! es)
+    (audit! es)
     (try (run-controller! es)
          (catch Throwable t (log/warn t "the controller failed")))
     nil))
@@ -740,6 +786,8 @@
       :awareness (merge default-awareness (:awareness w))
       :algedonic (assoc (merge default-algedonic (:algedonic w)) :alarms (:alarms w 0)
                         :escalations (:escalations w 0))
+      :audit (assoc (merge default-audit (:audit w)) :audits (:audits w 0)
+                    :off (when (pos? (:audits w 0)) (r3 (/ (:audit-off w 0.0) (:audits w)))))
       :budget (update (:budget w) :points r3)
       :spent (r3 (:spent w))
       :envs (vec (for [id (ordered-ids es)
@@ -805,7 +853,7 @@
   source is evaluated again)."
   [es saved]
   (when (map? saved)
-    (swap-watch! es (fn [w] (-> (merge w (select-keys saved [:scheme :fog :budget :closed :patch :awareness :algedonic]))
+    (swap-watch! es (fn [w] (-> (merge w (select-keys saved [:scheme :fog :budget :closed :patch :awareness :algedonic :audit]))
                                 (update :controller merge (:controller saved)))))
     (swap! control-fns dissoc es)
     (control-fn es))
