@@ -1,0 +1,9 @@
+# Grafana loads the gensymbiosis dashboard from the folder this points at.
+# docker-compose.yml mounts both files into the grafana/otel-lgtm container.
+apiVersion: 1
+providers:
+  - name: gensymbiosis
+    folder: gensymbiosis
+    type: file
+    options:
+      path: /otel-lgtm/grafana/conf/provisioning/dashboards/custom

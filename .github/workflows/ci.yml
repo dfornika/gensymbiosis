@@ -190,6 +190,59 @@ jobs:
           grep -E "and the hosts and viruses" /tmp/app-2.log
           kill $(cat /tmp/app.pid)
 
+      - name: Telemetry, JSON logs on stdout and OpenTelemetry into Grafana
+        env:
+          PORT: "8091"
+          GENSYMBIOSIS_LOG_FORMAT: json
+          GENSYMBIOSIS_OTEL: "true"
+          OTEL_EXPORTER_OTLP_ENDPOINT: http://127.0.0.1:4318
+          OTEL_METRIC_EXPORT_INTERVAL: "5000"
+        run: |
+          docker run -d --name lgtm -p 3000:3000 -p 4318:4318 \
+            -v "$PWD/../observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/gensymbiosis.yaml:ro" \
+            -v "$PWD/../observability/grafana/gensymbiosis.json:/otel-lgtm/grafana/conf/provisioning/dashboards/custom/gensymbiosis.json:ro" \
+            grafana/otel-lgtm:0.43.0
+          for i in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:3000/api/health && break; sleep 2; done
+          # The collector inside takes a little longer than Grafana
+          sleep 10
+          java -Djava.net.preferIPv4Stack=true -jar target/gensymbiosis.jar > /tmp/app-otel.log 2>&1 &
+          echo $! > /tmp/app.pid
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8091/health && break; sleep 1; done
+          # Every stdout line is a JSON object with a level and a namespace
+          head -20 /tmp/app-otel.log | grep '^{' | jq -e -s 'length > 3 and all(.level and .ns)'
+          grep -q '"msg":"gensymbiosis listening on' /tmp/app-otel.log
+          for i in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:8091/api/life; curl -fsS -o /dev/null http://127.0.0.1:8091/api/environments; done
+          # Metrics reach Prometheus (asked through Grafana's data source proxy)
+          ds=$(curl -fsS -u admin:admin http://127.0.0.1:3000/api/datasources | jq -r '[.[] | select(.type == "prometheus")][0].uid')
+          q() { curl -fsS -u admin:admin -G "http://127.0.0.1:3000/api/datasources/proxy/uid/$ds/api/v1/query" --data-urlencode "query=$1"; }
+          got=""
+          for i in $(seq 1 30); do
+            if q '{__name__=~"gensymbiosis_world_hosts.*"}' | jq -e '.data.result | length >= 3' > /dev/null; then got=1; break; fi
+            sleep 3
+          done
+          [ -n "$got" ] || { echo "no world metrics in Prometheus"; tail -30 /tmp/app-otel.log; exit 1; }
+          q '{__name__=~"gensymbiosis_world_hosts.*"}' | jq -c '[.data.result[] | {world: .metric.world, hosts: .value[1]}]'
+          q '{__name__=~"gensymbiosis_http_requests.*_total"}' | jq -e '.data.result | length > 0'
+          # The dashboard was provisioned
+          curl -fsS -u admin:admin 'http://127.0.0.1:3000/api/search?query=gensymbiosis' | jq -e 'any(.[]; .uid == "gensymbiosis")'
+          # A screenshot of it, as text in the log like the others. Not a check.
+          sleep 10
+          (cd ../gensymbiosis-ui && GRAFANA_URL=http://127.0.0.1:3000 SHOTS=/tmp/shots-otel node e2e/grafana.mjs) \
+            || echo "::warning::the Grafana screenshot wasn't taken"
+          if ls /tmp/shots-otel/*.png > /dev/null 2>&1; then
+            echo "::group::Grafana screenshot as base64"
+            for f in /tmp/shots-otel/*.png; do
+              echo "SHOT-BEGIN $(basename "$f")"; base64 -w 76 "$f"; echo "SHOT-END"
+            done
+            echo "::endgroup::"
+          fi
+          kill $(cat /tmp/app.pid)
+      - name: Telemetry logs
+        if: failure()
+        run: |
+          tail -50 /tmp/app-otel.log || true
+          docker logs lgtm 2>&1 | tail -50 || true
+
   compose:
     runs-on: ubuntu-latest
     steps:

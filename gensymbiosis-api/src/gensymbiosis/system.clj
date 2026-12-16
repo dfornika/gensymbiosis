@@ -19,6 +19,7 @@
             [gensymbiosis.world :as world]
             [gensymbiosis.http.router :as router]
             [gensymbiosis.store :as store]
+            [gensymbiosis.telemetry :as telemetry]
             [ring.adapter.jetty :as jetty]))
 
 (defn rebuild-handler!
@@ -128,6 +129,7 @@
   (contains? #{"127.0.0.1" "localhost" "::1"} host))
 
 (defn start [config]
+  (telemetry/start! config)
   (let [{:keys [handler] :as system} (init config)
         {:keys [host port]} (:http config)
         server (jetty/run-jetty (fn [request] (@handler request))
@@ -138,6 +140,7 @@
     (when-not (loopback? host)
       (log/warn "Listening on" host "so other machines that can reach this one can reach the server."
                 "Reads are open to them; writes and /mcp still need the token."))
+    (telemetry/watch! #(into {} (map (juxt :id :census)) (environments/describe (:environments system))))
     (cond-> (assoc system :server server)
       (nrepl/port-of config) (assoc :nrepl (nrepl/start! (nrepl/port-of config))))))
 
@@ -151,4 +154,5 @@
   (some-> (:world system) world/stop!)
   (some-> journal journal/stop!)
   (some-> habitat habitat/stop!)
+  (telemetry/stop!)
   (dissoc system :server :nrepl))
