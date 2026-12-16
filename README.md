@@ -682,8 +682,9 @@ there's little room for a harsher strain, and runs varied a lot. Raising
 
 Under each world's line chart on the Environments panel there's a striped
 strip: above, the receptor sites the robots carry; below, the coats the
-free viruses wear, over the same stretch. The same colour is the same
-site, and grey is none (a virus with no coat gets into a robot with no
+free viruses wear, over the last 1200 ticks (about 10 minutes) with a
+point every 10 ticks, since arms races are slower than the line chart's
+window. The same colour is the same site, and grey is none (a virus with no coat gets into a robot with no
 receptors). A line under it says which receptor and coat are commonest,
 whether they fit, and how often the commonest coat changed. The census
 has `:receptors` and `:coats` too.

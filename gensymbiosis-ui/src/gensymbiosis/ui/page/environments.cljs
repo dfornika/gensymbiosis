@@ -160,7 +160,7 @@
         band (/ (- h 4) 2)
         cw   (/ w (max 1 n))]
     ($ :div {:class "red-queen" :data-testid "red-queen"
-             :title "The Red Queen: above, the receptors robots carry; below, the coats free viruses wear, over the same stretch. Same colour, same site; grey is none, and a coatless virus fits a robot with no receptors"}
+             :title "The Red Queen: above, the receptors robots carry; below, the coats free viruses wear, over the last 1200 ticks. Same colour, same site; grey is none, and a coatless virus fits a robot with no receptors"}
        ($ :svg {:class "spark" :width w :height h :view-box (str "0 0 " w " " h) :preserve-aspect-ratio "none" :aria-hidden true}
           (for [[i row] (map-indexed vector rows)
                 [side y0] [[0 0] [1 (+ band 4)]]
