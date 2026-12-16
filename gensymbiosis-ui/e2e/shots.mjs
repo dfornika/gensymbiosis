@@ -307,6 +307,56 @@ try {
     console.log(`night shots failed: ${e.message.split('\n')[0]}`);
   }
 
+  // A phone: the canvas, a touch pan and pinch, and a robot's profile, at
+  // 390 by 844 with touch.
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    const phone = await ctx.newPage();
+    const snap = async (name, what) => {
+      await phone.screenshot({ path: `${dir}/${name}.png` });
+      console.log(`shot - ${name}: ${what}`);
+    };
+    await phone.goto(`${base}/ui/`);
+    await phone.locator('[data-testid=stage] canvas').waitFor({ timeout: 20000 });
+    await phone.waitForTimeout(8000);
+    await snap('13-phone-canvas', 'a phone, 390 by 844: the canvas page as it opens');
+    const box = await phone.locator('[data-testid=stage] canvas').boundingBox();
+    const cdp = await ctx.newCDPSession(phone);
+    const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    const zoom = () => phone.evaluate(() => gensymbiosis.ui.page.stage.debug().zoom);
+    const before = await zoom();
+    // Pinch out: two fingers moving apart.
+    await touch('touchStart', [{ x: cx - 20, y: cy, id: 1 }, { x: cx + 20, y: cy, id: 2 }]);
+    for (let i = 1; i <= 8; i++) {
+      await touch('touchMove', [{ x: cx - 20 - 12 * i, y: cy, id: 1 }, { x: cx + 20 + 12 * i, y: cy, id: 2 }]);
+      await phone.waitForTimeout(30);
+    }
+    await touch('touchEnd', []);
+    const pinched = await zoom();
+    // Pan: one finger dragging left.
+    await touch('touchStart', [{ x: cx + 80, y: cy, id: 1 }]);
+    for (let i = 1; i <= 8; i++) {
+      await touch('touchMove', [{ x: cx + 80 - 20 * i, y: cy, id: 1 }]);
+      await phone.waitForTimeout(30);
+    }
+    await touch('touchEnd', []);
+    console.log(`phone zoom: ${before} before the pinch, ${pinched} after`);
+    await phone.waitForTimeout(500);
+    await snap('13b-phone-pinched', `a phone after pinching out (zoom ${before} to ${pinched}) and dragging left`);
+    const card = phone.getByTestId('profile');
+    for (let i = 0; i < 60 && !(await card.isVisible()); i++) {
+      const { pressed } = await pressRobot(phone, i);
+      await phone.waitForTimeout(pressed ? 150 : 1000);
+    }
+    await card.waitFor({ timeout: 2000 });
+    await phone.waitForTimeout(600);
+    await snap('13c-phone-profile', "a phone: a robot's profile card");
+    await ctx.close();
+  } catch (e) {
+    console.log(`phone shots failed: ${e.message.split('\n')[0]}`);
+  }
+
 } finally {
   await browser.close();
 }
