@@ -363,11 +363,13 @@
                        (assoc :proteins (pr-str (dna/proteins (vec (:genome o))))))
     (:memory o)    (update :memory #(mapv hexish %))
     (:infection o) (update-in [:infection :genes] hexish)
+    (:provirus o)  (update-in [:provirus :genes] hexish)
+    (:macros o)    (update :macros (fn [ms] (into {} (map (fn [[k m]] [(+ dna/macro-base k) (str (:name m))])) ms)))
     (:kind o)      (update :kind name)
     (:state o)     (update :state name)))
 
-(def ^:private census-columns ["tick" "hosts" "S" "I" "R" "viruses" "genes" "bytes" "energy"])
-(def ^:private census-row (juxt :tick :hosts :S :I :R :viruses :genes :bytes :energy))
+(def ^:private census-columns ["tick" "hosts" "S" "I" "R" "viruses" "genes" "bytes" "energy" "latent"])
+(def ^:private census-row (juxt :tick :hosts :S :I :R :viruses :genes :bytes :energy #(:latent % 0)))
 
 (defn- read-genome
   "-> {:genome bytes} or {:error ...}"

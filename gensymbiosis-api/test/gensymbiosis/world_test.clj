@@ -203,3 +203,37 @@
       (let [h (get-in (world/state w) [:hosts (:id h)])]
         (is (= :R (:state h)) "it recovers")
         (is (dna/find-segment (:genome h) (:genome v)) "but the virus stays in its genome")))))
+
+(deftest a-provirus-sleeps-and-wakes
+  (let [w (world/create)]
+    (swap! (:state w) assoc :hosts {} :viruses {})
+    (world/set-params! w {:min-hosts 0 :spillover 100000 :contact 1.0 :recovery 0 :virus-mutation 0
+                          :reactivation 0 :immunity-ticks 1000})
+    (let [h (world/release! w :host '[(gene (map (mod 10)) (map (+ 10)) (receptor 5))])
+          _ (world/release! w :virus (:rootkit modules/virus-genomes))]
+      (dotimes [_ 3] (world/tick! w))
+      (world/set-params! w {:recovery 1.0})
+      (world/tick! w)
+      (world/set-params! w {:recovery 0})
+      (let [host (get-in (world/state w) [:hosts (:id h)])]
+        (is (:provirus host) "after recovery the virus sleeps in the genome")
+        (is (= 1 (:latent (world/census w))))
+        (is (seq (get-in host [:traits :timed])) "with a timed gene that wakes it"))
+      (testing "when the wake gene's window comes round it's infected again"
+        (dotimes [_ 140] (world/tick! w))
+        (let [host (get-in (world/state w) [:hosts (:id h)])]
+          (is (= :I (:state host)))
+          (is (get-in host [:infection :reactivated?])))))))
+
+(deftest a-virus-can-bring-its-own-macro
+  (let [w (world/create)]
+    (swap! (:state w) assoc :hosts {} :viruses {})
+    (world/set-params! w {:min-hosts 0 :spillover 100000 :contact 1.0 :recovery 0 :virus-mutation 0})
+    (let [h (world/release! w :host '[(gene (map (mod 10)) (map (+ 10)) (receptor 3))])
+          v (world/release! w :virus (:phage modules/virus-genomes) :macros (:phage modules/virus-macros))]
+      (is (= {250 "burst"} (into {} (map (fn [[k m]] [(+ 240 k) (str (:name m))])) (:macros v))))
+      (dotimes [_ 3] (world/tick! w))
+      (let [host (get-in (world/state w) [:hosts (:id h)])]
+        (is (= :I (:state host)))
+        (is (some #(= '(tag pos? :virion) %) (:proteins host))
+            "the host's ribosome reads the virus's byte with the virus's macro")))))

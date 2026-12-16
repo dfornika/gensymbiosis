@@ -92,6 +92,7 @@
    :virus-ttl      30    ; ticks a free virus lasts
    :contact        0.05  ; chance per tick a free virus meets a host
    :recovery       0.04  ; chance per tick an infected host recovers
+   :reactivation   0.002 ; chance per tick a provirus wakes up by itself
    :immunity-ticks 60    ; how long a recovered host is immune to everything
    :memory         4     ; viruses a host remembers
    :cross-immunity 0.5   ; how alike (0-1) a virus must be to one remembered to be stopped
@@ -131,11 +132,66 @@
 
 (defn macros [s] (or (:macros s) dna/default-macros))
 
+(defn organism-macros
+  "The macros `o` is read with: the world's, then any its virus (or
+  provirus) brought, then a virus's own."
+  [s o]
+  (merge (macros s) (get-in o [:provirus :macros]) (get-in o [:infection :macros]) (:macros o)))
+
+(defn- timed? [p] (and (seq? p) (= 'timed (first p))))
+
+(defn traits-with
+  "What `proteins` add up to with the timed genes numbered in `on` working."
+  [proteins on]
+  (let [base  (dna/traits proteins)
+        extra (keep-indexed (fn [i t] (when (contains? on i) t)) (:timed base))]
+    (if (seq extra)
+      (assoc (dna/traits (concat (remove timed? proteins) (mapcat :proteins extra))) :timed (:timed base))
+      base)))
+
 (defn read-organism
   "Read `o`'s genome with the ribosome: its proteins and what they add up to."
   [s o]
-  (let [{:keys [proteins]} (dna/translate (:genome o) {:macros (macros s)})]
-    (assoc o :proteins proteins :traits (dna/traits proteins))))
+  (let [{:keys [proteins]} (dna/translate (:genome o) {:macros (organism-macros s o)})]
+    (assoc o :proteins proteins :traits (traits-with proteins (or (:expressing o) #{})))))
+
+(defn express-timers
+  "Switch `o`'s timed genes on or off for this tick (see dna/window)."
+  [s o]
+  (if-let [ts (seq (get-in o [:traits :timed]))]
+    (let [on (into #{} (keep-indexed (fn [i {:keys [period jitter]}]
+                                       (when (dna/window period jitter (:phase o 0) (:tick s)) i)))
+                   ts)]
+      (if (= on (or (:expressing o) #{}))
+        o
+        (assoc o :expressing on :traits (traits-with (:proteins o) on))))
+    o))
+
+(defn- viral-group?
+  "Does a timed gene make virions (a virion tag, or a program that sheds)?"
+  [{:keys [proteins]}]
+  (boolean (some (fn [p] (and (seq? p)
+                              (or (= :virion (last p))
+                                  (and (= 'program (first p)) (some #(= '(st shed) %) (rest p))))))
+                 proteins)))
+
+(defn- waking? [host]
+  (some #(viral-group? (nth (get-in host [:traits :timed]) %)) (:expressing host)))
+
+(defn clean-macros
+  "Macros from outside (a page, an environment's namespace): at most `n`
+  (default 4), each a slot 0-15, a name and up to 24 bytes (or :_ holes)."
+  ([ms] (clean-macros ms 4))
+  ([ms n]
+  (when (map? ms)
+    (not-empty
+     (into {} (comp (filter (fn [[k m]] (and (int? k) (<= 0 k 15) (map? m) (vector? (:bytes m))
+                                             (<= (count (:bytes m)) 24)
+                                             (every? #(or (= :_ %) (and (int? %) (<= 0 % 255))) (:bytes m)))))
+                    (take n)
+                    (map (fn [[k m]] [k {:name (symbol (str (or (:name m) (str "m" k)))) :doc (str (:doc m ""))
+                                         :bytes (:bytes m)}])))
+           ms)))))
 
 (defn- add-organism [s {:keys [kind] :as o}]
   (let [[id s] (if (:id o) [(:id o) s] (next-id s kind))
@@ -148,11 +204,12 @@
 
 (defn new-host [genome & {:keys [parent hue energy]}]
   {:kind :host :genome (vec genome) :parent parent :hue (or hue (rand-int 360))
-   :energy (or energy 12.0) :age 0 :state :S :memory [] :ram {} :fed 0})
+   :energy (or energy 12.0) :age 0 :state :S :memory [] :ram {} :fed 0 :phase (rand-int 4096)})
 
-(defn new-virus [genome & {:keys [parent hue ttl host]}]
-  {:kind :virus :genome (vec genome) :parent parent :hue (or hue (rand-int 360))
-   :ttl ttl :host host :age 0})
+(defn new-virus [genome & {:keys [parent hue ttl host macros]}]
+  (cond-> {:kind :virus :genome (vec genome) :parent parent :hue (or hue (rand-int 360))
+           :ttl ttl :host host :age 0}
+    (seq macros) (assoc :macros macros)))
 
 (defn public
   "An organism as it's shown and sent: plain data, the genome as bytes."
@@ -160,7 +217,10 @@
   (cond-> (into {} (remove (comp nil? val)) (select-keys o [:id :kind :genome :parent :hue :state :age :host]))
     (:energy o)    (assoc :energy (/ (Math/round (* 10.0 (:energy o))) 10.0))
     (:infection o) (assoc :infection (select-keys (:infection o) [:virus :genes :since]))
-    (seq (:memory o)) (assoc :memory (:memory o))))
+    (seq (:memory o)) (assoc :memory (:memory o))
+    (:macros o)    (assoc :macros (:macros o))
+    (:provirus o)  (assoc :provirus (select-keys (:provirus o) [:virus :genes]))
+    (seq (:expressing o)) (assoc :expressing (count (:expressing o)))))
 
 ;; ---------------------------------------------------------------------------
 ;; A tick
@@ -253,7 +313,7 @@
   (let [{:keys [virus genes]} (:infection host)
         g (pick-up s host genes (:pickup p))
         g (if (< (rand) (:virus-mutation p)) (dna/mutate g 1 dna/max-virus-bytes) g)]
-    (new-virus g :parent virus :host (:id host)
+    (new-virus g :parent virus :host (:id host) :macros (:macros (:infection host))
                :hue (drift-hue (:virus-hue (:infection host))) :ttl (:virus-ttl p))))
 
 (defn- fidelity-factor
@@ -269,19 +329,28 @@
         g     (if (empty? g) (:genome host) g)
         half  (/ (:energy host) 2.0)
         inf   (:infection host)
+        pro   (:provirus host)
         child (cond-> (new-host g :parent (:id host) :hue (drift-hue (:hue host)) :energy half)
                 ;; The virus goes with the bytes, if they made it across.
                 (and inf (dna/find-segment g (:genes inf)))
-                (assoc :state :I :infection (assoc inf :since (:tick s))))]
+                (assoc :state :I :infection (assoc inf :since (:tick s)))
+                ;; So does a sleeping one.
+                (and pro (dna/find-segment g (:genes pro)))
+                (assoc :provirus pro))]
     [(assoc host :energy half) child]))
 
-(defn- recover [p s host]
-  (let [{:keys [genes integrase?]} (:infection host)
+(defn- recover
+  "The host gets over its infection: the viral bytes are cut out, unless
+  the virus brought integrase, in which case they stay as a sleeping
+  provirus that can wake up later."
+  [p s host]
+  (let [{:keys [genes integrase?] :as inf} (:infection host)
         g (if integrase? (:genome host) (dna/excise (:genome host) genes))]
     (read-organism s
                    (-> host
                        (assoc :genome (if (empty? g) (:genome host) g))
                        (dissoc :infection)
+                       (cond-> integrase? (assoc :provirus (select-keys inf [:virus :genes :virus-hue :macros :integrase?])))
                        (assoc :state :R :r-until (+ (:tick s) (:immunity-ticks p)))
                        (update :memory #(vec (take-last (:memory p) (conj (vec %) genes))))))))
 
@@ -338,6 +407,11 @@
            (let [room-v (- (:max-viruses p) (count (:viruses s)))
                  s (reduce add-organism s (repeatedly (max 0 (min virions room-v)) #(make-virion p s host)))
                  host (cond
+                        (and (:provirus host) (not= :I (:state host))
+                             (or (waking? host) (< (rand) (:reactivation p))))
+                        (read-organism s (-> host
+                                             (assoc :state :I :infection (assoc (:provirus host) :since (:tick s) :reactivated? true))
+                                             (dissoc :provirus)))
                         (and (= :I (:state host)) (< (rand) (:recovery p))) (recover p s host)
                         (and (= :R (:state host)) (>= (:tick s) (:r-until host 0))) (assoc host :state :S)
                         :else host)
@@ -359,6 +433,7 @@
                                  (assoc :genome (dna/splice g (:genome virus) at))
                                  (assoc :state :I
                                         :infection {:virus (:id virus) :genes (:genome virus)
+                                                    :macros (:macros virus)
                                                     :integrase? (get-in virus [:traits :integrase?])
                                                     :since (:tick s) :virus-hue (:hue virus)}))))))
 
@@ -416,6 +491,7 @@
         n  (count hs)
         avg (fn [f] (if (zero? n) 0 (/ (Math/round (* 10.0 (/ (reduce + (map f hs)) n))) 10.0)))]
     {:tick tick :hosts n :S (by :S 0) :I (by :I 0) :R (by :R 0) :viruses (count viruses)
+     :latent (count (filter :provirus hs)) :timed (count (filter (comp seq :expressing) hs))
      :genes (avg (comp count :proteins)) :bytes (avg (comp count :genome)) :energy (avg :energy)}))
 
 (defn- bury
@@ -452,7 +528,9 @@
 (defn step
   "The world one tick on. Pure apart from randomness."
   [s]
-  (let [s' (-> s (update :tick inc) step-hosts step-viruses spawn)
+  (let [s' (-> s (update :tick inc))
+        s' (update s' :hosts update-vals #(express-timers s' %))
+        s' (-> s' step-hosts step-viruses spawn)
         s' (record-deaths (assoc s :tick (:tick s')) s')]
     (update s' :history #(vec (take-last history-size (conj % (census-of s')))))))
 
@@ -477,7 +555,8 @@
    (let [s {:tick 0 :next next :hosts {} :viruses {} :history [] :lineage {} :dead {} :quiet 0
             :params params :macros dna/default-macros}
          s (reduce add-organism s (for [g seed-hosts _ (range 8)] (new-host (dna/mutate g 0.3))))]
-     (reduce add-organism s (for [g seed-viruses _ (range 3)] (new-virus g :ttl (:virus-ttl params)))))))
+     (reduce add-organism s (for [[k g] modules/virus-genomes _ (range 3)]
+                              (new-virus g :ttl (:virus-ttl params) :macros (modules/virus-macros k)))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Running it
@@ -619,8 +698,9 @@
 (defn release!
   "Put a new organism into the world: a :host or a :virus with `genome`
   (bytes, hex text, assembly, or genes from before bytes; see
-  `read-genome`). Returns it (public), or {:error ...}."
-  [w kind genome & {:keys [hue]}]
+  `read-genome`). A virus may bring `macros` of its own (slot ->
+  {:name :doc :bytes}). Returns it (public), or {:error ...}."
+  [w kind genome & {:keys [hue macros]}]
   (let [g (read-genome (state w) genome)]
     (cond
       (not (#{:host :virus} kind)) {:error "kind is :host or :virus"}
@@ -630,7 +710,8 @@
       :else
       (let [o  (if (= kind :host)
                  (new-host g :hue hue)
-                 (new-virus g :hue hue :ttl (get-in (state w) [:params :virus-ttl])))
+                 (new-virus g :hue hue :ttl (get-in (state w) [:params :virus-ttl])
+                            :macros (clean-macros macros)))
             id (volatile! nil)]
         (swap! (:state w) (fn [s] (let [[i s] (next-id s kind)]
                                     (vreset! id i)
@@ -723,7 +804,8 @@
                                 (cond-> (new-host g :parent (:parent o) :hue (:hue o)
                                                   :energy (max 4.0 (min (:divide-at p) (double (or (:energy o) 12)))))
                                   inf (assoc :state :I :infection inf))
-                                (new-virus g :parent (:parent o) :hue (:hue o) :ttl (:virus-ttl p)))
+                                (new-virus g :parent (:parent o) :hue (:hue o) :ttl (:virus-ttl p)
+                                           :macros (clean-macros (:macros o))))
                           o   (cond-> o
                                 (seq (:memory o)) (assoc :memory (into [] (comp (map #(dna/as-bytes % (macros s)))
                                                                                 (filter dna/byte-genome?))
@@ -776,7 +858,7 @@
                            (conj seen p)))
                   seen))]
     (-> (select-keys s [:tick :next :params :quiet :macros])
-        (assoc :hosts (update-vals (:hosts s) #(dissoc % :proteins :traits))
+        (assoc :hosts (update-vals (:hosts s) #(dissoc % :proteins :traits :expressing))
                :viruses (update-vals (:viruses s) #(dissoc % :proteins :traits)))
         (assoc :lineage (select-keys (:lineage s) (into keep (map :id alive)))))))
 

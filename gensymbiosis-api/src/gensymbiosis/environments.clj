@@ -12,6 +12,8 @@
     food    (fn [tick] -> numbers): what the environment puts out each
             tick; hosts take their batches from it. Without it, 0 to 19
             evenly.
+    macros  slot (0-15) -> {:name :doc :bytes}: the local reading of
+            macro bytes 240-255, over the defaults (gensymbiosis.life.dna)
 
   The `home` environment is the one the server starts with, and the one
   the canvas pages see unless someone points them at another (see
@@ -46,7 +48,9 @@
 (def home-source
   ";; home: the world every canvas page sees, through its portals.
 ;; Rewrite this namespace to change the place: `params` overrides the
-;; world's numbers, `food` says what it puts out each tick.
+;; world's numbers, `food` says what it puts out each tick, and `macros`
+;; (slot 0-15 -> {:name :doc :bytes}) changes how the local ribosomes read
+;; macro bytes 240-255. dna/assemble is there to help write :bytes.
 (def about \"Where it all started: food from 0 to 19, the default numbers.\")
 
 (def params {})
@@ -73,6 +77,15 @@
 (def about \"Cold and sparse: little food, numbers that drift with the seasons, short-lived viruses.\")
 
 (def params {:nutrients 120 :virus-ttl 12 :contact 0.03})
+
+;; The moon's ribosomes read one macro their own way: here `reproduce`
+;; (byte 240) only divides when there are fewer than 20 robots about.
+;; Migrants from elsewhere carry the same byte and get the local meaning.
+(def macros
+  {0 {:name 'reproduce
+      :doc \"a gene whose program divides once energy reaches the operand, unless it's crowded\"
+      ;; start (ld crowd) (cmpi 20) (bge 5) (ld energy) (cmpi _) (blt 2) (ldi 1) (st divide) stop
+      :bytes [4 160 6 200 20 212 5 160 0 200 :_ 208 2 168 1 176 10 12]}})
 
 (defn food [tick]
   (let [season (quot (mod tick 400) 100)]
@@ -121,16 +134,20 @@
           (binding [*ns* n]
             (refer 'clojure.core)
             (alias 'genes 'gensymbiosis.life.genes)
+            (alias 'dna 'gensymbiosis.life.dna)
             (doseq [f (read-forms source)] (eval f)))))
       (let [get-var (fn [s] (some-> (ns-resolve n s) var-get))]
         {:about  (get-var 'about)
          :params (get-var 'params)
-         :food   (get-var 'food)}))))
+         :food   (get-var 'food)
+         :macros (get-var 'macros)}))))
 
 (defn- check
   "Why the evaluated namespace won't do, or nil."
-  [{:keys [about params food]}]
+  [{:keys [about params food macros]}]
   (cond
+    (and (some? macros) (not (and (map? macros) (= (count macros) (count (world/clean-macros macros 16))))))
+    "macros should map slots 0-15 to {:name 'a-name :bytes [...]}, each with up to 24 bytes (0-255) or :_ holes"
     (and (some? about) (not (string? about))) "about should be a string"
     (and (some? params) (not (map? params))) "params should be a map, like {:contact 0.1}"
     (seq (remove (fn [[k v]] (and (world/param-keys k) (number? v) (not (neg? v)))) params))
@@ -215,11 +232,17 @@
      (inc (reduce max 0 (for [[_ {w :world}] (:envs @(:state es))]
                           (quot (:next (world/state w)) id-block-size))))))
 
-(defn- apply-definition! [w {:keys [params food]}]
+(defn- apply-definition! [w {:keys [params food macros]}]
   (swap! (:state w)
-         (fn [s] (cond-> (assoc s :params (merge world/default-params params))
-                   food       (assoc :food food)
-                   (nil? food) (dissoc :food)))))
+         (fn [s]
+           (let [s' (cond-> (assoc s :params (merge world/default-params params)
+                                   :macros (merge dna/default-macros (world/clean-macros macros 16)))
+                      food       (assoc :food food)
+                      (nil? food) (dissoc :food))]
+             (cond-> s'
+               (not= (:macros s) (:macros s'))
+               (-> (update :hosts update-vals #(world/read-organism s' %))
+                   (update :viruses update-vals #(world/read-organism s' %))))))))
 
 (defn define!
   "Create environment `id`, or rewrite it, from `source` (the text of its
