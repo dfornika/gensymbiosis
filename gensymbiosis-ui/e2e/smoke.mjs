@@ -146,6 +146,9 @@ try {
   check(true, 'picking an environment shows what it is like');
   await page.getByTestId('environment-detail').getByTestId('words').getByText('Learnt in dreams').waitFor({ timeout: 5000 });
   check(true, 'and what it has learnt in its dreams');
+  await page.getByTestId('environment-detail').getByRole('button', { name: 'Five futures' }).click();
+  await page.locator('svg[aria-label="Five futures of the share infected"]').waitFor({ timeout: 60000 });
+  check(true, 'the panel runs five futures of a world');
   check(await watcher.getByRole('button', { name: 'Show on canvas' }).count() === 0
         || await watcher.getByRole('button', { name: 'Show on canvas' }).isDisabled(),
         'without the token, Show on canvas is off');

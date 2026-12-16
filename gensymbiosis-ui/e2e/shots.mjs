@@ -39,6 +39,14 @@ try {
   await pick('marsh');
   await page.waitForTimeout(1500);
   await shot('02-panel-marsh', 'marsh picked in the panel');
+  try {
+    await page.getByRole('button', { name: 'Five futures' }).click();
+    await page.getByRole('img', { name: 'Five futures of the share infected' }).or(page.locator('svg[aria-label="Five futures of the share infected"]')).first().waitFor({ timeout: 60000 });
+    await page.waitForTimeout(500);
+    await shot('02b-futures-marsh', 'five futures of marsh, each with its own luck');
+  } catch (e) {
+    console.log(`futures shot failed: ${e.message.split('\n')[0]}`);
+  }
 
   await pick('highlands');
   await page.waitForTimeout(1500);

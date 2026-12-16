@@ -247,6 +247,17 @@
                   :required ["kind"]}
     :annotations {:readOnlyHint true}}
 
+   {:name "forecast"
+    :description (str "How predictable is a world? Runs a few copies of it forward (runs, default 5, at "
+                      "most 8; ticks, default 200, at most 400), each with its own luck, without touching "
+                      "it, and returns each future's infected share over time and how far apart they end "
+                      "up (mean, spread, low, high). Futures that agree mean an orderly world; ones that "
+                      "scatter mean it's near chaos.")
+    :inputSchema {:type "object"
+                  :properties {:runs {:type "integer" :minimum 2 :maximum 8}
+                               :ticks {:type "integer" :minimum 10 :maximum 400}}}
+    :annotations {:readOnlyHint true}}
+
    {:name "phylogeny"
     :description (str "A family tree of living organisms in Newick: up to n hosts or viruses picked at "
                       "random, joined through their remembered ancestors. Branch lengths are in ticks; "
@@ -407,7 +418,7 @@
 
 (def ^:private life-tools
   #{"census" "wait" "strains" "sample" "organism" "disassemble" "search" "sandbox" "phylogeny" "release"
-    "vaccinate" "cull" "life_params" "dreams" "dream"})
+    "vaccinate" "cull" "life_params" "dreams" "dream" "forecast"})
 
 (def tools
   "The tools, with an optional `env` on every one that looks at or changes
@@ -627,6 +638,11 @@
                      (assoc :listing (dna/listing (:genome o) (world/macros (world/state (:world ctx))))))
                    (update :ancestors (fn [as] (mapv #(cond-> % (:kind %) (update :kind name)) as))))}
         {:data {:error (str "no organism " (pr-str (:id args)) " (not alive, and not among the recently dead)")} :error? true})
+
+      "forecast"
+      (if-let [w (:world ctx)]
+        {:data (world/forecast (world/state w) :runs (:runs args) :ticks (:ticks args))}
+        {:data {:error "no world"} :error? true})
 
       "express"
       (let [macros (or (some-> (:world ctx) world/state world/macros) dna/default-macros)

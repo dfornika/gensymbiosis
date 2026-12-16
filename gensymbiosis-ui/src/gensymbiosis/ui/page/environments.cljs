@@ -5,6 +5,7 @@
   gensymbiosis.environments/view); the canvas itself shows one of them,
   home unless someone with the token points it at another."
   (:require [clojure.string :as str]
+            [gensymbiosis.ui.api :as api]
             [gensymbiosis.ui.page.code-view :as code-view]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.wire :as wire]
@@ -123,6 +124,44 @@
            ($ :polyline {:key k :fill "none" :stroke colour :stroke-width 1.5
                          :points (str/join " " (map-indexed (fn [i r] (str (px i) "," (py (nth r k)))) rows))}))))))
 
+(defn verdict
+  "Words for how far apart the futures ended: their spread in the share
+  infected (a standard deviation, 0-1)."
+  [spread]
+  (cond (< spread 0.03) "the futures agree: an orderly world"
+        (< spread 0.1)  "the futures differ"
+        :else           "the futures scatter: close to chaos"))
+
+(defui futures [{:keys [env]}]
+  (let [[r set-r!] (uix/use-state nil)
+        [busy? set-busy!] (uix/use-state false)
+        w 290 h 50]
+    (uix/use-effect (fn [] (set-r! nil) js/undefined) [env])
+    ($ :div {:class "env-futures" :data-testid "futures"}
+       ($ :div {:class "row"}
+          ($ :button {:class "quiet small" :disabled busy?
+                      :title "Run five copies of this world 200 ticks on, each with its own luck"
+                      :on-click (fn []
+                                  (set-busy! true)
+                                  (-> (api/request "POST" "/api/lab/forecast" {:body {:env env :runs 5 :ticks 200}})
+                                      (.then (fn [{:keys [status body]}]
+                                               (set-busy! false)
+                                               (when (= 200 status) (set-r! body))))
+                                      (.catch (fn [_] (set-busy! false)))))}
+             (if busy? "Running five futures…" "Five futures"))
+          (when-let [{:keys [low high spread]} (:end r)]
+            ($ :span {:class "env-sub"}
+               (str (pct low) " to " (pct high) " infected · " (verdict spread)))))
+       (when-let [fs (seq (:futures r))]
+         (let [t0 (ffirst (first fs)) t1 (first (peek (vec (first fs))))
+               px (fn [t] (* w (/ (- t t0) (max 1 (- t1 t0)))))
+               py (fn [v] (- h 1 (* (- h 2) v)))]
+           ($ :svg {:class "spark" :width w :height h :view-box (str "0 0 " w " " h)
+                    :preserve-aspect-ratio "none" :aria-label "Five futures of the share infected"}
+              (for [[i f] (map-indexed vector fs)]
+                ($ :polyline {:key i :fill "none" :stroke "#ef5350" :stroke-opacity 0.7 :stroke-width 1.2
+                              :points (str/join " " (map (fn [[t v]] (str (px t) "," (py v))) f))}))))))))
+
 (defui env-map [{:keys [view selected on-select]}]
   (let [{:keys [envs links canvas fog]} view
         ids    (mapv :id envs)
@@ -211,6 +250,7 @@
                ($ :b {:style (when colour {:color colour})} (str v))
                " " label)))
        ($ sparkline {:history history :w 290 :h 40})
+       ($ futures {:env id})
        (when (seq top)
          ($ :div {:class "env-strains"}
             ($ :div {:class "env-sub"} "Commonest strains")

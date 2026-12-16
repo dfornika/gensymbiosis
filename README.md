@@ -647,6 +647,20 @@ virus on the bench is one. In two local runs of 3,000 ticks the parasites
 died out in one and came to dominate the free viruses (118 of 145) in the
 other.
 
+## Five futures
+
+How much does a world's future hang on small chances? In the Environments
+panel, **Five futures** copies the picked world five times and runs each
+copy 200 ticks ahead with its own luck, without touching the real world.
+The five lines are the share of robots infected in each future. If they
+stay close (a spread under 0.03 at the end) the panel says the futures
+agree, under 0.1 that they differ, and above that that they scatter, which
+is a sign the world sits near the edge of chaos.
+
+The same thing is `POST /api/lab/forecast {"env": "marsh", "runs": 5,
+"ticks": 200}` and the MCP tool `forecast`. Runs go from 2 to 8 and ticks
+from 10 to 400.
+
 ## The habitat
 
 A small world that lives on the server and is shaped by two definitions you

@@ -16,3 +16,8 @@
   (is (= 130 (envs/infected-hue {:hosts 0 :I 0})))
   (is (re-matches #"M[-\d.]+,[-\d.]+ Q[-\d.]+,[-\d.]+ [-\d.]+,[-\d.]+"
                   (envs/edge-path [0 0] [100 0] 10 10))))
+
+(deftest futures-get-a-verdict
+  (is (re-find #"agree" (envs/verdict 0.01)))
+  (is (re-find #"differ" (envs/verdict 0.05)))
+  (is (re-find #"chaos" (envs/verdict 0.2))))
