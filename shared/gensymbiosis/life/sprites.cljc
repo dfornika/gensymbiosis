@@ -1,14 +1,17 @@
 (ns gensymbiosis.life.sprites
   "Pixel sprites for robots and viruses, made from their genomes.
 
-  A robot is drawn from masks, as in pixel-sprite-generator: each body
-  part protein it makes (wheels, legs, arms, an antenna...) puts a small
-  half-width mask in its place on a body, and the whole is mirrored left
-  to right. A mask cell is 0 (empty), 1 (body or empty), 2 (body or
-  outline) or 3 (always body); which way each 1 or 2 goes is decided by a
-  random seeded from the genome's bytes, so close relatives look alike
-  and a mutation changes a pixel or two. Colours come from the lineage's
-  hue, and the robot's lights show its state.
+  A robot is put together from parts, each drawn from masks, as in
+  pixel-sprite-generator: a head (dome, box, visor or one eye, with a dish
+  or antennae if it makes those proteins), a body (with lights or tanks),
+  something to stand on (tread, wheel, legs, or it hovers) and arms if it
+  makes an arm protein. A mask cell is 0 (empty), 1 (body or empty), 2
+  (body or outline) or 3 (always body); which way each 1 or 2 goes is
+  decided by a random seeded from a quarter of the genome's bytes (one
+  quarter per part), so close relatives look alike and a mutation changes
+  a pixel or two of one part. Colours come from the lineage's hue, and
+  the robot's eyes show its state. `rig` gives the parts separately, so
+  the canvas can move them on their own.
 
   A virus is a small glitchy packet: a 5 by 5 pattern read from its first
   bytes, mirrored, in hot colours.
@@ -18,52 +21,52 @@
   (:require [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.station :as station]))
 
-(def w 12)
-(def h 14)
-(def half (quot w 2))
+(def w 18)
+(def h 21)
 
-;; Half-width masks: rows of `half` cells, from the centre line outwards.
-(def chassis
-  "The body every robot has: a head (rows 0-3), a torso (4-8), hips (9-11)."
-  [[0 0 0 0 0]
-   [1 2 2 0 0]
-   [3 3 2 2 0]
-   [3 3 2 1 0]
-   [1 2 1 0 0]
-   [3 3 2 2 0]
-   [3 3 3 2 0]
-   [3 3 3 2 0]
-   [3 3 2 1 0]
-   [1 2 1 0 0]
-   [0 0 0 0 0]
-   [0 0 0 0 0]])
+;; Robots are put together from parts, each drawn from masks. Mask cells:
+;; 0 empty, 1 body half the time, 2 body three times in four, 3 body,
+;; 4 an eye, 5 a light, 6 a dark plate. Head, body and lower masks are
+;; half width, from the centre line outwards, and mirrored; an arm mask is
+;; the left arm, flipped for the right.
 
-(def part-masks
-  "Where each part goes ([row col] of its top left in the half) and its
-  cells. Later parts are drawn over earlier ones."
-  {:wheel   [[9 1]  [[0 2 2 0]
-                     [2 3 3 2]
-                     [0 2 2 0]]]
-   :tread   [[9 0]  [[2 2 2 2 2]
-                     [3 3 3 3 2]
-                     [2 2 2 2 2]]]
-   :legs    [[9 1]  [[0 3 0]
-                     [0 3 0]
-                     [2 3 2]]]
-   :arm     [[5 3]  [[0 2]
-                     [2 3]
-                     [0 3]
-                     [0 2]]]
-   :antenna [[0 1]  [[0 2]
-                     [0 1]]]
-   :dish    [[0 2]  [[2 2 2]
-                     [0 2 0]]]
-   :panel   [[4 3]  [[2 2]
-                     [3 3]
-                     [2 2]]]
-   :tank    [[5 0]  [[3 3]
-                     [3 3]
-                     [3 3]]]})
+(def head-masks
+  "Head shapes, rows 2-7 of the head (rows 0-1 are for a dish or antennae)."
+  {:dome    [[3 3 1 0] [3 3 3 2] [3 4 3 2] [3 3 3 2] [2 2 2 1] [3 1 0 0]]
+   :box     [[3 3 3 2] [3 3 3 2] [3 3 4 2] [3 3 3 2] [3 3 3 2] [3 0 0 0]]
+   :visor   [[3 3 2 0] [3 3 3 2] [4 4 4 2] [3 3 3 2] [2 2 1 0] [3 1 0 0]]
+   :cyclops [[3 2 1 0] [3 3 3 1] [4 3 3 2] [3 3 3 2] [2 3 2 0] [3 0 0 0]]})
+
+(def toppers
+  "What sits on a head, by body part protein."
+  {:antenna [[0 0 5 0] [0 0 3 0]]
+   :dish    [[2 2 2 0] [3 0 0 0]]})
+
+(def body-masks
+  {:barrel [[3 3 3 2 0] [3 3 3 3 2] [3 3 3 3 2] [3 3 3 3 2] [3 3 3 3 2] [3 3 3 2 0] [2 2 1 0 0]]
+   :taper  [[3 3 3 3 2] [3 3 3 3 2] [3 3 3 3 1] [3 3 3 2 0] [3 3 3 2 0] [3 3 2 0 0] [2 2 0 0 0]]
+   :boxy   [[3 3 3 3 3] [3 3 3 3 2] [3 3 3 3 2] [3 3 3 3 2] [3 3 3 3 2] [3 3 3 3 3] [2 2 2 0 0]]})
+
+(def body-extras
+  "Overlays on the body, by part: [row cells]."
+  {:panel [[2 [0 5 0 0 0]] [4 [6 6 0 0 0]]]
+   :tank  [[1 [0 0 0 0 3]] [2 [0 0 0 0 3]] [3 [0 0 0 0 3]] [4 [0 0 0 0 3]]]})
+
+(def lower-masks
+  "What a robot stands on: its first of tread, wheel or legs, or it hovers."
+  {:legs  [[3 2 0 0 0] [0 3 0 0 0] [0 3 0 0 0] [0 3 3 0 0]]
+   :wheel [[3 2 0 0 0] [0 2 3 2 0] [0 3 6 3 0] [0 2 3 2 0]]
+   :tread [[3 3 2 0 0] [3 3 3 3 2] [6 3 6 3 6] [3 3 3 3 2]]
+   :hover [[3 2 0 0 0] [5 5 0 0 0] [0 0 0 0 0] [0 0 0 0 0]]})
+
+(def arm-masks
+  {:claw [[0 0 3] [0 3 3] [0 3 0] [0 2 0] [3 3 3] [3 0 3]]
+   :ball [[0 0 3] [0 3 3] [0 3 0] [0 3 0] [2 3 2] [0 3 0]]})
+
+(def layout
+  "Where each part's mask goes in the whole robot: [x y] of its top left
+  (full width, after mirroring)."
+  {:head [5 1] :body [4 9] :legs [4 16] :arm-l [1 10] :arm-r [14 10]})
 
 (defn- seeded
   "A little deterministic random from a seed: returns [n next-seed], n in
@@ -74,15 +77,6 @@
 
 (defn- hash-bytes [bs]
   (reduce (fn [acc b] (mod (+ (* acc 31) (long b) 7) 2147483647)) 17 bs))
-
-(defn- place [mask [r c] cells]
-  (reduce (fn [m [i row]]
-            (reduce (fn [m [j v]]
-                      (if (and (pos? v) (< (+ r i) h) (< (+ c j) half))
-                        (assoc-in m [(+ r i) (+ c j)] v)
-                        m))
-                    m (map-indexed vector row)))
-          mask (map-indexed vector cells)))
 
 (defn- clamp [x lo hi] (max lo (min hi x)))
 
@@ -114,49 +108,140 @@
    (hsl->rgb (+ hue 20) 0.7 0.72)
    (get state-lights state 0xffe066)])
 
-(defn- outline
-  "Grid of 0 empty, 1 body: mark empty cells next to body as 2 (outline)."
-  [grid]
-  (vec (for [y (range h)]
-         (vec (for [x (range w)]
-                (let [v (get-in grid [y x])]
-                  (cond
-                    (= 1 v) 1
-                    (some (fn [[dy dx]] (= 1 (get-in grid [(+ y dy) (+ x dx)])))
-                          [[-1 0] [1 0] [0 -1] [0 1]]) 2
-                    :else 0)))))))
-
 (defn- mirror [half-row] (vec (concat (reverse half-row) half-row)))
+
+(defn- resolve-cells
+  "Turn a mask's chance cells into codes, with a seeded random: 0 empty,
+  :b body, :e eye, :l light, :d dark."
+  [rows seed]
+  (first
+   (reduce (fn [[out seed] row]
+             (let [[cells seed] (reduce (fn [[cs seed] v]
+                                          (let [[n seed] (seeded seed)]
+                                            [(conj cs (case (long v)
+                                                        0 0 3 :b 4 :e 5 :l 6 :d
+                                                        1 (if (< n 0.5) :b 0)
+                                                        2 (if (< n 0.75) :b 0)
+                                                        0))
+                                             seed]))
+                                        [[] seed] row)]
+               [(conj out cells) seed]))
+           [[] seed] rows)))
+
+(defn- pick [m n] (let [ks (vec (sort (keys m)))] (m (ks (min (dec (count ks)) (long (* n (count ks))))))))
+
+(defn- chunk-seed
+  "A seed from quarter `i` of the genome, so a mutation mostly changes one
+  part, and relatives look alike part by part."
+  [genome i salt]
+  (let [g (vec genome) n (count g)
+        a (quot (* i n) 4) b (quot (* (inc i) n) 4)]
+    (hash-bytes (conj (subvec g a (max a b)) salt))))
+
+(defn- part-rows
+  "Each part's cells, full width, for a robot with `genome` making `parts`."
+  [genome parts]
+  (let [parts (set parts)
+        [n0 s0] (seeded (chunk-seed genome 0 1))
+        top   (cond (and (parts :antenna) (parts :dish)) [[2 2 5 0] [3 0 3 0]]
+                    (parts :antenna) (toppers :antenna)
+                    (parts :dish)    (toppers :dish)
+                    :else            [[0 0 0 0] [0 0 0 0]])
+        head  (into top (pick head-masks n0))
+        [n1 s1] (seeded (chunk-seed genome 1 2))
+        body  (reduce (fn [rows [r cells]]
+                        (update rows r (fn [row] (mapv (fn [a b] (if (pos? b) b a)) row cells))))
+                      (pick body-masks n1)
+                      (mapcat body-extras (filter parts [:tank :panel])))
+        [_ s2] (seeded (chunk-seed genome 2 3))
+        lower (lower-masks (or (some parts [:tread :wheel :legs]) :hover))
+        [n3 s3] (seeded (chunk-seed genome 3 4))
+        arm   (when (parts :arm) (resolve-cells (pick arm-masks n3) s3))]
+    (cond-> {:head (mapv mirror (resolve-cells head s0))
+             :body (mapv mirror (resolve-cells body s1))
+             :legs (mapv mirror (resolve-cells lower s2))}
+      arm (assoc :arm-l arm :arm-r (mapv (comp vec reverse) arm)))))
+
+(def draw-order
+  "Later parts cover earlier ones."
+  [:arm-l :arm-r :legs :body :head])
+
+(def outline-order
+  "Who an outline pixel belongs to, when it touches two parts."
+  [:head :body :arm-l :arm-r :legs])
+
+(defn robot-palette
+  "Outline, shade, body, highlight, light, eyes. The eyes show the state."
+  [hue state]
+  [(hsl->rgb hue 0.45 0.12)
+   (hsl->rgb hue 0.55 0.32)
+   (hsl->rgb hue 0.6 0.5)
+   (hsl->rgb (+ hue 20) 0.7 0.72)
+   (hsl->rgb (+ hue 150) 0.95 0.62)
+   (get state-lights state 0xffe066)])
+
+(defn- assemble
+  "The whole robot as two grids: palette indexes, and which part owns
+  each pixel."
+  [rows]
+  (let [cells (reduce (fn [g p]
+                        (if-let [rs (rows p)]
+                          (let [[x0 y0] (layout p)]
+                            (reduce (fn [g [y row]]
+                                      (reduce (fn [g [x c]]
+                                                (if (and (not= 0 c) (< -1 (+ y0 y) h) (< -1 (+ x0 x) w))
+                                                  (assoc-in g [(+ y0 y) (+ x0 x)] [c p])
+                                                  g))
+                                              g (map-indexed vector row)))
+                                    g (map-indexed vector rs)))
+                          g))
+                      (vec (repeat h (vec (repeat w nil)))) draw-order)
+        at    (fn [y x] (get-in cells [y x]))
+        solid? (fn [y x] (some? (at y x)))]
+    (for [y (range h) x (range w)]
+      (if-let [[c p] (at y x)]
+        [(case c
+           :e 6 :l 5 :d 2
+           (cond (not (solid? (inc y) x)) 2
+                 (not (solid? (dec y) x)) 4
+                 :else 3))
+         p]
+        (if-let [p (some (fn [p] (when (some (fn [[dy dx]] (= p (second (at (+ y dy) (+ x dx)))))
+                                               [[-1 0] [1 0] [0 -1] [0 1]])
+                                   p))
+                         outline-order)]
+          [1 p]
+          [0 nil])))))
+
+(defn rig
+  "A robot as parts that move on their own: {:w :h :palette :parts [{:part
+  :x :y :sprite} ...]}, x and y the part's top left within the whole
+  robot, in sprite pixels. Every robot has a head, a body and something
+  to stand on; arms only if it makes an arm protein."
+  [genome parts hue state]
+  (let [px   (vec (assemble (part-rows genome parts)))
+        pal  (robot-palette (or hue 0) state)
+        idx  (fn [x y] (nth px (+ x (* y w))))]
+    {:w w :h h :palette pal
+     :parts (vec (for [p draw-order
+                       :let [xy (for [y (range h) x (range w) :when (= p (second (idx x y)))] [x y])]
+                       :when (seq xy)
+                       :let [xs (map first xy) ys (map second xy)
+                             x0 (reduce min xs) x1 (reduce max xs)
+                             y0 (reduce min ys) y1 (reduce max ys)
+                             pw (inc (- x1 x0)) ph (inc (- y1 y0))]]
+                   {:part p :x x0 :y y0
+                    :sprite {:w pw :h ph :palette pal
+                             :data (vec (for [y (range y0 (inc y1)) x (range x0 (inc x1))]
+                                          (let [[i q] (idx x y)] (if (= q p) i 0))))}}))}))
 
 (defn robot
   "A sprite for a robot with `genome` bytes, making `parts` (keywords), of
-  lineage `hue`, in `state` (:S, :I or :R)."
+  lineage `hue`, in `state` (:S, :I, :R or :latent): its parts put
+  together."
   [genome parts hue state]
-  (let [;; A one-pixel margin all round, so the outline fits.
-        blank (vec (repeat h (vec (repeat half 0))))
-        mask  (reduce (fn [m p]
-                        (if-let [[[r c] cells] (part-masks p)] (place m [(inc r) c] cells) m))
-                      (place blank [1 0] chassis) (distinct parts))
-        seed0 (hash-bytes genome)
-        [grid _] (reduce (fn [[g seed] [y x]]
-                           (let [v (get-in mask [y x])
-                                 [n seed] (seeded seed)
-                                 on? (case v 0 false 3 true 1 (< n 0.5) 2 (< n 0.75))]
-                             [(assoc-in g [y x] (if on? 1 0)) seed]))
-                         [(vec (repeat h (vec (repeat half 0)))) seed0]
-                         (for [y (range h) x (range half)] [y x]))
-        full  (outline (mapv mirror grid))
-        ;; Shade the bottom of the body, light the top, and put lights in the head.
-        data  (vec (for [y (range h) x (range w)]
-                     (let [v (get-in full [y x])]
-                       (cond
-                         (= 2 v) 1
-                         (zero? v) 0
-                         (and (= y 3) (#{4 7} x)) 5
-                         (let [below (get-in full [(inc y) x])] (not= 1 below)) 2
-                         (let [above (get-in full [(dec y) x])] (not= 1 above)) 4
-                         :else 3))))]
-    {:w w :h h :data data :palette (palette (or hue 0) state)}))
+  {:w w :h h :palette (robot-palette (or hue 0) state)
+   :data (mapv first (assemble (part-rows genome parts)))})
 
 (defn virus
   "A sprite for a virus with `genome` bytes: a mirrored 5 by 5 packet."
@@ -184,6 +269,14 @@
       (robot genome (:parts (dna/traits (dna/proteins genome))) hue
              ;; A sleeping virus shows as a purple light.
              (if (and provirus (not= :I state)) :latent state)))))
+
+(defn rig-of
+  "The parts of an organism map's robot (see `rig`), or nil for a virus."
+  [{:keys [kind genome hue state provirus]}]
+  (when-not (= :virus kind)
+    (let [genome (if (dna/byte-genome? genome) genome [])]
+      (rig genome (:parts (dna/traits (dna/proteins genome))) hue
+           (if (and provirus (not= :I state)) :latent state)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Backdrops: the floor of each environment, as one big sprite.
