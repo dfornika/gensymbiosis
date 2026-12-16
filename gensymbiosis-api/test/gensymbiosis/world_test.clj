@@ -289,3 +289,24 @@
     (let [st (world/strains (world/state w) 10)]
       (is (some :parasite (:strains st)))
       (is (some (complement :parasite) (:strains st))))))
+
+(deftest a-world-can-have-its-own-genetic-code
+  (let [w     (world/create)
+        worm  (:worm modules/virus-genomes)
+        coats #(get-in (world/read-organism % {:kind :virus :genome worm}) [:traits :coats])
+        before (into {} (map (fn [[id o]] [id (:proteins o)])) (:hosts (world/state w)))]
+    (is (seq (coats (world/state w))) "a standard virus has a coat at home")
+    (is (:error (world/set-params! w {:code 9})) "an unknown code is refused")
+    (world/set-params! w {:code 1})
+    (let [s (world/state w)]
+      (testing "the robots and viruses here are recoded, so they read as before"
+        (is (= before (into {} (map (fn [[id o]] [id (:proteins o)])) (:hosts s))))
+        (is (every? (comp seq :coats :traits) (remove (comp empty? :coats :traits)
+                                                     (vals (:viruses s))))))
+      (testing "but a virus written in the standard code arrives with no coat"
+        (is (empty? (coats s))))
+      (testing "and new ones born here are written for the local code"
+        (let [s' (world/seeded (:params s))]
+          (is (every? #(not-any? #{144 145 146 147} (:genome %))
+                      (filter #(= :virus (:kind %)) (vals (:viruses s')))))))
+      (is (= 50 (:tick (run w 50))) "and it goes on living"))))

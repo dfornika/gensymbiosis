@@ -67,6 +67,64 @@
   (vec (for [b (range 256)]
          (get-in families [(bit-shift-right b 5) (bit-and (bit-shift-right b 2) 7)]))))
 
+;; ---------------------------------------------------------------------------
+;; Variant genetic codes
+
+(def codes
+  "Genetic codes a world can use, by number. Each reads a few bytes as
+  another opcode than the standard table does, the way mitochondria read
+  UGA as tryptophan instead of stop. A world that changes its code has its
+  robots and viruses recoded (see `recoding`), so they make the same
+  proteins as before; newcomers through a portal aren't, and read some of
+  their own bytes differently. Ochre is named after the E. coli strain
+  whose recoded genome turns away viruses: here the coat bytes 144-147
+  read as receptors, so a virus written in the standard code arrives with
+  no coat and can't get in, while viruses born on the spot use 148-151."
+  {0 {:name "standard" :doc "the table above" :reassign {}}
+   1 {:name "ochre" :doc "coat bytes 144-147 read as receptors"
+      :reassign (zipmap (range 144 148) (repeat 'receptor))}
+   2 {:name "mirror" :doc "map-inc and map-dec swap (bytes 32-39)"
+      :reassign (merge (zipmap (range 32 36) (repeat 'map-dec))
+                       (zipmap (range 36 40) (repeat 'map-inc)))}})
+
+(def ^:dynamic *code*
+  "The reassigned bytes in force while reading (byte -> opcode), or nil for
+  the standard code. Worlds bind it to their own code."
+  nil)
+
+(defn reassignments
+  "The reassigned bytes of code number `n` (unknown numbers are standard)."
+  [n]
+  (:reassign (get codes (long (or n 0))) {}))
+
+(defn op-of
+  "The opcode of byte `b` under the code in force (or under `code`)."
+  ([b] (op-of *code* b))
+  ([code b] (or (get code b) (opcode b))))
+
+(defn- ones [x]
+  (loop [x x n 0] (if (zero? x) n (recur (bit-and x (dec x)) (inc n)))))
+
+(defn recoding
+  "A table (256 bytes) that rewrites a genome written in code `from` so it
+  reads the same in code `to`: every byte whose opcode differs between the
+  two becomes the nearest byte (fewest bits apart) that means it in `to`.
+  Byte by byte, like a recoded genome; an operand that happens to be one
+  of those bytes changes too."
+  [from to]
+  (vec (for [b (range 256)
+             :let [op (op-of from b)]]
+         (if (= op (op-of to b))
+           b
+           (or (first (sort-by #(ones (bit-xor b %))
+                               (filter #(= op (op-of to %)) (range macro-base))))
+               b)))))
+
+(defn recode
+  "`g` (bytes, or a macro template with :_ holes) through `table`."
+  [table g]
+  (mapv #(if (int? %) (nth table %) %) g))
+
 (def operands
   "What each opcode reads after it."
   '{skip       [:any]
@@ -179,14 +237,14 @@
 ;; Decoding: bytes -> instructions
 
 (defn- arity [macros b]
-  (let [op (opcode b)]
+  (let [op (op-of b)]
     (if (= 'macro op)
       (if-let [m (get macros (- b macro-base))] (holes m) 0)
       (count (operands op)))))
 
 (defn- instruction [macros at bs]
   (let [b  (first bs)
-        op (opcode b)]
+        op (op-of b)]
     (if (= 'macro op)
       {:op 'macro :id (- b macro-base) :args (vec (rest bs)) :at at :bytes bs
        :name (:name (get macros (- b macro-base)))}

@@ -661,6 +661,27 @@ The same thing is `POST /api/lab/forecast {"env": "marsh", "runs": 5,
 "ticks": 200}` and the MCP tool `forecast`. Runs go from 2 to 8 and ticks
 from 10 to 400.
 
+## Genetic codes
+
+Each world can read a few bytes its own way, like mitochondria reading a
+stop codon as an amino acid. The parameter `:code` picks one of
+`dna/codes`: 0 is the standard table, 1 is **ochre** (named after the
+recoded E. coli that turns away viruses), where the coat bytes 144-147
+read as receptors, and 2 is **mirror**, where map-inc and map-dec swap.
+The highlands start in ochre.
+
+When a world changes its code, everything living there is recoded byte by
+byte so it makes the same proteins as before, and robots and viruses born
+there afterwards are written for the local code. Newcomers through a
+portal aren't recoded, so a virus written in the standard code reaches the
+ice moon with no coat and can't get into robots that have receptors. A
+virus that already uses the other coat bytes (148-151), as the moon's own
+do, gets through. In two local runs with a stream of viruses from a
+crowded world, ochre cut the average number infected from about 11 to 4
+in one, and made no difference in the other, where the viruses got
+through anyway. The Environments panel names a world's code when it isn't
+the standard one.
+
 ## The habitat
 
 A small world that lives on the server and is shaped by two definitions you
