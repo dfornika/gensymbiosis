@@ -77,6 +77,57 @@
 
 (def view-key "gensymbiosis-view")
 
+(defn use-token-check
+  "Asks the server whether it takes `token`, a moment after typing stops.
+  One of :blank, :checking, :accepted, :rejected, :off or :unknown."
+  [token]
+  (let [[state set-state!] (uix/use-state :blank)]
+    (uix/use-effect
+     (fn []
+       (if (str/blank? token)
+         (do (set-state! :blank) js/undefined)
+         (let [stale? (atom false)
+               timer  (js/setTimeout
+                       (fn []
+                         (-> (api/check-token token)
+                             (.then (fn [{:keys [status body]}]
+                                      (when-not @stale?
+                                        (set-state! (cond
+                                                      (not= 200 status)   :unknown
+                                                      (:accepted body)    :accepted
+                                                      (false? (:changes body)) :off
+                                                      :else               :rejected)))))
+                             (.catch (fn [_] (when-not @stale? (set-state! :unknown))))))
+                       400)]
+           (set-state! :checking)
+           (fn [] (reset! stale? true) (js/clearTimeout timer)))))
+     [token])
+    state))
+
+(def token-states
+  {:blank    [nil "muted" "no token: you can watch, not change"]
+   :checking [nil "muted" "checking..."]
+   :accepted ["✓ accepted" "ok" "the server takes this token for changes"]
+   :rejected ["✗ not accepted" "bad" "the server doesn't take this token"]
+   :off      ["changes are off" "bad" "this server has changes turned off, whatever the token"]
+   :unknown  ["can't check" "bad" "couldn't reach the server to check the token"]})
+
+(defui token-box [{:keys [token set-token!]}]
+  (let [[shown? set-shown!] (uix/use-state false)
+        state               (use-token-check token)
+        [label cls title]   (token-states state)]
+    ($ :<>
+       ($ :label {:style {:margin 0}} "Token")
+       ($ :input {:type (if shown? "text" "password") :value token :aria-label "Token"
+                  :placeholder "needed to change anything" :autoComplete "off" :spellCheck false
+                  :style {:width "16rem"} :on-change (on-text set-token!)})
+       ($ :button {:class "quiet" :aria-label (if shown? "Hide token" "Show token")
+                   :aria-pressed shown? :title (if shown? "Hide the token" "Show the token as plain text")
+                   :on-click #(set-shown! not)}
+          (if shown? "Hide" "Show"))
+       ($ :span {:class (str "token-status " cls) :role "status" :aria-label "Token status" :title title}
+          (or label (when (= state :checking) "…"))))))
+
 (defui header-bar [{:keys [live? token set-token! view set-view!]}]
   ($ :header
      ($ :h1 "gensymbiosis")
@@ -88,9 +139,7 @@
              label)))
      ($ :span {:class (if live? "ok" "bad")} (if live? "● live" "○ reconnecting"))
      ($ :span {:class "spacer"})
-     ($ :label {:style {:margin 0}} "Token")
-     ($ :input {:type "password" :value token :aria-label "Token" :placeholder "needed to change anything"
-                :style {:width "16rem"} :on-change (on-text set-token!)})))
+     ($ token-box {:token token :set-token! set-token!})))
 
 (defui def-list [{:keys [defs selected on-select]}]
   ($ :section

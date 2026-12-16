@@ -109,16 +109,28 @@
               ($ :pre text))))
        ($ :div {:ref end-ref}))))
 
+(def server-code-key "gensymbiosis-server-code")
+
+(defn- saved-server-code []
+  (or (try (.getItem js/localStorage server-code-key) (catch :default _ nil))
+      (:code (first examples/examples))))
+
 (defui server-pane []
   (let [{:keys [connected? authed? message]} (use-atom wire/!wire)
-        [code set-code!] (uix/use-state (:code (first examples/examples)))
+        [code set-code*!] (uix/use-state saved-server-code)
+        set-code! (fn [c]
+                    ;; Kept across tab switches and reloads.
+                    (try (.setItem js/localStorage server-code-key c) (catch :default _ nil))
+                    (set-code*! c))
         send! #(wire/eval! code)]
     ($ :div {:class "server-pane"}
-       ($ :p {:class "cell-meta muted"}
+       ($ :p {:class (str "cell-meta " (if (and connected? (not authed?) message) "bad" "muted"))
+              :data-testid "server-status"}
           (cond
             (not connected?) "Not connected to the server; trying again."
-            authed? "Clojure here runs on the server with real eval. (help) lists the helpers."
-            :else (or message "Enter the token at the top to send code to the server.")))
+            authed? "Token accepted. Clojure here runs on the server with real eval. Help lists the helpers."
+            message (str "The server didn't take the token (" message "). Check it at the top.")
+            :else "Enter the token at the top to send code to the server."))
        ($ :select {:aria-label "Examples"
                    :value ""
                    :on-change (fn [^js e]
@@ -130,7 +142,12 @@
                        examples/examples))
        ($ editor {:value code :on-change set-code! :on-run send!})
        ($ :div {:class "row"}
-          ($ :button {:on-click send! :disabled (not authed?)} "Send to server")
+          ($ :button {:on-click send! :disabled (not authed?)
+                      :title (if authed? "Run this on the server" "Needs an accepted token")}
+             "Send to server")
+          ($ :button {:class "quiet" :disabled (not authed?) :on-click #(wire/eval! "(help)")
+                      :title "List the server's helpers in the console"}
+             "Help")
           ($ :button {:class "quiet" :on-click console/clear!} "Clear console")
           ($ :span {:class "muted"} "Ctrl/⌘-Enter sends"))
        ($ console-log))))

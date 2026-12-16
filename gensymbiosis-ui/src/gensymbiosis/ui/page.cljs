@@ -51,12 +51,13 @@
     ($ :span {:class "muted fps" :data-testid "fps"} (str n " fps"))))
 
 (defui link-status []
-  (let [{:keys [connected? authed? version]} (code-view/use-atom wire/!wire)]
+  (let [{:keys [connected? authed? message version]} (code-view/use-atom wire/!wire)]
     ($ :span {:class "muted link" :data-testid "link"
               :title (str "The server's shared program is at version " version)}
        (cond
          (not connected?) "○ offline: this page runs on its own"
          authed? "● linked: edits go to every open page"
+         message "● watching: the server didn't take the token"
          :else "● watching: enter the token to share edits"))))
 
 (defui toolbar [{:keys [code-open? set-code-open!]}]

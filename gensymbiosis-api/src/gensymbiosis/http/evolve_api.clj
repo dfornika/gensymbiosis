@@ -82,6 +82,17 @@
 (defn routes [{:keys [config genome store]}]
   (let [gate (wrap-writes (:evolve config))]
     [["/api" {:tags #{"evolve"}}
+      ["/token"
+       {:get {:summary "Would this server take the bearer token for changes?"
+              :description (str "Always 200, so a wrong token isn't an error in the browser: "
+                                "{accepted, changes} where changes says whether this server allows changes at all.")
+              :handler (fn [request]
+                         (let [{:keys [enabled? token]} (:evolve config)
+                               auth (get-in request [:headers "authorization"] "")]
+                           {:status 200
+                            :body {:changes (boolean enabled?)
+                                   :accepted (boolean (and enabled? (seq token)
+                                                           (constant-time= auth (str "Bearer " token))))}}))}}]
       ["/defs"
        {:get {:summary "All definitions with their versions"
               :handler (fn [_] {:status 200 :body (evolve/describe genome)})}}]

@@ -22,6 +22,12 @@
 
 (defn defs [] (request "GET" "/api/defs"))
 
+(defn check-token
+  "Does the server take `token` for changes? Resolves to a response whose
+  body is {:accepted bool :changes bool}."
+  [token]
+  (request "GET" "/api/token" {:token token}))
+
 (defn log [] (request "GET" "/api/log"))
 
 (defn changes
