@@ -263,7 +263,7 @@ try {
       await page.waitForTimeout(150);
     }
     check(await card.isVisible(), 'clicking a robot opens its profile');
-    const name = await card.getByRole('heading').innerText();
+    const name = await card.getByRole('heading').textContent();
     check(/^[A-Z][a-z]+$/.test(name), `and it has a name (${name})`);
     await card.getByRole('button', { name: 'Rename' }).click();
     await card.getByLabel('New name').fill('Biscuit');
