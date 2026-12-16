@@ -179,6 +179,10 @@ handful of cells of Clojure, evaluated in order by
 [SCI](https://github.com/babashka/sci) in the browser. Its world is a
 [DataScript](https://github.com/tonsky/datascript) database, PixiJS draws
 it, and Tone.js plays the notes it asks for once you press Sound on.
+The world the canvas shows makes a few sounds of its own too: a falling
+chord at nightfall, a rising one at dawn, a run of high notes when it
+learns a word in its dreams, and a low note when many robots fall ill at
+once.
 
 The program defines a few names the page looks for: `schema`, `controls`
 (the sliders), `(setup settings)`, `(step db frame)` and `(tap db frame)`,

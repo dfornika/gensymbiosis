@@ -11,7 +11,9 @@
   linking, moving and rewriting portals needs the token."
   (:require [cljs.reader]
             [gensymbiosis.ui.page.console :as console]
-            [gensymbiosis.ui.page.engine :as engine]))
+            [gensymbiosis.ui.page.cues :as cues]
+            [gensymbiosis.ui.page.engine :as engine]
+            [gensymbiosis.ui.page.sound :as sound]))
 
 (def adopted-key
   "Which shared program this browser last took on: {:epoch :version}."
@@ -82,7 +84,10 @@
                                        :history (cljs.reader/read-string (get m "history"))})
                   (catch :default _ nil))
       "environments" (try
-                       (engine/set-environments! (cljs.reader/read-string (get m "view")))
+                       (let [old @engine/!environments
+                             new (cljs.reader/read-string (get m "view"))]
+                         (engine/set-environments! new)
+                         (sound/play! (cues/cues old new)))
                        (catch :default _ nil))
       "reset"   (do (engine/reset-here!)
                     (console/add! :note "the server reset every page"))
