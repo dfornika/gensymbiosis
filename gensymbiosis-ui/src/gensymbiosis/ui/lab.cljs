@@ -10,6 +10,7 @@
             [clojure.string :as str]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.lab :as lab]
+            [gensymbiosis.life.modules :as modules]
             [gensymbiosis.life.sprites :as sprites]
             [gensymbiosis.ui.api :as api]
             [gensymbiosis.ui.page.engine :as engine]
@@ -343,7 +344,15 @@
              ($ :button {:class "quiet" :aria-pressed tree? :disabled (< (count sample) 2)
                          :title "Show the sample as a family tree, by how alike their genomes are"
                          :on-click #(set-tree! (not tree?))}
-                (if tree? "List" "Tree")))
+                (if tree? "List" "Tree"))
+             ($ :select {:aria-label "Classic virus" :value ""
+                         :title "Put a classic virus on the bench, to try it in the sandbox or release it"
+                         :on-change #(let [k (keyword (.. % -target -value))]
+                                       (when-let [{:keys [doc]} (get modules/classics k)]
+                                         (pick! {:id (name k) :kind :virus :classic doc
+                                                 :genome (get modules/classic-genomes k)})))}
+                ($ :option {:value ""} "classics…")
+                (for [k (keys modules/classics)] ($ :option {:key (name k) :value (name k)} (name k)))))
           (if tree?
             ($ family-tree {:sample sample :selected selected :on-select pick!})
             ($ sample-list {:sample sample :selected selected :on-select pick! :query (when ok? genome)})))
@@ -357,9 +366,11 @@
                   ($ :div
                      ($ :strong (:id selected))
                      ($ :div {:class "muted"}
-                        (str (name (:kind selected)) " from " env
+                        (if (:classic selected)
+                          (str "a classic virus: " (:classic selected))
+                          (str (name (:kind selected)) " from " env
                              (when (:parent selected) (str ", child of " (:parent selected)))
-                             (when (:provirus selected) ", carrying a provirus")))
+                             (when (:provirus selected) ", carrying a provirus"))))
                      ($ :div (if ok?
                                (str (count genome) " bytes" (when edited? " (edited)"))
                                ($ :span {:class "bad"} (:error genome))))))

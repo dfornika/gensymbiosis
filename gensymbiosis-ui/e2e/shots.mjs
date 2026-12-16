@@ -133,6 +133,10 @@ try {
     await page.getByRole('button', { name: 'Try in sandbox' }).click();
     await page.waitForTimeout(3000);
     await shot('08-lab-virus', 'a marsh virus on the bench, let loose in the sandbox');
+    await page.getByLabel('Classic virus').selectOption('imp');
+    await page.getByRole('button', { name: 'Try in sandbox' }).click();
+    await page.waitForTimeout(3000);
+    await shot('08a-lab-classic', 'the imp, a classic virus, let loose in the sandbox');
     await page.getByLabel('Kind', { exact: true }).selectOption('');
     await sample.getByRole('button').first().waitFor({ timeout: 15000 });
     await page.getByRole('button', { name: 'Tree', exact: true }).click();
