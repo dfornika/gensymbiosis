@@ -154,7 +154,7 @@
 
 (defui env-detail [{:keys [env view authed?]}]
   (let [{:keys [id about census history strains top params food running]} env
-        {:keys [S I R viruses genes energy tick]} census
+        {:keys [S I R viruses genes bytes energy tick]} census
         canvas (:canvas view)
         outs   (filter #(= id (:from %)) (:links view))
         ins    (filter #(= id (:to %)) (:links view))]
@@ -172,7 +172,8 @@
        (when about ($ :p {:class "env-about"} about))
        ($ :div {:class "env-numbers"}
           (for [[label v colour] [["S" S "#66bb6a"] ["I" I "#ef5350"] ["R" R "#64b5f6"] ["viruses" viruses "#ce93d8"]
-                                  ["strains" strains nil] ["genes" genes nil] ["energy" energy nil] ["tick" tick nil]]]
+                                  ["strains" strains nil] ["proteins" genes nil] ["bytes" bytes nil]
+                                  ["energy" energy nil] ["tick" tick nil]]]
             ($ :span {:key label}
                ($ :b {:style (when colour {:color colour})} (str v))
                " " label)))
@@ -180,9 +181,10 @@
        (when (seq top)
          ($ :div {:class "env-strains"}
             ($ :div {:class "env-sub"} "Commonest strains")
-            (for [{:keys [genome share]} top]
-              ($ :div {:key genome :class "env-strain" :title genome}
-                 ($ :span {:class "share"} (pct share)) " " ($ :code genome)))))
+            (for [{:keys [genome proteins share]} top]
+              ($ :div {:key genome :class "env-strain" :title (str genome "\n" proteins)}
+                 ($ :span {:class "share"} (pct share)) " " ($ :code genome)
+                 (when proteins ($ :div {:class "env-proteins"} proteins))))))
        ($ :div {:class "env-sub"}
           (str (if food "Own food" "Default food (0 to 19)")
                (when (seq params) (str "; overrides " (pr-str params)))))

@@ -4,6 +4,7 @@
   program, are in gensymbiosis.page.cells, shared with the server.)"
   (:require [datascript.core :as d]
             [gensymbiosis.page.cells :as cells]
+            [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.genes :as genes]
             [sci.core :as sci]))
 
@@ -38,12 +39,15 @@
    'db-with d/db-with 'empty-db d/empty-db 'tempid d/tempid})
 
 (def life-ns
-  "The server's gene code, for the page to use on the organisms that come
-  out of its portals."
-  {'express genes/express 'splice genes/splice 'mutate genes/mutate
-   'crossover genes/crossover 'random-gene genes/random-gene
-   'dud? genes/dud? 'similarity genes/similarity 'describe genes/describe
-   'excise genes/excise})
+  "The server's genome code, for the page to use on the organisms that
+  come out of its portals: their genomes are bytes (gensymbiosis.life.dna),
+  read into proteins; express runs enzymes (gensymbiosis.life.genes)."
+  {'translate dna/translate 'proteins dna/proteins 'traits dna/traits
+   'listing dna/listing 'disassemble dna/disassemble 'assemble dna/assemble
+   'hex dna/hex 'boundaries dna/boundaries 'orfs dna/orfs
+   'mutate dna/mutate 'crossover dna/crossover 'similarity dna/similarity
+   'splice dna/splice 'excise dna/excise 'express genes/express
+   'random-gene genes/random-gene 'dud? genes/dud? 'describe genes/describe})
 
 (def page-names
   "Every helper the engine puts in `page`. A context made without the

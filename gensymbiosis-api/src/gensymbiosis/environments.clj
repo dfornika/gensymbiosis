@@ -23,6 +23,7 @@
   (:require [clojure.core.async :as a]
             [clojure.string :as str]
             [clojure.tools.logging :as log]
+            [gensymbiosis.life.dna :as dna]
             [gensymbiosis.world :as world])
   (:import [clojure.lang LineNumberingPushbackReader]
            [java.io StringReader]
@@ -340,7 +341,8 @@
                    :history (mapv (juxt :S :I :R :viruses) (take-last view-points (:history s)))
                    :strains (:distinct st)
                    :top     (mapv #(-> % (select-keys [:share :free :infecting])
-                                       (assoc :genome (pr-str (:genome %))))
+                                       (assoc :genome (dna/hex (:genome %))
+                                              :proteins (pr-str (dna/proteins (:genome %)))))
                                   (:strains st))}))})
 
 (defn on-view!

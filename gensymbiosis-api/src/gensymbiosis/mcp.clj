@@ -9,6 +9,8 @@
   (:require [gensymbiosis.environments :as environments]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
+            [gensymbiosis.life.cpu :as cpu]
+            [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.genes :as genes]
             [gensymbiosis.playground :as playground]
             [gensymbiosis.starters :as starters]
@@ -19,7 +21,7 @@
   "Newest first. We answer with the client's version when we know it."
   ["2025-11-25" "2025-06-18" "2025-03-26"])
 
-(def server-info {:name "gensymbiosis" :version "0.8.0"})
+(def server-info {:name "gensymbiosis" :version "0.9.0"})
 
 (def instructions
   (str "gensymbiosis is a running Clojure service whose behaviour lives in named definitions. "
@@ -40,17 +42,23 @@
        "The canvas has portals: motes that fall into one travel here as data, go through its guarded "
        "function, and come back out changed; (portal-list), (add-portal! kind), (connect! from to) and "
        "(throw! id motes) play with them. "
-       "Last, and liveliest: a world of hosts and (computer) viruses runs on the server all the time, "
-       "a software artificial-life simulation. Every organism has a genome, a vector of genes; each gene "
-       "is a small list like (map (+ 3)) or (tag odd? :virion) that stands for a transducer, and the genome "
-       "is expressed by composing them in order over a batch of numbers. Numbers in the food band feed a "
-       "host, :divide makes it reproduce with mutation, and viral genes spliced into a host make :virion, "
-       "new viruses. Hosts are S, I or R. Genomes travel as EDN text. `census` shows how it's going, "
+       "Last, and liveliest: a world of robots (hosts) and computer viruses runs on the server all the time, "
+       "a software artificial-life simulation. Every organism has a genome of bytes (sent as hex). At birth "
+       "a ribosome reads it, like a CPU: start and stop opcodes mark genes, and each gene makes proteins. "
+       "Enzymes are small lists like (map (+ 3)) or (tag odd? :virion) that stand for transducers, composed "
+       "in order over a batch of numbers each tick: numbers in the food band feed a host. Structural proteins "
+       "are body parts, receptors, viral coats (a coat must fit a receptor to get in), antivirus signatures, "
+       "fidelity and integrase. Programs like (program (ld energy) (cmpi 22) (blt 2) (ldi 1) (st divide)) "
+       "run each tick on the robot's CPU, reading sensors and writing motors (eat, move, divide, shed, rest). "
+       "Viral bytes written into a host make viral proteins there, and new viruses. Hosts are S, I or R. "
+       "Genomes can be given as hex, as bytes, as assembly (a vector like [(gene (map (+ 6)) (receptor 3)) "
+       "(macro reproduce 22)]) or as a vector of enzymes; `disassemble` turns bytes back into assembly. "
+       "`census` shows how it's going, "
        "`wait` lets some ticks pass and shows what changed (use it after an intervention), `strains` "
        "lists the viral genomes going round, "
        "`sample` and `organism` let you look closely (with ancestry; the recently dead too), `phylogeny` draws the family "
        "tree in Newick, `express` tries a genome on numbers "
-       "without touching the world, and `release`, `vaccinate`, `cull` and `life_params` change it. "
+       "without touching the world, `disassemble` reads one, and `release`, `vaccinate`, `cull` and `life_params` change it. "
        "Organisms also leave through portals onto open pages and come back. "
        "There are several environments, each its own world with its own numbers and food, defined by a "
        "small Clojure namespace you can rewrite (`environments`, `environment`, `define_environment`), "
@@ -144,7 +152,7 @@
 
    {:name "census"
     :description (str "How the world of hosts and viruses is doing now: hosts by state (S susceptible, "
-                      "I infected, R recovered and immune), free viruses, mean genes and energy per host, "
+                      "I infected, R recovered and immune), free viruses, mean proteins (genes), bytes and energy per host, "
                       "and the same counts for recent ticks (oldest first) so you can see the epidemic's shape.")
     :inputSchema {:type "object"
                   :properties {:ticks {:type "integer" :minimum 0 :maximum 240
@@ -168,8 +176,8 @@
     :annotations {:readOnlyHint true}}
 
    {:name "sample"
-    :description (str "Organisms picked at random, as data: id, kind, state, genome (EDN text), energy, "
-                      "parent, and for an infected host the viral genes in it. Like taking swabs.")
+    :description (str "Organisms picked at random, as data: id, kind, state, genome (hex), its proteins (EDN text), "
+                      "energy, parent, and for an infected host the viral bytes in it. Like taking swabs.")
     :inputSchema {:type "object"
                   :properties {:kind {:type "string" :enum ["host" "virus"]}
                                :state {:type "string" :enum ["S" "I" "R"]}
@@ -177,22 +185,36 @@
     :annotations {:readOnlyHint true}}
 
    {:name "organism"
-    :description (str "One organism by id (like h12 or v40), with its line of ancestors back as far as the world "
+    :description (str "One organism by id (like h12 or v40): its genome as hex and as a disassembly listing, the "
+                      "proteins its ribosome made, and its line of ancestors back as far as the world "
                       "remembers. Recently dead or departed organisms are kept too, with alive false, the tick they "
                       "died and why (starved, old age, infected a host, expired, culled, left through a portal...).")
     :inputSchema {:type "object" :properties {:id {:type "string"}} :required ["id"]}
     :annotations {:readOnlyHint true}}
 
    {:name "express"
-    :description (str "Run numbers through a genome, as a host would each tick, and see what comes out "
-                      "(and how many steps it took). A lab bench: the world doesn't change. Numbers from "
+    :description (str "Read a genome with the ribosome and run numbers through its enzymes, as a host would each "
+                      "tick, and see what comes out (and how many steps it took), with its bytes, its proteins and "
+                      "one run of its programs (motors written, from a robot with 20 energy that ate 4 last tick). "
+                      "A lab bench: the world doesn't change. Numbers from "
                       genes/limit " down are kept; tokens are :divide and :virion.")
     :inputSchema {:type "object"
                   :properties {:genome {:type "string"
-                                        :description "EDN text of a vector of genes, e.g. \"[(map (+ 5)) (tag (> 12) :divide)]\"."}
+                                        :description (str "Hex bytes (\"04 28 05 0c\"), or EDN: assembly such as "
+                                                          "\"[(gene (map (+ 5)) (tag (> 12) :divide)) (macro reproduce 22)]\", "
+                                                          "or a plain vector of enzymes such as \"[(map (+ 5))]\".")}
                                :inputs {:type "array" :items {:type "integer"} :maxItems 64
                                         :description "Default: 8 random numbers from 0 to 19, as the world gives."}}
                   :required ["genome"]}
+    :annotations {:readOnlyHint true}}
+
+   {:name "disassemble"
+    :description (str "A genome as a disassembly listing (offset, bytes, assembly; a dot marks bytes outside any "
+                      "gene), its genes, the proteins the ribosome makes from it, and assembly you can edit and "
+                      "pass to `release` or `express`. Give an organism's id, or a genome. Also the macro table.")
+    :inputSchema {:type "object"
+                  :properties {:id {:type "string" :description "An organism, alive or recently dead."}
+                               :genome {:type "string" :description "Hex bytes, or EDN assembly or enzymes."}}}
     :annotations {:readOnlyHint true}}
 
    {:name "phylogeny"
@@ -205,17 +227,19 @@
     :annotations {:readOnlyHint true}}
 
    {:name "release"
-    :description "Put a new host or virus with the given genome into the world. Returns it."
+    :description (str "Put a new host or virus with the given genome into the world. Returns it. Hosts need "
+                      "a program or a (tag ... :divide) to reproduce, and receptors to be infected (and fed better); "
+                      "viruses need a coat that fits a receptor. `disassemble` a living one to start from.")
     :inputSchema {:type "object"
                   :properties {:kind {:type "string" :enum ["host" "virus"]}
-                               :genome {:type "string" :description "EDN text of a vector of genes."}}
+                               :genome {:type "string" :description "Hex bytes, or EDN assembly or enzymes."}}
                   :required ["kind" "genome"]}}
 
    {:name "vaccinate"
     :description (str "Give a share of the hosts an immune memory of a virus, as if they'd had it. Hosts "
-                      "stay immune to viruses with enough genes in common. Returns how many hosts.")
+                      "stay immune to viruses with enough bytes in common. Returns how many hosts.")
     :inputSchema {:type "object"
-                  :properties {:virus {:type "string" :description "A virus's id, or EDN text of a genome."}
+                  :properties {:virus {:type "string" :description "A virus's id, or a genome (hex, or EDN)."}
                                :share {:type "number" :minimum 0 :maximum 1}}
                   :required ["virus" "share"]}}
 
@@ -286,7 +310,8 @@
     :annotations {:destructiveHint true}}])
 
 (def ^:private life-tools
-  #{"census" "wait" "strains" "sample" "organism" "phylogeny" "release" "vaccinate" "cull" "life_params"})
+  #{"census" "wait" "strains" "sample" "organism" "disassemble" "phylogeny" "release" "vaccinate" "cull"
+    "life_params"})
 
 (def tools
   "The tools, with an optional `env` on every one that looks at or changes
@@ -327,26 +352,47 @@
     (f)
     (habitat/await-snapshot hab #(> (:version %) v) 1000)))
 
+(defn- hexish [g] (if (dna/byte-genome? g) (dna/hex g) (pr-str g)))
+
 (defn- life-data
-  "An organism for an agent to read: genes as EDN text, since JSON has no
-  lists or symbols."
+  "An organism for an agent to read: bytes as hex and proteins as EDN
+  text, since JSON has no lists or symbols."
   [o]
   (cond-> o
-    (:genome o)    (update :genome pr-str)
-    (:memory o)    (update :memory #(mapv pr-str %))
-    (:infection o) (update-in [:infection :genes] pr-str)
+    (:genome o)    (-> (update :genome hexish)
+                       (assoc :proteins (pr-str (dna/proteins (vec (:genome o))))))
+    (:memory o)    (update :memory #(mapv hexish %))
+    (:infection o) (update-in [:infection :genes] hexish)
     (:kind o)      (update :kind name)
     (:state o)     (update :state name)))
 
-(def ^:private census-columns ["tick" "hosts" "S" "I" "R" "viruses" "genes" "energy"])
-(def ^:private census-row (juxt :tick :hosts :S :I :R :viruses :genes :energy))
+(def ^:private census-columns ["tick" "hosts" "S" "I" "R" "viruses" "genes" "bytes" "energy"])
+(def ^:private census-row (juxt :tick :hosts :S :I :R :viruses :genes :bytes :energy))
 
-(defn- read-genome [text]
-  (if-not (string? text)
-    {:error "genome must be EDN text, like \"[(map inc) (tag odd? :divide)]\""}
-    (try (let [g (binding [*read-eval* false] (read-string text))]
-           (if (sequential? g) {:genome (vec g)} {:error "a genome is a vector of genes"}))
-         (catch Exception e {:error (str "not EDN: " (ex-message e))}))))
+(defn- read-genome
+  "-> {:genome bytes} or {:error ...}"
+  ([text] (read-genome text dna/default-macros))
+  ([text macros]
+   (if-not (string? text)
+     {:error "genome must be text: hex bytes, or EDN assembly such as \"[(gene (map inc) (tag odd? :divide))]\""}
+     (let [g (dna/as-bytes text macros)]
+       (cond
+         (map? g) g
+         (> (count g) dna/max-bytes) {:error (str "a genome is at most " dna/max-bytes " bytes")}
+         :else {:genome g})))))
+
+(defn genome-report
+  "What an agent wants to see of a genome: the bytes, the listing, the
+  genes, the proteins and editable assembly."
+  [g macros]
+  (let [{:keys [proteins steps spent?]} (dna/translate g {:macros macros})]
+    {:bytes    (dna/hex g)
+     :length   (count g)
+     :listing  (dna/listing g macros)
+     :genes    (mapv (fn [[a b]] {:from a :to b}) (dna/orfs g macros))
+     :proteins (mapv pr-str proteins)
+     :translation {:steps steps :spent spent?}
+     :assembly (pr-str (dna/disassemble-asm g macros))}))
 
 (declare call-tool*)
 
@@ -460,7 +506,10 @@
       "strains"
       (if-let [w (:world ctx)]
         {:data (update (world/strains (world/state w) (max 1 (min 100 (or (:n args) 10))))
-                       :strains (fn [rows] (mapv #(update % :genome pr-str) rows)))}
+                       :strains (fn [rows] (mapv #(-> %
+                                                      (update :genome dna/hex)
+                                                      (assoc :proteins (pr-str (dna/proteins (:genome %)))))
+                                                 rows)))}
         {:data {:error "no world"} :error? true})
 
       "sample"
@@ -474,23 +523,56 @@
       "organism"
       (if-let [o (some-> (:world ctx) (world/organism (str (:id args))))]
         {:data (-> (life-data o)
+                   (cond-> (dna/byte-genome? (:genome o))
+                     (assoc :listing (dna/listing (:genome o) (world/macros (world/state (:world ctx))))))
                    (update :ancestors (fn [as] (mapv #(cond-> % (:kind %) (update :kind name)) as))))}
         {:data {:error (str "no organism " (pr-str (:id args)) " (not alive, and not among the recently dead)")} :error? true})
 
       "express"
-      (let [{:keys [genome error]} (read-genome (:genome args))
+      (let [macros (or (some-> (:world ctx) world/state world/macros) dna/default-macros)
+            {:keys [genome error]} (read-genome (:genome args) macros)
             inputs (or (:inputs args) (vec (repeatedly 8 #(rand-int 20))))]
         (cond
           error {:data {:error error} :error? true}
           (not (and (sequential? inputs) (every? int? inputs) (<= (count inputs) 64)))
           {:data {:error "inputs must be at most 64 whole numbers"} :error? true}
           :else
-          (let [r (genes/express genome inputs)]
-            {:data {:inputs inputs
-                    :out    (mapv #(if (keyword? %) (str %) %) (:out r))
-                    :steps  (:steps r)
-                    :spent  (:spent? r)
-                    :duds   (mapv pr-str (filter genes/dud? genome))}})))
+          (let [ps  (dna/proteins genome macros)
+                t   (dna/traits ps)
+                r   (genes/express (:enzymes t) inputs)
+                cpu (when (seq (:programs t))
+                      (let [{:keys [mem steps]} (cpu/run (:programs t)
+                                                         (merge (zipmap cpu/sensors (repeat 0))
+                                                                '{energy 20 food 4 eat 8}
+                                                                (zipmap '[move divide shed rest] (repeat 0))))]
+                        {:motors (into {} (map (fn [k] [k (get mem k 0)])) cpu/motors) :steps steps}))]
+            {:data (cond-> {:bytes    (dna/hex genome)
+                            :proteins (mapv pr-str ps)
+                            :inputs   inputs
+                            :out      (mapv #(if (keyword? %) (str %) %) (:out r))
+                            :steps    (:steps r)
+                            :spent    (:spent? r)
+                            :receptors (vec (sort (:receptors t)))
+                            :coats    (vec (sort (:coats t)))}
+                     cpu (assoc :cpu (update cpu :motors update-keys str)))})))
+
+      "disassemble"
+      (let [w      (:world ctx)
+            macros (or (some-> w world/state world/macros) dna/default-macros)
+            from-id (when-let [id (:id args)]
+                      (some-> w (world/organism (str id)) :genome vec))
+            {:keys [genome error]} (cond
+                                     from-id {:genome from-id}
+                                     (:id args) {:error (str "no organism " (pr-str (:id args)))}
+                                     (:genome args) (read-genome (:genome args) macros)
+                                     :else {:error "give an organism's id or a genome"})]
+        (if error
+          {:data {:error error} :error? true}
+          {:data (assoc (genome-report genome macros)
+                        :macros (mapv (fn [[id {:keys [name doc] :as m}]]
+                                        {:byte (+ dna/macro-base id) :name (str name) :doc doc
+                                         :holes (count (filter #{:_} (:bytes m)))})
+                                      (sort-by key macros)))}))
 
       "phylogeny"
       (if-let [w (:world ctx)]
@@ -500,7 +582,8 @@
         {:data {:error "no world"} :error? true})
 
       "release"
-      (let [{:keys [genome error]} (read-genome (:genome args))
+      (let [{:keys [genome error]} (read-genome (:genome args)
+                                                (or (some-> (:world ctx) world/state world/macros) dna/default-macros))
             r (cond
                 error error
                 (nil? (:world ctx)) "no world"

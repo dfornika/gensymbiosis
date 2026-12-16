@@ -2,6 +2,8 @@
   "The world of hosts and viruses that lives on the server."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
+            [gensymbiosis.life.dna :as dna]
+            [gensymbiosis.life.modules :as modules]
             [gensymbiosis.life.schema :as schema]
             [gensymbiosis.world :as world]))
 
@@ -34,6 +36,7 @@
         bad {:id "h900002" :kind :host :genome '[(eval (System/exit 0))]}
         r  (world/arrive! w "p1" [h bad h])]
     (is (= ["h900001"] (:arrived r)) "once, however often it's sent")
+    (is (dna/byte-genome? (get-in (world/state w) [:hosts "h900001" :genome])) "genes from before bytes become bytes")
     (is (= 1 (count (:refused r))))
     (is (= "p1" (:via (get-in (world/state w) [:hosts "h900001"]))))
     (testing "and leave through them"
@@ -110,3 +113,93 @@
         (is (= (count (filter :infection (vals (:hosts s)))) infected))
         (is (= distinct (count strains)))
         (is (= (+ viruses infected) (reduce + (map #(+ (:free %) (:infecting %)) strains))))))))
+
+(deftest robots-are-read-from-bytes
+  (let [w (world/create)
+        s (world/state w)]
+    (testing "every organism's genome is bytes, read into proteins at birth"
+      (is (every? (comp dna/byte-genome? :genome) (concat (vals (:hosts s)) (vals (:viruses s)))))
+      (is (every? #(= (:proteins %) (dna/proteins (:genome %))) (vals (:hosts s)))))
+    (testing "the starters have programs, receptors and bodies"
+      (let [h (some #(when (seq (get-in % [:traits :programs])) %) (vals (:hosts s)))]
+        (is (seq (get-in h [:traits :receptors])))
+        (is (seq (get-in h [:traits :parts])))))
+    (testing "saves keep the bytes, not the proteins"
+      (let [saved (world/saveable s)]
+        (is (not-any? :proteins (vals (:hosts saved))))
+        (let [w2 (world/create)]
+          (world/restore! w2 (read-string (pr-str saved)))
+          (is (= (:proteins (first (vals (:hosts s))))
+                 (:proteins (get-in (world/state w2) [:hosts (key (first (:hosts s)))])))))))
+    (testing "a world saved before bytes comes back as bytes"
+      (let [old {:tick 5 :next 100 :params {} :viruses {}
+                 :hosts {"h1" {:id "h1" :kind :host :genome '[(map (+ 5)) (tag (> 12) :divide)]
+                               :energy 10.0 :age 1 :state :S :memory ['[(tag odd? :virion)]]}}}
+            w2  (world/create)]
+        (world/restore! w2 old)
+        (let [h (get-in (world/state w2) [:hosts "h1"])]
+          (is (dna/byte-genome? (:genome h)))
+          (is (= '[(map (+ 5)) (tag (> 12) :divide)] (:proteins h)))
+          (is (every? dna/byte-genome? (:memory h))))))))
+
+(deftest a-program-runs-the-robot
+  (let [w (world/create)]
+    (swap! (:state w) assoc :hosts {} :viruses {})
+    (world/set-params! w {:min-hosts 0 :spillover 100000 :mate 0 :mutation 0})
+    (testing "a host whose only way to divide is its program divides"
+      (let [h (world/release! w :host '[(gene (map (mod 10)) (map (+ 10)))
+                                        (macro reproduce 18)])]
+        (swap! (:state w) assoc-in [:hosts (:id h) :energy] 30.0)
+        (world/tick! w)
+        (is (= 2 (count (:hosts (world/state w)))))))
+    (testing "and one without a way to divide doesn't"
+      (swap! (:state w) assoc :hosts {})
+      (let [h (world/release! w :host '[(gene (map (mod 10)) (map (+ 10)))])]
+        (swap! (:state w) assoc-in [:hosts (:id h) :energy] 30.0)
+        (world/tick! w)
+        (is (= 1 (count (:hosts (world/state w)))))))
+    (testing "resting eats nothing"
+      (swap! (:state w) assoc :hosts {})
+      (let [h (world/release! w :host '[(gene (map (mod 10)) (map (+ 10)) (ldi 1) (st rest))])]
+        (world/tick! w)
+        (is (zero? (get-in (world/state w) [:hosts (:id h) :fed])))))))
+
+(deftest viruses-need-a-coat-that-fits
+  (let [w (world/create)]
+    (swap! (:state w) assoc :hosts {} :viruses {})
+    (world/set-params! w {:min-hosts 0 :spillover 100000 :contact 1.0 :recovery 0 :virus-mutation 0})
+    (let [h3 (world/release! w :host '[(gene (map (mod 10)) (map (+ 10)) (receptor 3))])]
+      (testing "a coat that doesn't fit doesn't get in"
+        (world/release! w :virus '[(gene (coat 12) (tag odd? :virion))])
+        (dotimes [_ 5] (world/tick! w))
+        (is (= :S (get-in (world/state w) [:hosts (:id h3) :state]))))
+      (testing "one that fits (one bit off) does, and its bytes are written in between genes"
+        (let [v (world/release! w :virus '[(gene (coat 2) (tag odd? :virion))])]
+          (dotimes [_ 5] (world/tick! w))
+          (let [h (get-in (world/state w) [:hosts (:id h3)])]
+            (is (= :I (:state h)))
+            (is (some #{'(coat 2)} (:proteins h)) "it makes the virus's proteins")
+            (is (some #{'(receptor 3)} (:proteins h)) "and its own still")
+            (is (dna/find-segment (:genome h) (:genome v)))))))
+    (testing "a signature stops a virus"
+      (swap! (:state w) assoc :hosts {} :viruses {})
+      (let [h (world/release! w :host [(list 'gene '(map (mod 10)) '(map (+ 10)) '(receptor 3)
+                                             (cons 'signature modules/worm-signature))])]
+        (world/release! w :virus (:worm modules/virus-genomes))
+        (dotimes [_ 5] (world/tick! w))
+        (is (= :S (get-in (world/state w) [:hosts (:id h) :state])))
+        (is (empty? (:viruses (world/state w))) "the virus is stopped")))))
+
+(deftest integrase-stays
+  (let [w (world/create)]
+    (swap! (:state w) assoc :hosts {} :viruses {})
+    (world/set-params! w {:min-hosts 0 :spillover 100000 :contact 1.0 :recovery 0 :virus-mutation 0})
+    (let [h (world/release! w :host '[(gene (map (mod 10)) (map (+ 10)) (receptor 5))])
+          v (world/release! w :virus (:rootkit modules/virus-genomes))]
+      (dotimes [_ 3] (world/tick! w))
+      (is (= :I (get-in (world/state w) [:hosts (:id h) :state])))
+      (world/set-params! w {:recovery 1.0})
+      (world/tick! w)
+      (let [h (get-in (world/state w) [:hosts (:id h)])]
+        (is (= :R (:state h)) "it recovers")
+        (is (dna/find-segment (:genome h) (:genome v)) "but the virus stays in its genome")))))

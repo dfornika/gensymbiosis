@@ -51,7 +51,7 @@
 (deftest tools-list
   (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"
            "list_starters" "load_starter" "habitat" "habitat_event" "set_world" "eval"
-           "census" "wait" "strains" "sample" "organism" "express" "phylogeny" "release" "vaccinate" "cull" "life_params"
+           "census" "wait" "strains" "sample" "organism" "express" "disassemble" "phylogeny" "release" "vaccinate" "cull" "life_params"
            "environments" "environment" "define_environment" "link_environments" "remove_environment" "show_on_canvas"}
          (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
 
@@ -131,17 +131,40 @@
       (let [r (:structuredContent (tool c "census" {}))]
         (is (= 30 (get-in r [:census :tick])))
         (is (vector? (get-in r [:history :rows])))))
-    (testing "sampling and reading genomes"
-      (let [[o] (:organisms (:structuredContent (tool c "sample" {:kind "host" :n 1})))]
-        (is (string? (:genome o)))
-        (is (= (:id o) (:id (:structuredContent (tool c "organism" {:id (:id o)})))))))
-    (testing "expressing a genome by hand, duds named"
-      (let [r (:structuredContent (tool c "express" {:genome "[(map inc) (eval 1) (tag (> 6) :divide)]" :inputs [5 6]}))]
+    (testing "sampling and reading genomes: hex bytes, proteins and a listing"
+      (let [[o] (:organisms (:structuredContent (tool c "sample" {:kind "host" :n 1})))
+            one (:structuredContent (tool c "organism" {:id (:id o)}))]
+        (is (re-matches #"[0-9a-f]{2}( [0-9a-f]{2})*" (:genome o)))
+        (is (string? (:proteins o)))
+        (is (= (:id o) (:id one)))
+        (is (re-find #"start" (:listing one)))))
+    (testing "expressing a genome by hand"
+      (let [r (:structuredContent (tool c "express" {:genome "[(map inc) (tag (> 6) :divide)]" :inputs [5 6]}))]
         (is (= [6 7 :divide] (map #(if (string? %) (keyword (subs % 1)) %) (:out r))))
-        (is (seq (:duds r)))))
+        (is (= ["(map inc)" "(tag (> 6) :divide)"] (:proteins r)))
+        (is (string? (:bytes r))))
+      (testing "as assembly, with a program run once"
+        (let [r (:structuredContent (tool c "express" {:genome "[(gene (map inc)) (macro reproduce 18)]" :inputs [1]}))]
+          (is (= [2] (:out r)))
+          (is (= 1 (get-in r [:cpu :motors "divide"])) "20 energy is enough to divide at 18")))
+      (testing "as hex"
+        (is (= ["(map inc)"] (:proteins (:structuredContent (tool c "express" {:genome "04 20 0c"}))))))
+      (testing "and nonsense refused"
+        (is (true? (:isError (tool c "express" {:genome "[(map inc) (eval 1)]"}))))))
+    (testing "disassembling an organism or a genome"
+      (let [[o] (:organisms (:structuredContent (tool c "sample" {:kind "virus" :n 1})))
+            r   (:structuredContent (tool c "disassemble" {:id (:id o)}))]
+        (is (= (:genome o) (:bytes r)))
+        (is (vector? (:genes r)))
+        (is (some #(= "reproduce" (:name %)) (:macros r))))
+      (let [r (:structuredContent (tool c "disassemble" {:genome "[(gene (receptor 3) (part :dish))]"}))]
+        (is (= ["(receptor 3)" "(part :dish)"] (:proteins r)))
+        (is (= "[start (receptor 3) (part :dish) stop]" (:assembly r))))
+      (is (true? (:isError (tool c "disassemble" {:id "h999999"})))))
     (testing "interventions"
       (is (true? (:isError (tool c "release" {:kind "host" :genome "[(eval 1)]"}))))
       (is (false? (:isError (tool c "release" {:kind "virus" :genome "[(tag odd? :virion)]"}))))
+      (is (false? (:isError (tool c "release" {:kind "virus" :genome "[(gene (coat 3) (tag odd? :virion))]"}))))
       (is (false? (:isError (tool c "vaccinate" {:virus "[(tag odd? :virion)]" :share 0.5}))))
       (is (true? (:isError (tool c "life_params" {:changes {:nonsense 1}})))))
     (testing "waiting some ticks, with the rows in between"

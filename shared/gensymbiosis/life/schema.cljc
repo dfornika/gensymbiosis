@@ -1,12 +1,16 @@
 (ns gensymbiosis.life.schema
   "What a viable gene, genome and organism are, in malli.
 
-  gensymbiosis.life.genes never needs these to stay safe (a gene it
-  doesn't understand does nothing), but the world checks every organism
-  that arrives from outside (a browser, the playground, an agent) against
-  them, and `explain-gene` says what's wrong with a gene in plain words."
+  A genome is bytes (gensymbiosis.life.dna). Genomes from before bytes, a
+  vector of genes (gensymbiosis.life.genes forms), are still accepted:
+  the world translates them back into bytes. Neither the ribosome nor the
+  gene code needs these to stay safe (anything they don't understand does
+  nothing), but the world checks every organism that arrives from outside
+  (a browser, the playground, an agent) against them, and `explain-gene`
+  says what's wrong with a gene in plain words."
   (:require [malli.core :as m]
             [malli.error :as me]
+            [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.genes :as genes]))
 
 (def registry
@@ -34,7 +38,9 @@
                  [:repeat [:cat [:= 'repeat] [:int {:min 1 :max 3}]]]
                  [:sum    [:cat [:= 'sum] [:int {:min 2 :max 4}]]]
                  [:tag    [:cat [:= 'tag] ::pred ::token]]]]
-    ::genome   [:vector {:min 1 :max genes/max-genes} ::gene]
+    ::genes    [:vector {:min 1 :max genes/max-genes} ::gene]
+    ::bytes    [:vector {:min 1 :max dna/max-bytes} [:int {:min 0 :max 255}]]
+    ::genome   [:or ::bytes ::genes]
     ::id       [:re #"^[hv][0-9]+$"]
     ::organism [:map
                 [:id ::id]
@@ -51,10 +57,12 @@
 
 (def Gene (m/schema ::gene options))
 (def Genome (m/schema ::genome options))
+(def Genes (m/schema ::genes options))
 (def Organism (m/schema ::organism options))
 
 (def gene? (m/validator Gene))
 (def genome? (m/validator Genome))
+(def genes? (m/validator Genes))
 (def organism? (m/validator Organism))
 
 (defn explain-gene
@@ -70,6 +78,7 @@
   [organism]
   (when-not (organism? organism)
     (if-let [bad (and (map? organism) (sequential? (:genome organism))
+                      (not (every? int? (:genome organism)))
                       (first (keep explain-gene (:genome organism))))]
       bad
       (pr-str (me/humanize (m/explain Organism organism))))))

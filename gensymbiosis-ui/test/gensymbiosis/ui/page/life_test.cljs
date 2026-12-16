@@ -3,7 +3,9 @@
   the host it touches, and they go back in."
   (:require [cljs.test :refer [deftest is testing]]
             [datascript.core :as d]
+            [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.genes :as genes]
+            [gensymbiosis.life.modules :as modules]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.program :as program]))
 
@@ -15,9 +17,9 @@
   (d/q '[:find [?o ...] :where [_ :mote/organism ?o]] (db)))
 
 (def host {:id "h1" :kind :host :state :S :hue 120
-           :genome '[(map (+ 5)) (tag (> 12) :divide)]})
+           :genome (:tinker modules/host-genomes)})
 
-(def virus {:id "v2" :kind :virus :hue 300 :genome '[(tag odd? :virion)]})
+(def virus {:id "v2" :kind :virus :hue 300 :genome (:worm modules/virus-genomes)})
 
 (deftest genes-run-the-same-in-the-browser
   (is (= {:out [6 7 :divide] :spent? false}
@@ -26,7 +28,13 @@
   (let [{:keys [values errors]}
         (program/evaluate [{:id "c" :source "(def background (:out (life/express '[(map (* 2))] [1 2])))"}])]
     (is (= {} errors))
-    (is (= [2 4] (:background values)) "the program sees them as life/...")))
+    (is (= [2 4] (:background values)) "the program sees them as life/..."))
+  (testing "and the ribosome"
+    (is (= (dna/proteins (:worm modules/virus-genomes)) '[(coat 3) (tag odd? :virion)]))
+    (let [{:keys [values errors]}
+          (program/evaluate [{:id "c" :source "(def background (life/proteins (life/assemble '[(gene (map inc) (receptor 2))])))"}])]
+      (is (= {} errors))
+      (is (= '[(map inc) (receptor 2)] (:background values))))))
 
 (deftest a-virus-infects-the-host-it-touches
   (engine/reset-page!)
@@ -38,7 +46,8 @@
     (is (empty? more) "the virus is used up")
     (is (= :I (:state h)) "the host is infected")
     (is (= "v2" (get-in h [:infection :virus])))
-    (is (some #{'(tag odd? :virion)} (:genome h)) "with the virus's genes in its genome")
+    (is (some? (dna/find-segment (:genome h) (:genome virus))) "with the virus's bytes in its genome")
+    (is (some #{'(tag odd? :virion)} (dna/proteins (:genome h))) "so it makes the virus's proteins")
     (is (= 1 (:organisms (engine/counts))))))
 
 (deftest organisms-are-drawn-with-the-census
