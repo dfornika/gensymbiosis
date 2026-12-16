@@ -150,6 +150,8 @@ try {
     await page.getByRole('region', { name: 'Surveillance of marsh' }).getByRole('button', { name: 'Deep scan' }).click();
     await page.waitForTimeout(30000);
     await shot('09-monitor', 'the monitor after a while with the rules controller and awareness on, after a deep scan of marsh');
+    await page.getByTestId('variety').scrollIntoViewIfNeeded();
+    await shot('09b-variety', 'the variety ledger: threats, responses and the gap per world');
     await page.getByLabel('Fog of war').click();
     await page.getByText('fog of war: pages see only estimates').waitFor({ timeout: 10000 });
     await page.getByRole('tab', { name: 'Canvas' }).click();

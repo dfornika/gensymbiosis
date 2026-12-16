@@ -291,6 +291,8 @@ try {
   await page.getByRole('region', { name: 'Surveillance of home' }).getByRole('button', { name: 'Deep scan' }).click();
   await page.getByText(/deep-scan home \(\d+ scanned/).first().waitFor({ timeout: 10000 });
   check(true, 'and a deep scan takes robots apart');
+  await page.getByTestId('variety').getByText(/Responses keep pace|is outmatched/).waitFor({ timeout: 10000 });
+  check(true, 'and keeps a variety ledger');
   await page.getByLabel('Controller mode').selectOption('rules');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('select[aria-label="Controller mode"]')?.value === 'rules', null, { timeout: 10000 });
