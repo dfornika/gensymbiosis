@@ -164,6 +164,17 @@
 
 (def sweep-params ["contact" "mutation" "virus-mutation" "fit-bits" "recovery" "virus-ttl" "graze"])
 
+(defn- hex-byte [b] (let [h (.toString b 16)] (if (< b 16) (str "0" h) h)))
+
+(defn paralog-line
+  "Words for a word copied, or a copy drifting."
+  [{:keys [night copied as moved drifted at from to]}]
+  (if copied
+    (str "Night " night ": copied " copied " as " as ", and " moved
+         (if (= 1 moved) " robot" " robots") " switched to the copy")
+    (str "Night " night ": " drifted " drifted, byte " at " now " (hex-byte to) " (was "
+         (if (int? from) (hex-byte from) "?") ")")))
+
 (defn sweep-summary
   "Words for a sweep: where the futures scatter most, and how much."
   [{:keys [param points wildest]}]
@@ -259,7 +270,7 @@
 
 (defui env-detail [{:keys [env view authed?]}]
   (let [{:keys [id about census history strains top params food code code-doc bored rewards running estimate sampled lag estimates seen
-               night words dream]} env
+               night words dream paralogs]} env
         fog (:fog view)
         {:keys [S I R viruses genes bytes energy tick shed parasites bloom]} census
         canvas (:canvas view)
@@ -320,7 +331,9 @@
                (if (:learnt dream)
                  (str "Night " (:night dream) ": learnt " (:learnt dream) ", saving " (:gain dream) " bytes, said by "
                       (:uses dream) " robots" (when (:forgot dream) (str "; forgot " (:forgot dream))))
-                 (str "Night " (:night dream) ": nothing new worth a word")))))
+                 (str "Night " (:night dream) ": nothing new worth a word"))))
+          (for [[i n] (map-indexed vector paralogs)]
+            ($ :div {:key i :class "env-sub" :data-testid "paralog"} (paralog-line n))))
        (when (seq bored)
          ($ :div {:class "env-sub" :data-testid "bored"
                   :title "Signatures that keep firing get bored and let viruses by, as Pask's Musicolour did; resting brings them back"}
