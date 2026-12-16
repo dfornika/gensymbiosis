@@ -140,6 +140,12 @@
 (def seed-viruses (vec (vals modules/virus-genomes)))
 
 (def history-size 240)
+(def types-every
+  "Ticks between two points of the Red Queen record (see `:types`)."
+  10)
+(def types-size
+  "How many points the Red Queen record keeps: types-every x this ticks."
+  120)
 (def lineage-size 4000)
 (def dead-size 500)
 (def max-pickup 16)
@@ -977,8 +983,13 @@
           s' (if (:boredom s')
                (update s' :boredom rest-signatures (get-in s' [:params :boredom-decay] 0.02))
                s')
-          s' (record-deaths (assoc s :tick (:tick s')) s')]
-      (update s' :history #(vec (take-last history-size (conj % (census-of s'))))))))
+          s' (record-deaths (assoc s :tick (:tick s')) s')
+          c  (census-of s')]
+      (cond-> (update s' :history #(vec (take-last history-size (conj % c))))
+        ;; A longer, coarser record of receptors and coats: arms races
+        ;; take longer than the history holds.
+        (zero? (mod (:tick s') types-every))
+        (update :types #(vec (take-last types-size (conj (or % []) (select-keys c [:tick :receptors :coats])))))))))
 
 (defn emigrate
   "Take one organism out of the world, to leave through a portal.

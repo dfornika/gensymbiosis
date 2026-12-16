@@ -168,7 +168,7 @@
 
 (deftest the-view-carries-receptors-and-coats
   (let [es (doto (envs/create (world/create)) (envs/define! envs/home envs/home-source) (envs/install-starters!))]
-    (doseq [id (envs/ids es)] (dotimes [_ 3] (world/tick! (envs/world-of es id))))
+    (doseq [id (envs/ids es)] (dotimes [_ world/types-every] (world/tick! (envs/world-of es id))))
     (let [c (world/census (envs/world-of es "marsh"))
           v (some #(when (= "marsh" (:id %)) %) (:envs (envs/view es)))
           [rs cs] (last (:types v))]
@@ -177,4 +177,5 @@
       (is (= (reduce + (vals (:receptors c))) (reduce + rs)))
       (is (= (reduce + (vals (:coats c))) (reduce + cs)))
       (is (= 17 (count rs) (count cs)) "16 sites and none")
-      (is (= (get (:receptors c) :none 0) (nth rs 16))))))
+      (is (= (get (:receptors c) :none 0) (nth rs 16)))
+      (is (= 1 (count (:types v))) "a point every types-every ticks"))))
