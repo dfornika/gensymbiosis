@@ -229,7 +229,7 @@ jobs:
             curl -sS -u admin:admin -H 'Content-Type: application/json' http://127.0.0.1:3000/api/ds/query \
               -d "{\"from\":\"now-5m\",\"to\":\"now\",\"queries\":[{\"refId\":\"A\",\"datasource\":{\"type\":\"prometheus\",\"uid\":\"prometheus\"},\"expr\":$(jq -Rn --arg e "$1" '$e'),\"range\":true,\"intervalMs\":15000,\"maxDataPoints\":100}]}"
           }
-          panel 'max by (world) ({__name__=~"gensymbiosis_world_hosts.*"})' > /tmp/panel.json
+          panel 'max by (world) (gensymbiosis_world_hosts)' > /tmp/panel.json
           jq -c '{status: .results.A.status, error: .results.A.error, frames: (.results.A.frames | length), names: [.results.A.frames[]?.schema.fields[1].labels]}' /tmp/panel.json || head -c 1500 /tmp/panel.json
           jq -e '.results.A.frames | length >= 3' /tmp/panel.json
           # Request spans reach Tempo

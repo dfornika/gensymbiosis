@@ -34,8 +34,11 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (world) ({__name__=~\"gensymbiosis_world_infected.*\"})",
-          "legendFormat": "{{world}}"
+          "expr": "max by (world) (gensymbiosis_world_infected)",
+          "legendFormat": "{{world}}",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
         }
       ],
       "fieldConfig": {
@@ -78,8 +81,11 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (world) ({__name__=~\"gensymbiosis_world_hosts.*\"})",
-          "legendFormat": "{{world}}"
+          "expr": "max by (world) (gensymbiosis_world_hosts)",
+          "legendFormat": "{{world}}",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
         }
       ],
       "fieldConfig": {
@@ -122,8 +128,11 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (world) ({__name__=~\"gensymbiosis_world_viruses.*\"})",
-          "legendFormat": "{{world}}"
+          "expr": "max by (world) (gensymbiosis_world_viruses)",
+          "legendFormat": "{{world}}",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
         }
       ],
       "fieldConfig": {
@@ -166,8 +175,11 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (http_route) (rate({__name__=~\"gensymbiosis_http_requests.*_total\"}[1m]))",
-          "legendFormat": "{{http_route}}"
+          "expr": "sum by (http_route) (rate(gensymbiosis_http_requests_total[1m]))",
+          "legendFormat": "{{http_route}}",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
         }
       ],
       "fieldConfig": {
@@ -211,8 +223,11 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate({__name__=~\"gensymbiosis_http_duration.*_bucket\"}[1m])))",
-          "legendFormat": "p95"
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(gensymbiosis_http_duration_seconds_bucket[1m])))",
+          "legendFormat": "p95",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
         }
       ],
       "fieldConfig": {
