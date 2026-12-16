@@ -359,7 +359,9 @@
     (is (= 5.0 (world/stress-factor {:stress-mutation 4} {:stress 3.0}))))
   (testing "stress builds in robots that go hungry"
     (let [w (world/create)]
-      (world/set-params! w {:nutrients 0 :metabolism 0 :min-hosts 0})
+      ;; Nothing to eat, and nothing costs anything, so they stay alive.
+      (world/set-params! w {:nutrients 0 :metabolism 0 :min-hosts 0 :gene-cost 0 :byte-cost 0
+                            :step-cost 0 :cpu-cost 0 :move-cost 0 :virion-cost 0 :contact 0})
       (dotimes [_ 30] (world/tick! w))
       (let [hs (vals (:hosts (world/state w)))]
         (is (seq hs))

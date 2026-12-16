@@ -56,6 +56,7 @@
   own (:macros), so it can grow."
   (:require [clojure.core.async :as a]
             [clojure.tools.logging :as log]
+            [gensymbiosis.life.bloom :as bloom]
             [gensymbiosis.life.cpu :as cpu]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.dream :as dream]
@@ -103,6 +104,9 @@
    :habituation    0     ; how fast antivirus signatures get bored of firing (0 never, as Pask's
                          ; Musicolour did): each stop makes that signature likelier to let the next by
    :boredom-decay  0.02  ; how much of its boredom a signature loses each tick it rests
+   :bloom          0     ; food made each tick per unit of a Lenia bloom (gensymbiosis.life.bloom)
+                         ; growing here; 0 is no bloom, and the food is :nutrients
+   :graze          0.3   ; how much of the bloom each number eaten takes off, per unit of :bloom
    :reward-echo    0     ; energy a tick for a robot whose m0 holds this tick's random byte, as
                          ; Avida rewards logic tasks; 0 is no reward
    :reward-double  0     ; ... for m0 = twice the random byte (wrapping)
@@ -629,7 +633,11 @@
         order   (let [{movers true others false}
                       (group-by (fn [[_ motors]] (pos? (get motors 'move 0))) minds)]
                   (concat (shuffle (vec movers)) (shuffle (vec others))))
-        pool    (volatile! (if (night? s) (long (* (:nutrients p) (:night-food p))) (:nutrients p)))
+        made    (if (and (pos? (:bloom p 0)) (:field s))
+                  (long (* (:bloom p) (bloom/mass (:field s))))
+                  (:nutrients p))
+        pool    (volatile! (if (night? s) (long (* made (:night-food p))) made))
+        start   @pool
         events  (volatile! [])
         hosts   (reduce
                  (fn [acc [host motors steps]]
@@ -644,7 +652,7 @@
                      (assoc acc (:id host) host)))
                  {}
                  order)
-        s       (assoc s :hosts hosts :shed (reduce + 0 (map second @events)))]
+        s       (assoc s :hosts hosts :shed (reduce + 0 (map second @events)) :eaten (- start @pool))]
     (reduce
      (fn [s [id virions divide?]]
        (let [host (get-in s [:hosts id])]
@@ -742,7 +750,8 @@
         by (frequencies (map :state hs))
         n  (count hs)
         avg (fn [f] (if (zero? n) 0 (/ (Math/round (* 10.0 (/ (reduce + (map f hs)) n))) 10.0)))]
-    {:tick tick :hosts n :S (by :S 0) :I (by :I 0) :R (by :R 0) :viruses (count viruses)
+    (cond->
+     {:tick tick :hosts n :S (by :S 0) :I (by :I 0) :R (by :R 0) :viruses (count viruses)
      :latent (count (filter :provirus hs)) :timed (count (filter (comp seq :expressing) hs))
      :shed (or (:shed s) 0)
      ;; Free viruses that can't make virions themselves (Tierra-style
@@ -752,7 +761,9 @@
      :solvers (count (filter (comp seq :solved) hs))
      ;; Robots under stress (see `stress-factor`), when it means anything.
      :stressed (count (filter #(> (:stress % 0) 0.5) hs))
-     :genes (avg (comp count :proteins)) :bytes (avg (comp count :genome)) :energy (avg :energy)}))
+     :genes (avg (comp count :proteins)) :bytes (avg (comp count :genome)) :energy (avg :energy)}
+    ;; How much of the Lenia bloom there is, when there is one.
+    (:field s) (assoc :bloom (/ (Math/round (* 10.0 (bloom/mass (:field s)))) 10.0)))))
 
 (defn- bury
   "Remember `o`, which left the world at this tick, for `cause` (a short
@@ -785,6 +796,21 @@
             after
             (:viruses before))))
 
+(defn- grow
+  "With a bloom (:bloom above 0), the Lenia field a step on; a field that
+  has been eaten bare (or never was) starts again from a few spores."
+  [s]
+  (if (pos? (get-in s [:params :bloom] 0))
+    (update s :field #(bloom/step (if (and % (> (bloom/mass %) 1.0)) % (bloom/seed))))
+    (dissoc s :field)))
+
+(defn- graze
+  "The bloom less what the robots ate this tick."
+  [{:keys [params field eaten] :as s}]
+  (if (and field (pos? (:bloom params 0)) eaten)
+    (assoc s :field (bloom/graze field (* (:graze params 0.3) (/ eaten (double (:bloom params))))))
+    s))
+
 (defn step
   "The world one tick on. Pure apart from randomness."
   [s]
@@ -792,7 +818,8 @@
     (let [s' (-> s (update :tick inc))
           s' (update s' :hosts update-vals #(express-timers s' %))
           s' (cond-> s' (nightfall? s') dream)
-          s' (-> s' step-hosts step-viruses spawn)
+          s' (grow s')
+          s' (-> s' step-hosts graze step-viruses spawn)
           s' (if (:boredom s')
                (update s' :boredom rest-signatures (get-in s' [:params :boredom-decay] 0.02))
                s')
@@ -1056,7 +1083,8 @@
    :fit-bits       [0 1 2 3 4]
    :recovery       [0.01 0.02 0.04 0.08 0.16]
    :virus-ttl      [5 15 30 60 120]
-   :stress-mutation [0 1 2 4 8]})
+   :stress-mutation [0 1 2 4 8]
+   :graze          [0.01 0.02 0.03 0.04 0.05 0.07]})
 
 (defn sweep
   "Where does this world tip? For each value of setting `param` (at most

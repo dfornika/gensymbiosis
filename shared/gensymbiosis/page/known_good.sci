@@ -359,7 +359,7 @@
               {:portal portal :motes (mapv second thrown)})}))
 
 ;; == draw ==
-;; The environment's floor, the portals, then each mote as a soft halo and a bright core, coloured
+;; The environment's floor, its bloom if it has one, the portals, then each mote as a soft halo and a bright core, coloured
 ;; by its speed (and by its own hue, once a portal has given it one). A
 ;; mote with a program of its own runs it every frame to pulse and shift.
 ;; Hosts and viruses are drawn as the life cell says, over the census.
@@ -375,11 +375,32 @@
       [{:shape :sprite :layer :back :x 0 :y 0 :scale 1
         :sprite (life/backdrop env (Math/ceil (/ width pixel)) (Math/ceil (/ height pixel)))}])))
 
+(def hex-digit (zipmap "0123456789abcdef" (range 16)))
+
+(defn draw-bloom
+  "Where the environment the canvas shows grows its food as a Lenia
+  bloom, the bloom: a pale green wash, brightest where it's thickest.
+  The server sends it as one hex digit a cell, 32 by 32."
+  [{:keys [width height]}]
+  (let [view (page/environments)
+        id   (or (:canvas view) "home")
+        pic  (some #(when (= id (:id %)) (:bloom %)) (:envs view))
+        n    32
+        cw   (/ width n)
+        ch   (/ height n)]
+    (when (string? pic)
+      (for [i (range (min (count pic) (* n n)))
+            :let [v (get hex-digit (nth pic i) 0)]
+            :when (> v 2)]
+        {:shape :rect :x (* cw (mod i n)) :y (* ch (quot i n)) :w (+ cw 0.5) :h (+ ch 0.5)
+         :color 0x9ccc65 :alpha (* 0.03 v)}))))
+
 (defn draw [db {:keys [t width height settings] :as frame}]
   (let [hue  (:hue settings)
         size (:size settings)]
     (concat
      (draw-backdrop frame)
+     (draw-bloom frame)
      (draw-portals db frame)
      (draw-census frame)
      (for [{:mote/keys [x y vx vy r form organism] mote-hue :mote/hue :as m} (motes db)

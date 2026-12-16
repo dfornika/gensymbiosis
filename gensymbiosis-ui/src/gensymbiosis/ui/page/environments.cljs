@@ -162,7 +162,7 @@
                 ($ :polyline {:key i :fill "none" :stroke "#ef5350" :stroke-opacity 0.7 :stroke-width 1.2
                               :points (str/join " " (map (fn [[t v]] (str (px t) "," (py v))) f))}))))))))
 
-(def sweep-params ["contact" "mutation" "virus-mutation" "fit-bits" "recovery" "virus-ttl" "stress-mutation"])
+(def sweep-params ["contact" "mutation" "virus-mutation" "fit-bits" "recovery" "virus-ttl" "stress-mutation" "graze"])
 
 (defn sweep-summary
   "Words for a sweep: where the futures scatter most, and how much."
@@ -261,7 +261,7 @@
   (let [{:keys [id about census history strains top params food code code-doc bored rewards running estimate sampled lag estimates seen
                night words dream]} env
         fog (:fog view)
-        {:keys [S I R viruses genes bytes energy tick shed parasites]} census
+        {:keys [S I R viruses genes bytes energy tick shed parasites bloom]} census
         canvas (:canvas view)
         outs   (filter #(= id (:from %)) (:links view))
         ins    (filter #(= id (:to %)) (:links view))]
@@ -291,8 +291,9 @@
        ($ :div {:class "env-numbers"}
           (for [[label v colour] [["S" S "#66bb6a"] ["I" I "#ef5350"] ["R" R "#64b5f6"] ["viruses" viruses "#ce93d8"]
                                   ["strains" strains nil] ["proteins" genes nil] ["bytes" bytes nil]
-                                  ["energy" energy nil] ["shed" (or shed 0) nil] ["parasites" (or parasites 0) nil]
-                                  ["tick" tick nil]]]
+                                  ["energy" energy nil] ["shed" (or shed 0) nil] ["parasites" (or parasites 0) nil] ["bloom" bloom "#9ccc65"]
+                                  ["tick" tick nil]]
+                                 :when (or (not= label "bloom") (some? v))]
             ($ :span {:key label}
                ($ :b {:style (when colour {:color colour})} (str v))
                " " label)))
