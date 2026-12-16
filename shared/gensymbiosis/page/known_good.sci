@@ -278,16 +278,31 @@
   (let [os (sort-by :db/id (organisms db))]
     (for [o (drop-last max-organisms os)] [:db/retractEntity (:db/id o)])))
 
+(defn sparkle
+  "A robot's eyes catch the light now and then, and its lights blink: the
+  same parts with two palette colours swapped, at time `t` (offset per
+  robot)."
+  [rig t]
+  (let [glint (> (mod t 3.3) 3.12)
+        blink (even? (int (* 1.5 t)))]
+    (if (or glint blink)
+      (let [pal (cond-> (:palette rig)
+                  blink (assoc 4 0xfff3b0)
+                  glint (assoc 5 0xffffff))]
+        (assoc rig :palette pal
+               :parts (mapv #(assoc-in % [:sprite :palette] pal) (:parts rig))))
+      rig)))
+
 (defn draw-organism
   "A robot or a virus as pixel sprites from its genome. A robot is a rig
   of parts (life/rig): head, body, arms and what it stands on, each its
   own sprite, from its body proteins, in its family's colours, with eyes
   green, red or blue for its state; infected robots glitch. A virus is a
   small hot packet that flickers (life/sprite)."
-  [{:mote/keys [x y vx organism]} {:keys [t width height pixel]}]
+  [{:mote/keys [x y vx organism] id :db/id} {:keys [t width height pixel]}]
   (let [pixel  (or pixel 1)
         virus? (= :virus (:kind organism))
-        rig    (when-not virus? (life/rig organism))
+        rig    (when-not virus? (sparkle (life/rig organism) (+ t (* 0.9 (mod (or id 0) 7)))))
         s      (or rig (life/sprite organism))
         k      (if (> pixel 1) 1 2)
         u      (* k pixel)
@@ -304,7 +319,7 @@
       :color glow :alpha (if virus? (+ 0.1 (* 0.08 (sin (* 9 t)))) 0.1)}
      (if rig
        (for [{:keys [part sprite] ox :x oy :y} (:parts rig)]
-         {:shape :sprite :sprite sprite :scale k :flip flip :glitch glitch
+         {:shape :sprite :sprite sprite :scale k :flip flip :glitch glitch :spring [id part]
           :x (if flip (+ px (- sw (* u (+ ox (:w sprite))))) (+ px (* u ox)))
           :y (+ py (* u oy) (if (= part :head) (* pixel (Math/round (sin (+ (* 4 t) (* 10 x) 0.8)))) 0))})
        [{:shape :sprite :x px :y py :sprite s :scale k :flip flip :glitch glitch}]))))
