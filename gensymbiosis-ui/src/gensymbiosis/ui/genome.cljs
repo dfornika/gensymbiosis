@@ -90,10 +90,58 @@
        (when (seq proteins)
          ($ :p {:class "muted"} "makes " ($ :code (str/join " " (map pr-str proteins))))))))
 
+(defn built-so-far
+  "What the ribosome has made of the gene it's in, having read up to the
+  instruction at `at` (`n` bytes long): {:gene k :proteins [...]}, or for
+  bytes outside any gene {:gene nil :proteins []}. Bind dna/*code* for a
+  world's own code."
+  [bytes genes macros at n]
+  (if-let [k (gene-at genes at)]
+    (let [{:keys [from]} (get genes k)]
+      {:gene k :proteins (dna/proteins (subvec bytes from (min (count bytes) (+ at n))) macros)})
+    {:gene nil :proteins []}))
+
+(defn- ribosome
+  "Two subunits, over the gene track, and a frame round the bytes being
+  read."
+  [{:keys [at n]}]
+  (let [x0 (* at cw) w (* n cw) cx (+ x0 (/ w 2)) cy (+ gene-y (/ gene-h 2))]
+    ($ :g {:class "ribosome" :aria-label (str "The ribosome, reading byte " at)}
+       ($ :line {:x1 cx :x2 cx :y1 (+ cy 8) :y2 byte-y :class "ribosome-line"})
+       ($ :ellipse {:cx cx :cy (- cy 3) :rx 10 :ry 7 :class "large"})
+       ($ :ellipse {:cx cx :cy (+ cy 6) :rx 7 :ry 4 :class "small"})
+       ($ :rect {:x x0 :y (- byte-y 1) :width w :height (+ byte-h 2) :rx 3 :class "reading"}))))
+
+(defui expression [{:keys [head rows genes bytes macros code]}]
+  (let [{:keys [at n]} head
+        row      (some #(when (= at (:at %)) %) rows)
+        {:keys [gene proteins]} (binding [dna/*code* (not-empty code)]
+                                  (built-so-far bytes genes macros at n))
+        g        (when gene (get genes gene))
+        loose?   (and (nil? g) (seq? (:asm row)) (= 'macro (first (:asm row))))]
+    ($ :div {:class "genome-expression" :data-testid "expression" :aria-live "polite"}
+       ($ :div {:class "row"}
+          ($ :strong (str "byte " at))
+          ($ :code (pr-str (:asm row)))
+          ($ :span {:class "muted"}
+             (cond
+               g (str "in a " (class-label (:class g)) " gene, bytes " (:from g) "–" (dec (:to g)))
+               loose? "a macro outside any gene: it makes a gene of its own"
+               (= :start (:mark row)) "start: a gene opens here"
+               :else "outside any gene: the ribosome reads on and makes nothing")))
+       ($ :div {:class "built"}
+          ($ :span {:class "muted"} (if g "built so far: " ""))
+          (cond
+            (seq proteins) ($ :code (str/join " " (map pr-str proteins)))
+            g ($ :span {:class "muted"} "nothing yet")
+            :else nil)))))
+
 (defui genome-map
   "The map for `genome` (bytes), read with `macros` and the world's `code`
-  (byte -> opcode, may be empty)."
-  [{:keys [genome macros code]}]
+  (byte -> opcode, may be empty). `head`, when given, is the instruction the
+  ribosome is reading ({:at :n}): it's drawn on the map, with what the gene
+  has made so far."
+  [{:keys [genome macros code head]}]
   (let [{:keys [length rows genes]}
         (uix/use-memo #(binding [dna/*code* (not-empty code)] (lab/genome-map genome macros))
                       [genome macros code])
@@ -114,10 +162,21 @@
                            (when-let [r (last (filter #(<= (:at %) i) rows))] (set-sel! [:row (:at r)]))))
         lit?           (fn [i [a b]] (and a (<= a i) (< i b)))
         class-of       (fn [i] (some-> (gene-at genes i) genes :class))
-        classes        (filter (set (map :class genes)) (map first lab/gene-classes))]
+        classes        (filter (set (map :class genes)) (map first lab/gene-classes))
+        scroll-ref     (uix/use-ref nil)
+        head           (when (and head (< (:at head) length)) head)]
+    (uix/use-effect
+     (fn []
+       ;; Keep the ribosome in sight on a long genome.
+       (when-let [^js el (and head @scroll-ref)]
+         (let [x (* cw (:at head)) l (.-scrollLeft el) w (.-clientWidth el)]
+           (when (or (< x l) (> x (- (+ l w) 60)))
+             (set! (.-scrollLeft el) (max 0 (- x (/ w 3)))))))
+       js/undefined)
+     [head])
     ($ :div {:class "genome-map"}
        ($ legend {:classes classes})
-       ($ :div {:class "genome-scroll"}
+       ($ :div {:class "genome-scroll" :ref scroll-ref}
           ($ :svg {:width width :height height :role "group" :aria-label "Genome map"
                    :class "genome-svg"}
              ;; Ruler
@@ -162,7 +221,9 @@
                                    :stroke (if (= :start mark) start-colour stop-colour) :stroke-width 2})
                          ($ :text {:x (+ (* i cw) (/ cw 2)) :y (+ byte-y byte-h 12) :class "orf-mark"
                                    :fill (if (= :start mark) start-colour stop-colour)}
-                            (if (= :start mark) "▶" "■")))))))))
+                            (if (= :start mark) "▶" "■")))))))
+             (when head (ribosome head))))
+       (when head ($ expression {:head head :rows rows :genes genes :bytes bytes :macros macros :code code}))
        (if gene
          ($ detail {:gene gene :bytes bytes :on-hover set-hover!})
          ($ :p {:class "muted"} "Pick a gene, or a byte, to see its assembly beside its bytes.")))))
