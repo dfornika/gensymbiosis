@@ -678,6 +678,25 @@ difference yet: robots make at most one virion a tick (`:max-virions`), so
 there's little room for a harsher strain, and runs varied a lot. Raising
 `:max-virions` is the next thing to try.
 
+### The Red Queen chart
+
+Under each world's line chart on the Environments panel there's a striped
+strip: above, the receptor sites the robots carry; below, the coats the
+free viruses wear, over the same stretch. The same colour is the same
+site, and grey is none (a virus with no coat gets into a robot with no
+receptors). A line under it says which receptor and coat are commonest,
+whether they fit, and how often the commonest coat changed. The census
+has `:receptors` and `:coats` too.
+
+In one 2000-tick run of marsh with `:fit-bits 0`, the chase showed: the
+robots moved from receptor 5 to 3 to 13 and the viruses' commonest coat
+followed them from 3 to 1 to 3 to 13. Then most robots dropped their
+receptors altogether and the viruses dropped their coats after them,
+until the robots took up receptor 8 and, with the viruses still coatless,
+infection fell to nothing. With the default `:fit-bits 1` the commonest
+coat changed more often (29 times against 12) but chased less clearly,
+since a near miss gets in anyway.
+
 ## Awareness and deep scans
 
 Two more ideas from the research notes, both on the Monitor tab:
