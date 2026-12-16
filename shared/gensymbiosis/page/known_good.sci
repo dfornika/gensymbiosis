@@ -319,8 +319,9 @@
 ;; == step ==
 ;; Move every mote, bounce it off the edges, and sing on each bounce (a
 ;; mote with a melody sings the next note of it). Robots walk in short
-;; bursts and pause in between; the robot whose profile is open (frame
-;; :picked) stands still. A mote in a portal's mouth is thrown in. Viruses
+;; bursts and pause in between; on the home station they keep inside the
+;; walls and now and then walk to another room. The robot whose profile
+;; is open (frame :picked) stands still. A mote in a portal's mouth is thrown in. Viruses
 ;; infect the hosts they touch. The number of plain motes drifts one per
 ;; frame toward the Motes slider.
 
@@ -343,33 +344,69 @@
 
 (defn between [[lo hi]] (+ lo (rand (- hi lo))))
 
+(defn on-station?
+  "Is the canvas showing home, where the station's walls count?"
+  []
+  (= "home" (or (:canvas (page/environments)) "home")))
+
 (defn next-leg
-  "A robot's next leg. After a burst comes a pause. After a pause comes a
-  burst in a new direction: half the time straight along an axis, and
-  otherwise its last heading turned by up to a quarter turn either way."
-  [{:mote/keys [vx vy paused]} t]
-  (if paused
+  "A robot's next leg. After a burst or a trip comes a pause. After a
+  pause, on the station, now and then a trip to another room along the
+  corridors (life/path); otherwise a burst in a new direction: half the
+  time straight along an axis, and otherwise its last heading turned by
+  up to a quarter turn either way."
+  [{:mote/keys [x y vx vy paused path]} t station?]
+  (cond
+    (seq path) {}
+    (not paused) {:mote/paused true :mote/until (+ t (between (:pause walk)))}
+    (and station? (< (rand) 0.3))
+    (if-let [route (life/path [x y] (life/random-spot))]
+      {:mote/path route :mote/paused false :mote/until (+ t 30)}
+      {:mote/until (+ t 0.5)})
+    :else
     (let [a (if (< (rand) 0.5)
               (* 0.5 Math/PI (rand-int 4))
               (+ (Math/atan2 (or vy 0) (or vx 0)) (* (- (rand) 0.5) Math/PI)))
           v (* (:speed walk) (+ 0.6 (rand 0.8)))]
       {:mote/vx (* v (cos a)) :mote/vy (* v (sin a))
-       :mote/paused false :mote/until (+ t (between (:burst walk)))})
-    {:mote/paused true :mote/until (+ t (between (:pause walk)))}))
+       :mote/paused false :mote/until (+ t (between (:burst walk)))})))
+
+(defn follow
+  "Head for the next point on a robot's path; drop it once there. When the
+  path runs out, pause."
+  [{:mote/keys [x y path]} {:keys [t width height]}]
+  (let [[px py] (first path)
+        dx (* (- px x) width) dy (* (- py y) height)
+        d  (Math/hypot dx dy)
+        v  (:speed walk)]
+    (if (< d 3)
+      (if (next path)
+        {:mote/path (vec (rest path))}
+        {:mote/path [] :mote/paused true :mote/until (+ t (between (:pause walk)))})
+      {:mote/vx (* v (/ dx d)) :mote/vy (* v (/ dy d))})))
 
 (defn walk-step
   "Where a robot is after dt: standing still while picked or paused,
-  otherwise moving along its heading, the same speed across and down."
-  [{:mote/keys [x y until] :as m} {:keys [t dt width height picked settings]}]
-  (let [leg   (if (>= t (or until 0)) (next-leg m t) {})
+  otherwise moving along its heading (or its path), the same speed across
+  and down. On the station a burst that would walk into a wall stops
+  short and pauses."
+  [{:mote/keys [x y until] :as m} {:keys [t dt width height picked settings] :as frame}]
+  (let [station? (on-station?)
+        leg   (if (or (>= t (or until 0)) (seq (:mote/path m))) (next-leg m t station?) {})
+        m     (merge m leg)
+        leg   (if (seq (:mote/path m)) (merge leg (follow m frame)) leg)
         m     (merge m leg)
         still (or (= picked (:db/id m)) (:mote/paused m))
         k     (* (:speed settings) dt (if still 0 1))
         side  (min width height)
-        [x vx hit-x] (bounce (+ x (* k (:mote/vx m) (/ side (max 1 width)))) (:mote/vx m))
-        [y vy hit-y] (bounce (+ y (* k (:mote/vy m) (/ side (max 1 height)))) (:mote/vy m))]
-    {:tx  (merge leg {:db/id (:db/id m) :mote/x x :mote/y y :mote/vx vx :mote/vy vy})
-     :hit (or hit-x hit-y)}))
+        [nx vx hit-x] (bounce (+ x (* k (:mote/vx m) (/ side (max 1 width)))) (:mote/vx m))
+        [ny vy hit-y] (bounce (+ y (* k (:mote/vy m) (/ side (max 1 height)))) (:mote/vy m))
+        wall? (and station? (not still) (empty? (:mote/path m))
+                   (life/walkable? x y) (not (life/walkable? nx ny)))]
+    (if wall?
+      {:tx (merge leg {:db/id (:db/id m) :mote/paused true :mote/until (+ t (between (:pause walk)))})}
+      {:tx  (merge leg {:db/id (:db/id m) :mote/x nx :mote/y ny :mote/vx vx :mote/vy vy})
+       :hit (or hit-x hit-y)})))
 
 (defn step [db {:keys [dt height settings] :as frame}]
   (let [ms     (motes db)
