@@ -90,13 +90,13 @@
                timer  (js/setTimeout
                        (fn []
                          (-> (api/check-token token)
-                             (.then (fn [{:keys [status]}]
+                             (.then (fn [{:keys [status body]}]
                                       (when-not @stale?
-                                        (set-state! (case status
-                                                      200 :accepted
-                                                      401 :rejected
-                                                      403 :off
-                                                      :unknown)))))
+                                        (set-state! (cond
+                                                      (not= 200 status)   :unknown
+                                                      (:accepted body)    :accepted
+                                                      (false? (:changes body)) :off
+                                                      :else               :rejected)))))
                              (.catch (fn [_] (when-not @stale? (set-state! :unknown))))))
                        400)]
            (set-state! :checking)

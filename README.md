@@ -133,7 +133,7 @@ hostname as the page.
 | GET | `/api/defs`, `/api/defs/{name}` | the genome, with every version's source |
 | PUT | `/api/defs/{name}` | `{"source": "(fn [input] ...)", "examples": [...]}` → new active version |
 | POST | `/api/defs/{name}/rollback` | previous version becomes active |
-| GET | `/api/token` | 200 if the server takes your bearer token for changes, 401 if not, 403 if changes are off |
+| GET | `/api/token` | `{accepted, changes}`: does the server take your bearer token, and does it allow changes at all |
 | GET | `/api/log` | every change, oldest first |
 | GET | `/api/changes?after=n&wait=s` | long poll: changes after the first `n`, waiting up to `s` seconds (max 25) |
 | GET | `/ui/` | the web UI |

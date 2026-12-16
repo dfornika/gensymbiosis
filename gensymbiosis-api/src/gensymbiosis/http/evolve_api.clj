@@ -83,10 +83,16 @@
   (let [gate (wrap-writes (:evolve config))]
     [["/api" {:tags #{"evolve"}}
       ["/token"
-       {:get {:summary "Check a bearer token: 200 if this server accepts it for changes"
-              :description "401 for a missing or wrong token, 403 if changes are off on this server."
-              :middleware [gate]
-              :handler (fn [_] {:status 200 :body {:ok true}})}}]
+       {:get {:summary "Would this server take the bearer token for changes?"
+              :description (str "Always 200, so a wrong token isn't an error in the browser: "
+                                "{accepted, changes} where changes says whether this server allows changes at all.")
+              :handler (fn [request]
+                         (let [{:keys [enabled? token]} (:evolve config)
+                               auth (get-in request [:headers "authorization"] "")]
+                           {:status 200
+                            :body {:changes (boolean enabled?)
+                                   :accepted (boolean (and enabled? (seq token)
+                                                           (constant-time= auth (str "Bearer " token))))}}))}}]
       ["/defs"
        {:get {:summary "All definitions with their versions"
               :handler (fn [_] {:status 200 :body (evolve/describe genome)})}}]
