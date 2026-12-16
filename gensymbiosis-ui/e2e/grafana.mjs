@@ -13,6 +13,17 @@ mkdirSync(dir, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  // What the panels' queries get back, for when a panel shows no data.
+  page.on('response', async (r) => {
+    if (!r.url().includes('/api/ds/query')) return;
+    try {
+      const body = await r.json();
+      const res = Object.values(body.results ?? {}).map((x) => `${x.status} frames=${(x.frames ?? []).length}${x.error ? ' ' + x.error : ''}`);
+      console.log(`grafana query ${r.status()}: ${res.join('; ')}`);
+    } catch (e) {
+      console.log(`grafana query ${r.status()}: unreadable`);
+    }
+  });
   await page.goto(`${base}/login`);
   const user = page.getByRole('textbox', { name: /email or username/i });
   if (await user.isVisible().catch(() => false)) {

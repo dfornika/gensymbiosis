@@ -55,8 +55,10 @@ the app in compose too, `GENSYMBIOSIS_OTEL=true docker compose --profile app
   sidecar, sending traces to X-Ray and metrics to CloudWatch or Amazon
   Managed Prometheus.
 
-Two caveats. Telemere calls its OpenTelemetry handler experimental. And the
-dashboard matches metric names by pattern, because how the collector renames
-OpenTelemetry metrics for Prometheus (dots to underscores, units and `_total`
-suffixes) depends on its version; CI checks that the world gauges and the
-request counter arrive.
+Two caveats. Telemere calls its OpenTelemetry handler experimental. And
+the dashboard uses the metric names this collector version gives them in
+Prometheus (`gensymbiosis_world_hosts`, `gensymbiosis_http_requests_total`,
+`gensymbiosis_http_duration_seconds_bucket` and so on); another collector or
+version can name them differently. CI checks that they arrive, that
+Grafana's query for a panel returns them, and that request spans reach
+Tempo.
