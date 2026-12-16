@@ -98,8 +98,14 @@
                         :on-click #(act! {:do "open-gate" :from id :to to})}
                (str "Open gate to " to)))))))
 
+(defn gate-flaps
+  "How often gates flapped, and how many changes coordination held back."
+  [{:keys [flaps damped hold]}]
+  (str flaps (if (= 1 flaps) " gate flap" " gate flaps") " (changed again within " hold " rounds)"
+       (when (pos? damped) (str ", " damped " held back"))))
+
 (defui settings [{:keys [report token refresh! set-status!]}]
-  (let [{:keys [scheme fog budget controller patch awareness algedonic audit]} report
+  (let [{:keys [scheme fog budget controller patch awareness algedonic audit coordination]} report
         [form set-form!] (uix/use-state nil)
         f (or form {:rate (:rate scheme) :delay (:delay scheme) :window (:window scheme)
                     :income (:income budget) :mode (name (:mode controller "off"))
@@ -178,7 +184,13 @@
                         :aria-label "Random audits"
                         :on-change #(post! token "/api/watch" {:audit {:on (.. % -target -checked)}}
                                            (fn [err] (set-status! err) (refresh!)))})
-             " Random audits"))
+             " Random audits")
+          ($ :label {:class "inline" :title "Beer's System 2: a gate the controller just changed holds for a while before it may change it again, so it doesn't flap"}
+             ($ :input {:type "checkbox" :checked (boolean (:on coordination)) :disabled (empty? token)
+                        :aria-label "Coordinate gates"
+                        :on-change #(post! token "/api/watch" {:coordination {:on (.. % -target -checked)}}
+                                           (fn [err] (set-status! err) (refresh!)))})
+             " Coordinate gates"))
        ($ :div {:class "watch-knobs muted"}
           (str "knobs " (str/join ", " (for [[k v] (:knobs controller)] (str (name k) " " (fmt v))))
                (when (pos? (:steps controller 0)) (str " · " (:steps controller) " uniselector steps"))
@@ -186,7 +198,8 @@
                (when (pos? (:alarms algedonic 0)) (str " · " (:alarms algedonic) " pain alarms"))
                (when (pos? (:escalations algedonic 0)) (str ", " (:escalations algedonic) " escalated"))
                (when (pos? (:audits audit 0))
-                 (str " · " (:audits audit) " audits, reports off by " (js/Math.round (* 100 (:off audit 0))) " points on average"))))
+                 (str " · " (:audits audit) " audits, reports off by " (js/Math.round (* 100 (:off audit 0))) " points on average"))
+               (when (pos? (:flaps coordination 0)) (str " · " (gate-flaps coordination)))))
        (when-let [e (:error controller)] ($ :p {:class "bad"} e)))))
 
 (defui controller-editor [{:keys [token set-status!]}]

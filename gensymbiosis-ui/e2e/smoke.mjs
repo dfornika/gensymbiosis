@@ -328,6 +328,11 @@ try {
   await page.getByLabel('Random audits').click();
   await page.waitForFunction(() => !document.querySelector('input[aria-label="Random audits"]')?.checked, null, { timeout: 10000 });
   check(true, 'and random audits can be switched on and off');
+  await page.getByLabel('Coordinate gates').click();
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Coordinate gates"]')?.checked, null, { timeout: 10000 });
+  await page.getByLabel('Coordinate gates').click();
+  await page.waitForFunction(() => !document.querySelector('input[aria-label="Coordinate gates"]')?.checked, null, { timeout: 10000 });
+  check(true, 'and gate coordination can be switched on and off');
   await page.getByTestId('scoreboard').getByRole('cell', { name: 'off', exact: true }).waitFor({ timeout: 15000 });
   check(true, 'and the scoreboard keeps score for each setup');
   await page.getByLabel('Fog of war').click();

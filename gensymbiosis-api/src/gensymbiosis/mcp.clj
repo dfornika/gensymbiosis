@@ -402,6 +402,10 @@
                                        :description (str "Random audits (Beer's System 3*): every `every` rounds, pay "
                                                          "`cost` points to count every robot in one world picked at random "
                                                          "and file the count with the samples: {on, every, cost}.")}
+                               :coordination {:type "object"
+                                              :description (str "Coordination (Beer's System 2): a gate the controller "
+                                                                "changed holds for `hold` rounds before it may change it "
+                                                                "again, so gates don't flap: {on, hold}.")}
                                :awareness {:type "object"
                                            :description (str "Robots keep apart by themselves as the infection they hear "
                                                              "about rises: {on, threshold (where they start to worry), k "
@@ -856,6 +860,7 @@
                           (when (#{"blocking" "leaky"} (:patch args)) (surveillance/set-patch! es (:patch args)))
                           (when (number? (:income args)) (surveillance/set-budget! es {:income (:income args)}))
                           (when (map? (:audit args)) (surveillance/set-audit! es (:audit args)))
+                          (when (map? (:coordination args)) (surveillance/set-coordination! es (:coordination args)))
                           (when (map? (:awareness args)) (surveillance/set-awareness! es (:awareness args)))
                           (when (map? (:algedonic args)) (surveillance/set-algedonic! es (:algedonic args)))
                           (dissoc (surveillance/report es) :envs :log)))

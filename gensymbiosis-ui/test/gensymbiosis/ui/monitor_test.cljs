@@ -35,3 +35,7 @@
          (monitor/log-line {:round 20 :by :audit :do :audit :env "marsh" :counted 64 :estimate 0.12 :truth 0.26 :cost 2})))
   (is (= "round 10, audit: audit home: counted 40 robots, no report yet, really 5%, cost 2.0"
          (monitor/log-line {:round 10 :by :audit :do :audit :env "home" :counted 40 :estimate nil :truth 0.05 :cost 2}))))
+
+(deftest gate-flaps-read-plainly
+  (is (= "1 gate flap (changed again within 10 rounds)" (monitor/gate-flaps {:flaps 1 :damped 0 :hold 10})))
+  (is (= "7 gate flaps (changed again within 10 rounds), 3 held back" (monitor/gate-flaps {:flaps 7 :damped 3 :hold 10}))))
