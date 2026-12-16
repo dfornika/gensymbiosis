@@ -630,6 +630,16 @@ an octave up, instructions with operands held longer, start and stop in
 the bass, macros high, and the bytes between genes rushed through quietly.
 A silent mutation (a flip in the last two bits of an opcode) leaves the tune as it was.
 
+While it plays, a ribosome (two subunits, large over small) moves along
+the genome map in time with the notes, framing the bytes of each
+instruction as it's read, and a line under the map says what the gene has
+built so far: `(coat 3)`, then `(coat 3) (map (+ 2))`, and a program
+protein growing one CPU instruction at a time. The ‹ and › buttons beside
+Listen step the ribosome by hand, one instruction at a time, silently.
+Listen reads the bytes as they come, one note per instruction before
+macros are expanded, so a macro is one high note; what it expands to shows
+in the proteins built.
+
 ### Classic viruses
 
 The **classics** menu on the lab puts one of three hand-written viruses on
