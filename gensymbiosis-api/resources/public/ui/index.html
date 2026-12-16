@@ -160,6 +160,37 @@
     .lab .spacer { flex: 1; }
     .lab-genes code { font-size: 11.5px; overflow-wrap: anywhere; }
     .lab-genes td:first-child { white-space: nowrap; }
+    .genome-map { margin: .6rem 0; }
+    .genome-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); padding: 2px 0; }
+    .genome-svg { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .genome-svg .ruler { font-size: 9px; fill: var(--muted); }
+    .genome-svg .tick { stroke: var(--line); stroke-dasharray: 2 3; }
+    .genome-svg .backbone { stroke: var(--muted); stroke-width: 2; }
+    .genome-svg .gene { cursor: pointer; }
+    .genome-svg .gene polygon { stroke: var(--panel); stroke-width: 1; }
+    .genome-svg .gene:hover polygon, .genome-svg .gene:focus polygon { stroke: var(--fg); }
+    .genome-svg .gene.selected polygon { stroke: var(--fg); stroke-width: 2.5; }
+    .genome-svg .gene:focus { outline: none; }
+    .genome-svg .gene-label { font-size: 10px; fill: #111; pointer-events: none; }
+    .genome-svg .byte { cursor: pointer; }
+    .genome-svg .cell { stroke: none; }
+    .genome-svg .cell.chosen { stroke: var(--fg); stroke-width: 1; stroke-opacity: .5; fill-opacity: .55; }
+    .genome-svg .cell.hover { fill: var(--accent); fill-opacity: .55; }
+    .genome-svg .ins-edge { stroke: var(--line); }
+    .genome-svg .hex { font-size: 10px; text-anchor: middle; fill: var(--fg); pointer-events: none; }
+    .genome-svg .hex.operand { fill: var(--muted); }
+    .genome-svg .orf-mark { font-size: 10px; text-anchor: middle; pointer-events: none; }
+    .genome-legend { display: flex; flex-wrap: wrap; gap: .3rem .8rem; font-size: 12px; color: var(--muted); margin-bottom: .3rem; }
+    .genome-legend .item { display: inline-flex; align-items: center; gap: .3rem; }
+    .genome-legend .swatch, .genome-detail .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
+    .genome-legend .swatch.line { height: 2px; background: var(--muted); }
+    .genome-detail { margin-top: .4rem; }
+    .genome-detail .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+    .genome-rows { border-collapse: collapse; margin-top: .3rem; font-size: 12px; }
+    .genome-rows td, .genome-rows th { padding: .1rem .6rem .1rem 0; text-align: left; vertical-align: top; }
+    .genome-rows tr:hover td { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+    .genome-rows tr.start td:first-child { box-shadow: inset 3px 0 hsl(140 70% 40%); }
+    .genome-rows tr.stop td:first-child { box-shadow: inset 3px 0 hsl(0 75% 52%); }
     .lab-chart svg { display: block; background: var(--bg); border-radius: 5px; }
     .lab-legend { display: flex; flex-wrap: wrap; gap: .2rem .8rem; font-size: .8rem; margin-top: .3rem; }
     .lab-legend i { display: inline-block; width: .8rem; height: .2rem; margin-right: .3rem; vertical-align: middle; }

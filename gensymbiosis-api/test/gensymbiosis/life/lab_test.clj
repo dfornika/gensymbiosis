@@ -14,6 +14,27 @@
     (is (some #(re-find #"reproduction" (:function %)) fs))
     (is (some #(re-find #"movement|body|receptor" (:function %)) fs))))
 
+(deftest the-genome-map
+  (let [bytes (dna/assemble '[nop start (coat 3) stop nop (macro reproduce 12) start (integrase) (map (+ 2)) stop (ldi 5)])
+        {:keys [length rows genes]} (lab/genome-map bytes)]
+    (is (= (count bytes) length))
+    (testing "every byte is in exactly one instruction, in order"
+      (is (= (range length) (mapcat #(range (:at %) (+ (:at %) (:n %))) rows))))
+    (testing "starts and stops are marked"
+      (is (= [:start :stop :start :stop] (keep :mark rows))))
+    (testing "genes get a class, and their own rows"
+      (is (= [:entry :reproduction :viral] (map :class genes)))
+      (is (= '[start (coat 3) stop] (map :asm (:rows (first genes)))))
+      (is (every? #(zero? (:dream-words %)) genes))))
+  (testing "a gene's class goes by the first kind that fits"
+    (is (= :dream (lab/gene-class {:macro 'dream28222 :function "digestion"})))
+    (is (= :timer (lab/gene-class {:function "timed reproduction"})))
+    (is (= :viral (lab/gene-class {:function "coat, virion production"})))
+    (is (= :behaviour (lab/gene-class {:function "movement"})))
+    (is (= :other (lab/gene-class {:function ""})))
+    (is (every? (set (map first lab/gene-classes))
+                (map lab/gene-class [{:function "body"} {:function "antivirus signature"} {:function "digestion"}])))))
+
 (deftest sketches-tell-near-from-far
   (let [s  (lab/sketch tinker)
         m  (lab/sketch (update (vec tinker) 10 bit-xor 1))

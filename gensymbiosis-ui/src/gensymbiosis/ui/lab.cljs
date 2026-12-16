@@ -13,6 +13,7 @@
             [gensymbiosis.life.modules :as modules]
             [gensymbiosis.life.sprites :as sprites]
             [gensymbiosis.ui.api :as api]
+            [gensymbiosis.ui.genome :as genome-ui]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.sound :as sound]
             [uix.core :as uix :refer [defui $]]))
@@ -464,6 +465,7 @@
                      (str "Release into " env)))
                (when status
                  ($ :p {:class (name (first status)) :role "status"} (second status)))
+               (when ok? ($ genome-ui/genome-map {:genome genome :macros my-macros :code code}))
                (when ok? ($ annotation {:genome genome :macros my-macros :code code :virus? (= "virus" bench-kind)})))))
        ($ :section {:class "lab-right"}
           ($ :h2 "Sandbox")

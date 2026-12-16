@@ -134,6 +134,17 @@ try {
     await sample.getByRole('button').first().click();
     await page.getByRole('table', { name: 'Genes' }).waitFor({ timeout: 10000 });
     await shot('06-lab-bench', 'the lab: a marsh organism on the bench, its genes annotated');
+    try {
+      const map = page.getByRole('group', { name: 'Genome map' });
+      await map.getByRole('button').first().click();
+      await page.getByTestId('gene-detail').waitFor({ timeout: 5000 });
+      await page.locator('.genome-rows tbody tr').nth(1).hover();
+      await page.waitForTimeout(300);
+      await page.locator('.lab-bench').screenshot({ path: `${dir}/06a-lab-genome-map.png` });
+      console.log('shot - 06a-lab-genome-map: the genome map, first gene picked, one instruction hovered');
+    } catch (e) {
+      console.log(`genome map shot failed: ${e.message.split('\n')[0]}`);
+    }
     await page.getByRole('button', { name: 'Try in sandbox' }).click();
     await page.locator('.lab-chart svg').waitFor({ timeout: 20000 });
     await page.getByRole('button', { name: 'Search sample' }).click();
