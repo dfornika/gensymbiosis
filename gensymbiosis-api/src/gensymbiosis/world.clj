@@ -631,7 +631,8 @@
                                                  o' (read-organism s' (update o :genome switch-word ms' from slot))]
                                              (assoc hs id (if (= (:proteins o') (:proteins o)) o' o))))
                                          hs who)))]
-        [s' {:copied (str (:name m)) :as (str nm) :slot slot :moved (count who)}]))))
+        [s' {:copied (str (:name m)) :as (str nm) :slot slot
+             :moved (count (filter #(pos? (dream/uses (:genome %) ms' slot)) (vals (:hosts s'))))}]))))
 
 (defn drift-word
   "Change one fixed byte of the copied word in `slot` (to any byte that
