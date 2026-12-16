@@ -113,7 +113,7 @@ try {
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await page.waitForTimeout(30000);
   await shot('09-monitor', 'the monitor after a while with the rules controller on');
-  await page.getByLabel('Fog of war').check();
+  await page.getByLabel('Fog of war').click();
   await page.getByText('fog of war: pages see only estimates').waitFor({ timeout: 10000 });
   await page.getByRole('tab', { name: 'Canvas' }).click();
   await page.waitForTimeout(3000);
@@ -121,7 +121,7 @@ try {
   await page.waitForTimeout(1500);
   await shot('10-fog-panel', 'the Environments panel in the fog: estimates only');
   await page.getByRole('tab', { name: 'Monitor' }).click();
-  await page.getByLabel('Fog of war').uncheck();
+  await page.getByLabel('Fog of war').click();
   await page.getByLabel('Controller mode').selectOption('off');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await page.getByText('pages see the truth').waitFor({ timeout: 10000 });
