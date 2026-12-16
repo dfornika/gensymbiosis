@@ -33,7 +33,7 @@ gensymbiosis-api/
 gensymbiosis-ui/        ClojureScript UI (shadow-cljs, UIx), served at /ui/
   src/gensymbiosis/ui/page/  the canvas: SCI program, DataScript world, Pixi, Tone, code view
 shared/gensymbiosis/page/  used by both: cells.cljc (the program as data), known_good.sci
-shared/gensymbiosis/life/  used by both: genes.cljc (genes as transducers), schema.cljc (malli)
+shared/gensymbiosis/life/  used by both: dna.cljc (byte genomes, ribosome, assembler, mutation), cpu.cljc, modules.cljc (starter genomes), genes.cljc (enzymes as transducers), schema.cljc (malli)
 docker-compose.yml      XTDB, and optionally the app (profile `app`)
 Dockerfile              the app as one image: UI build plus uberjar
 ```
@@ -287,28 +287,52 @@ The server keeps a world of living things that runs whether or not a page is
 open: hosts, and computer viruses that infect them. It is a software
 simulation, nothing more.
 
-- **Genomes are transducers.** A genome is a vector of genes, and each gene
-  is a transducer kept as data from a small vocabulary: `(map (+ 5))`,
-  `(filter even?)`, `(remove (> 50))`, `(take 3)`, `(dedupe)`,
-  `(repeat 2)`, `(sum 3)`, `(tag odd? :virion)`... A genome is expressed by
-  chaining its genes in order, so reordering them changes what it does.
-  Nothing is eval'd: each gene is built from the vocabulary, anything else
-  is a dud that does nothing, and a step-counting transducer between genes
-  gives each expression a budget. `gensymbiosis.life.schema` (malli) says
-  what a viable gene, genome and organism are.
-- **Living.** Every tick (half a second) each host gets a few numbers from
-  its surroundings and runs them through its genome. Numbers that come out
-  are food; every gene and every step costs energy; a `:divide` token lets a
-  well-fed host divide, with mutation (point changes, insertions,
-  deletions, duplications, swaps, inversions) and sometimes crossover with
-  a neighbour. Hosts that starve or grow old die.
-- **Infection (S/I/R).** A free virus that meets a susceptible host splices
-  its genes into the host's genome. The infected host now runs the virus's
-  genes too: a `:virion` token costs it energy and releases a new virus,
-  which may pick up some of the host's genes. Hosts recover (the viral genes
-  are cut out) and stay immune for a while, and remember viruses enough
+- **Genomes are bytes.** Hosts are robots and viruses are computer
+  viruses, and each has a genome of bytes (0-255) that does nothing by
+  itself. Each byte names one of about 40 opcodes, with many bytes to each
+  opcode, laid out so that most single bit flips land on the same opcode or
+  a related one (silent mutations). `start` and `stop` mark genes, some
+  opcodes read the bytes after them as operands (so an insertion shifts the
+  frame), and a few bytes do odd things: `halt` jams the reader, `skip`
+  eats a byte, `echo` makes the last protein again. Bytes 240-255 are
+  macros: `(macro reproduce 22)` expands into a whole gene before
+  translation, like RNA processing. The world keeps its own macro table;
+  two are written by hand for now.
+- **The ribosome.** At birth a stack of transducers reads the bytes
+  (decode, expand macros, translate genes) under a step budget and makes
+  proteins. Three kinds: enzymes are the old gene vocabulary
+  (`(map (+ 5))`, `(filter even?)`, `(tag odd? :virion)`...) chained to turn
+  food into energy; structural proteins are body parts, receptors, virus
+  coats, antivirus signatures, copy fidelity and integrase; program proteins
+  run every tick on a tiny CPU each robot has, with registers and
+  memory-mapped ports (`energy`, `food`, `crowd`... in; `eat`, `move`,
+  `divide`, `shed`, `rest` out; `m0`-`m2` kept between ticks), under a step
+  budget of its own.
+- **Assembly.** `dna/assemble` turns mnemonics into bytes and
+  `dna/disassemble` (or `listing`) goes back:
+  `[(gene (map (+ 5))) (macro reproduce 22) (gene (part :wheel) (receptor 3))]`.
+  The world starts from hand-written genomes built from modules
+  (`gensymbiosis.life.modules`): hosts `tinker`, `drifter`, `warden`;
+  viruses `worm` and `rootkit`. Anywhere a genome is asked for, hex, bytes,
+  assembly or an old gene vector all work.
+- **Living.** Every tick (half a second) each robot's programs run, then it
+  gets a few numbers from its surroundings and runs them through its
+  enzymes. Numbers that come out are food; bytes, proteins, CPU steps and
+  moving cost energy; receptors help it feed but are how viruses get in.
+  Dividing copies the bytes with mutation (bit flips, substitutions,
+  insertions, deletions, duplications, inversions) and sometimes crossover
+  with a neighbour where their sequences line up. Robots that starve or grow
+  old die.
+- **Infection (S/I/R).** A free virus whose coat fits one of a host's
+  receptors (the same site or one bit off) splices its bytes into the
+  host's genome at a gene boundary, unless the host carries an antivirus
+  signature found in the virus. The infected host now runs the virus's
+  genes too: a `:virion` token or a `shed` from its program costs it
+  energy and releases a new virus, which may pick up some of the host's
+  bytes. Hosts recover (the viral bytes
+  are cut out, unless the virus brought integrase) and stay immune for a while, and remember viruses enough
   like the ones they've had. When things go quiet, a new virus spills over
-  from the hosts' own genes.
+  from the hosts' own genes, with a coat that fits them.
 - **Through the portals.** While a page is open, now and then a host or a
   virus leaves the server's world through a portal and comes out on the
   canvas, drawn in its family's colour with a ring for its state (green
@@ -322,6 +346,8 @@ simulation, nothing more.
   shutdown, and comes back on start.
 - **Playing.** From the server tab: `(census)`, `(organisms :kind :virus)`,
   `(organism "h12")`, `(strains)`, `(express '[(map inc) (tag even? :divide)] [1 2 3])`,
+  `(disassemble "h12")`, `(assemble '[(gene (part :arm))])`, `(translate bytes)`,
+  `(starters)`,
   `(phylogeny :virus)`, `(release! :virus '[(tag even? :virion)])`,
   `(vaccinate! "v40" 0.5)`, `(cull! "h12")`, `(life-params)`,
   `(set-life-params! {:contact 0.1})`, `(reset-life!)`. The page program
@@ -485,6 +511,7 @@ responses, no event stream). Its tools cover the genome of definitions
 (`list_definitions`, `get_definition`, `define` with `examples`, `call`,
 `rollback`, `log`), the habitat, server `eval`, and the world of hosts and
 viruses (`census`, `wait`, `strains`, `sample`, `organism`, `express`,
+`disassemble`,
 `phylogeny`, `release`, `vaccinate`, `cull`, `life_params`, each with an
 optional `env`) and its environments (`environments`, `environment`,
 `define_environment`, `link_environments`, `remove_environment`, `show_on_canvas`), so an agent can

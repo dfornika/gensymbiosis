@@ -100,6 +100,8 @@ jobs:
             | jq -e '.result.structuredContent.organisms | length == 2'
           mcp '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"express","arguments":{"genome":"[(map inc) (tag (> 6) :divide)]","inputs":[5,6]}}}' \
             | jq -e '.result.structuredContent.out == [6, 7, ":divide"]'
+          mcp '{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"disassemble","arguments":{"genome":"04 28 04 0c"}}}' \
+            | jq -e '.result.structuredContent.proteins == ["(map (+ 5))"]'
           mcp '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"release","arguments":{"kind":"virus","genome":"[(eval 1)]"}}}' \
             | jq -e '.result.isError == true'
           mcp '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"phylogeny","arguments":{"kind":"virus"}}}' \

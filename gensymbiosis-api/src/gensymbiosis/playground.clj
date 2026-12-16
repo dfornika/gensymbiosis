@@ -14,7 +14,9 @@
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.page :as page]
             [gensymbiosis.page.cells :as cells]
+            [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.genes :as genes]
+            [gensymbiosis.life.modules :as modules]
             [gensymbiosis.portals :as portals]
             [gensymbiosis.world :as life])
   (:import [clojure.lang LineNumberingPushbackReader]
@@ -214,11 +216,53 @@
   [id]
   (life/organism (here) id))
 
+(defn genome-of
+  "A genome as bytes: an organism's id, bytes, hex, assembly or a vector
+  of enzymes."
+  [x]
+  (let [s (life/state (here))]
+    (or (when (string? x) (some-> (life/organism (here) x) :genome vec))
+        (life/read-genome s x))))
+
 (defn express
-  "Run numbers through a genome, as a host would: (express '[(map inc)
-  (tag odd? :divide)] (range 8)). Nothing in the world changes."
+  "Read a genome with the ribosome and run numbers through its enzymes,
+  as a host would: (express '[(gene (map inc) (tag odd? :divide))] (range 8)),
+  or an organism's id. Nothing in the world changes."
   ([genome] (express genome (vec (repeatedly 8 #(rand-int 20)))))
-  ([genome inputs] (assoc (genes/express (vec genome) inputs) :inputs (vec inputs))))
+  ([genome inputs]
+   (let [g (genome-of genome)]
+     (if (:error g)
+       g
+       (let [ps (dna/proteins g (life/macros (life/state (here))))]
+         (assoc (genes/express (:enzymes (dna/traits ps)) inputs)
+                :inputs (vec inputs) :proteins ps))))))
+
+(defn disassemble
+  "A genome (an organism's id, bytes, hex or assembly) as a listing:
+  (disassemble \"h12\"). Prints it, and returns the assembly."
+  [x]
+  (let [g (genome-of x)]
+    (if (:error g)
+      g
+      (let [m (life/macros (life/state (here)))]
+        (println (dna/listing g m))
+        (dna/disassemble-asm g m)))))
+
+(defn assemble
+  "Bytes from assembly: (assemble '[(gene (map (+ 6)) (receptor 3)) (macro reproduce 22)])."
+  [asm]
+  (dna/assemble asm (life/macros (life/state (here)))))
+
+(defn translate
+  "The proteins a genome makes (an organism's id, bytes, hex or assembly)."
+  [x]
+  (let [g (genome-of x)]
+    (if (:error g) g (dna/proteins g (life/macros (life/state (here)))))))
+
+(defn starters
+  "The hand-written starter genomes, as assembly, by name."
+  []
+  (merge modules/host-asm modules/virus-asm))
 
 (defn strains
   "The viral genomes going round, most common first, with how many free
@@ -232,8 +276,8 @@
   ([kind n] (life/phylogeny (life/state (here)) kind n)))
 
 (defn release!
-  "Put a new :host or :virus with `genome` into the world:
-  (release! :virus '[(tag even? :virion)])."
+  "Put a new :host or :virus with `genome` (bytes, hex or assembly) into
+  the world: (release! :virus '[(gene (coat 3) (tag even? :virion))])."
   [kind genome]
   (life/release! (here) kind genome))
 
@@ -351,7 +395,7 @@
     set-program! page-eval! page-log! reports on-report! every! stop!
     stop-all! loops reset-page! nudge portal-list portal-kinds add-portal!
     remove-portal! connect! set-portal! throw! auto! census census-history
-    organisms organism strains phylogeny express release! cull! vaccinate! life-params
+    organisms organism strains phylogeny express disassemble assemble translate starters release! cull! vaccinate! life-params
     set-life-params! reset-life! environments environment in-env! census-everywhere
     define-environment! link-environments! remove-environment! reset-environments! show-on-canvas!])
 

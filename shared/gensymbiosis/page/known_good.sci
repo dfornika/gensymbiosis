@@ -191,8 +191,9 @@
 ;; immune infects it, splicing its genes into the host's genome, as on the
 ;; server. A host is a disc in its family's colour with a ring for its
 ;; state: green susceptible, red infected, blue recovered. A virus is a
-;; small square. life/... is the server's gene code (life/express,
-;; life/splice, life/mutate ...), and page/census is the server's count of
+;; small square. life/... is the server's genome code: genomes are bytes
+;; (life/listing shows one, life/proteins reads it, life/splice and
+;; life/mutate change it), and page/census is the server's count of
 ;; its world, drawn as the chart in the corner.
 
 (def state-hues {:S 130 :I 0 :R 210})
@@ -208,12 +209,12 @@
      (* 2 (or (:size settings) 5) (+ (:mote/r a) (:mote/r b)))))
 
 (defn infect
-  "A virus's genes into a host's genome, at a random place."
+  "A virus's bytes into a host's genome, between two of its genes."
   [host virus]
   (let [genes (:genome virus)]
     (assoc host
            :state :I
-           :genome (life/splice (:genome host) genes (rand-int (inc (count (:genome host)))))
+           :genome (life/splice (:genome host) genes (rand-nth (life/boundaries (:genome host))))
            :infection {:virus (:id virus) :genes genes})))
 
 (defn infections
