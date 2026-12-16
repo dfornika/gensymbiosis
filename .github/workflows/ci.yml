@@ -4,9 +4,28 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+    inputs:
+      screenshots:
+        description: Take the screenshots (UI and Grafana)
+        type: boolean
+        default: true
+
+# A newer push to the same branch or PR cancels the run still going.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+# Screenshots are opt-in, to save CI minutes: they run on a PR that has the
+# "screenshots" label (adding the label starts a run) or on a manual run.
+env:
+  SHOTS_WANTED: ${{ (github.event_name == 'workflow_dispatch' && inputs.screenshots) || contains(github.event.pull_request.labels.*.name, 'screenshots') }}
 
 jobs:
   api:
+    # Adding any other label doesn't start a run.
+    if: github.event.action != 'labeled' || github.event.label.name == 'screenshots'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -128,19 +147,24 @@ jobs:
           (cd ../gensymbiosis-ui && BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN npm run e2e)
           # Screenshots to look at without a browser (kept as the "screenshots"
           # artifact). Not a check: a failure here doesn't fail the build.
-          (cd ../gensymbiosis-ui && BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN SHOTS=/tmp/shots node e2e/shots.mjs) \
-            || echo "::warning::the screenshots didn't all get taken"
-          # The same screenshots as text in this log, for tools that can read the
-          # log but can't download artifacts (artifacts live on another host).
-          if ls /tmp/shots/*.png > /dev/null 2>&1; then
-            echo "::group::Screenshots as base64"
-            for f in /tmp/shots/*.png; do
-              echo "SHOT-BEGIN $(basename "$f")"; base64 -w 76 "$f"; echo "SHOT-END"
-            done
-            echo "::endgroup::"
+          # Opt-in: see SHOTS_WANTED at the top.
+          if [ "$SHOTS_WANTED" = true ]; then
+            (cd ../gensymbiosis-ui && BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN SHOTS=/tmp/shots node e2e/shots.mjs) \
+              || echo "::warning::the screenshots didn't all get taken"
+            # The same screenshots as text in this log, for tools that can read the
+            # log but can't download artifacts (artifacts live on another host).
+            if ls /tmp/shots/*.png > /dev/null 2>&1; then
+              echo "::group::Screenshots as base64"
+              for f in /tmp/shots/*.png; do
+                echo "SHOT-BEGIN $(basename "$f")"; base64 -w 76 "$f"; echo "SHOT-END"
+              done
+              echo "::endgroup::"
+            fi
+          else
+            echo "Screenshots skipped: add the screenshots label to the PR, or run CI by hand, to take them."
           fi
       - name: Keep the screenshots
-        if: always()
+        if: always() && env.SHOTS_WANTED == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: screenshots
@@ -226,15 +250,17 @@ jobs:
           # The dashboard was provisioned
           curl -fsS -u admin:admin 'http://127.0.0.1:3000/api/search?query=gensymbiosis' | jq -e 'any(.[]; .uid == "gensymbiosis")'
           # A screenshot of it, as text in the log like the others. Not a check.
-          sleep 10
-          (cd ../gensymbiosis-ui && GRAFANA_URL=http://127.0.0.1:3000 SHOTS=/tmp/shots-otel node e2e/grafana.mjs) \
-            || echo "::warning::the Grafana screenshot wasn't taken"
-          if ls /tmp/shots-otel/*.png > /dev/null 2>&1; then
-            echo "::group::Grafana screenshot as base64"
-            for f in /tmp/shots-otel/*.png; do
-              echo "SHOT-BEGIN $(basename "$f")"; base64 -w 76 "$f"; echo "SHOT-END"
-            done
-            echo "::endgroup::"
+          if [ "$SHOTS_WANTED" = true ]; then
+            sleep 10
+            (cd ../gensymbiosis-ui && GRAFANA_URL=http://127.0.0.1:3000 SHOTS=/tmp/shots-otel node e2e/grafana.mjs) \
+              || echo "::warning::the Grafana screenshot wasn't taken"
+            if ls /tmp/shots-otel/*.png > /dev/null 2>&1; then
+              echo "::group::Grafana screenshot as base64"
+              for f in /tmp/shots-otel/*.png; do
+                echo "SHOT-BEGIN $(basename "$f")"; base64 -w 76 "$f"; echo "SHOT-END"
+              done
+              echo "::endgroup::"
+            fi
           fi
           kill $(cat /tmp/app.pid)
       - name: Telemetry logs
@@ -244,6 +270,7 @@ jobs:
           docker logs lgtm 2>&1 | tail -50 || true
 
   compose:
+    if: github.event.action != 'labeled' || github.event.label.name == 'screenshots'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
