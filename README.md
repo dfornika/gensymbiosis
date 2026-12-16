@@ -600,6 +600,15 @@ gemini only ever reached 2 to 4 robots. On the server tab `(starters)`
 includes them, and `gensymbiosis.life.modules/classics` has them with
 their notes.
 
+### Tournament
+
+The lab's Tournament section duels the four classics and the worm against each other in a copy of one world's robots. Each game drops 20 of each virus into the copy (no free viruses already there, no spillover) and runs it, by default for 300 ticks, twice. A virus's score is how many free copies and infections of its family there are, on average, over the second half of the game; the family is every virus whose genome still holds at least half of the entrant's 3-mers, so picking up host bytes doesn't hide it. A side wins a game if it scores at least 1 and more than one and a half times the other side. The verdict names an outright winner, a rock-paper-scissors loop if there is one, or whoever won the most games.
+
+It's also `POST /api/lab/tournament` with `env`, `runs` (1-4) and `ticks`. The world itself doesn't move.
+
+Results are noisy. In the marsh one run gave a loop (imp beat worm, worm beat dwarf, dwarf beat imp), while others had dwarf beating imp and gemini losing most games, since it never sheds. Home and the highlands mostly ended in draws at zero: the highlands read classic coats in the ochre code. Running more games per pair helps less than you'd hope; the outcome turns on which robots happen to be near the start.
+
+
 ## The monitoring centre
 
 The **Monitor** tab watches the environments the way a network operations
