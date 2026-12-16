@@ -371,10 +371,11 @@
 (defn frame!
   "One frame: step, then draw. Returns {:shapes [...] :notes [...]
   :background colour}."
-  [{:keys [dt width height pixel]}]
+  [{:keys [dt width height pixel view-width view-height]}]
   (let [t      (+ (:t @!run) dt)
         _      (swap! !run assoc :t t)
         frame  {:t t :dt dt :width width :height height :pixel (or pixel 1)
+                :view-width (or view-width width) :view-height (or view-height height)
                 :settings (settings-of @(:conn @!run))
                 :picked (:eid @!picked)}
         back   (take-emerged! frame)

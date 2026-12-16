@@ -12,6 +12,26 @@ function check(ok, what) {
   console.log(`ok - ${what}`);
 }
 
+// Click a robot on the canvas from inside the page, in one go: robots
+// walk, so read where they are and press at once, and only where the
+// canvas itself is on top (the panels cover parts of it). Returns how
+// many robots were in view and whether one could be pressed.
+const pressRobot = (page, i) => page.evaluate((i) => {
+  const canvas = document.querySelector('[data-testid="stage"] canvas');
+  if (!canvas) return { robots: 0, pressed: false };
+  const r = canvas.getBoundingClientRect();
+  const robots = gensymbiosis.ui.page.stage.debug().screen.robots;
+  const open = robots.map(([x, y]) => [r.left + x * r.width, r.top + y * r.height])
+    .filter(([cx, cy]) => document.elementFromPoint(cx, cy) === canvas);
+  if (open.length === 0) return { robots: robots.length, pressed: false };
+  const [cx, cy] = open[i % open.length];
+  const ev = (type, buttons) => new PointerEvent(type, { bubbles: true, cancelable: true, composed: true,
+    clientX: cx, clientY: cy, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons });
+  canvas.dispatchEvent(ev('pointerdown', 1));
+  canvas.dispatchEvent(ev('pointerup', 0));
+  return { robots: robots.length, pressed: true };
+}, i);
+
 const browser = await chromium.launch({ channel: 'chrome' });
 const errors = [];
 try {
@@ -254,13 +274,16 @@ try {
   {
     const box = await page.getByTestId('stage').boundingBox();
     const card = page.getByTestId('profile');
-    for (let i = 0; i < 40 && !(await card.isVisible()); i++) {
-      const robots = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().robots);
-      if (robots.length > 0) {
-        const [x, y] = robots[i % robots.length];
-        await page.mouse.click(box.x + x * box.width, box.y + y * box.height);
-      }
-      await page.waitForTimeout(150);
+    for (let i = 0; i < 60 && !(await card.isVisible()); i++) {
+      const { pressed } = await pressRobot(page, i);
+      await page.waitForTimeout(pressed ? 150 : 500);
+    }
+    if (!(await card.isVisible())) {
+      const d = await page.evaluate(() => {
+        const d = gensymbiosis.ui.page.stage.debug();
+        return { zoom: d.zoom, robots: d.robots.slice(0, 5), screen: d.screen.robots.slice(0, 5), where: d.where, canvas: [innerWidth, innerHeight] };
+      });
+      console.log('robot click debug', JSON.stringify(d), JSON.stringify(box));
     }
     check(await card.isVisible(), 'clicking a robot opens its profile');
     const name = await card.getByRole('heading').textContent();
@@ -300,7 +323,16 @@ try {
   // Drag p1's ring across the canvas; the other page sees it move.
   const canvas = page.locator('[data-testid=stage] canvas');
   const box = await canvas.boundingBox();
-  const [px, py] = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().where.p1);
+  // The world is bigger than the canvas; zoom all the way out so the whole
+  // of it, p1 included, is in view.
+  await page.evaluate(() => {
+    const c = document.querySelector('[data-testid="stage"] canvas');
+    const r = c.getBoundingClientRect();
+    c.dispatchEvent(new WheelEvent('wheel', { deltaY: 2000, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
+  });
+  await page.waitForTimeout(300);
+  check(await page.evaluate(() => gensymbiosis.ui.page.stage.debug().zoom < 0.7), 'the wheel zooms out');
+  const [px, py] = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().screen.where.p1);
   await page.mouse.move(box.x + px * box.width, box.y + py * box.height);
   await page.mouse.down();
   await page.mouse.move(box.x + 0.5 * box.width, box.y + 0.5 * box.height, { steps: 8 });

@@ -35,11 +35,77 @@
 ;; How many shapes the last frame drew, for the browser tests.
 (defonce !drawn (atom 0))
 
+;; ---------------------------------------------------------------------------
+;; Pan and zoom
+;;
+;; The world is world-scale times the size of the canvas each way. The view
+;; shows it at `zoom` (1 is one world pixel to one canvas pixel), with the
+;; world's top-left corner at x, y on the canvas: a canvas point is
+;; world * zoom + offset. Drag empty space to pan, wheel or pinch to zoom.
+
+(def world-scale 1.5)
+(def max-zoom 4)
+(defn- min-zoom [] (/ 1 world-scale))
+
+;; {:zoom z :x ox :y oy}; x and y are nil until the first frame centres it.
+(defonce !view (atom {:zoom 1 :x nil :y nil}))
+
+(defn- world-size [[w h]] [(* world-scale w) (* world-scale h)])
+
+(defn- clamp [lo hi v] (max lo (min hi v)))
+
+(defn- fit-view
+  "The view with its zoom in range and the world covering the canvas,
+  centred where the world is smaller than the canvas."
+  [{:keys [zoom x y]} [w h]]
+  (let [[ww wh] (world-size [w h])
+        z  (clamp (min-zoom) max-zoom (or zoom 1))
+        sw (* z ww) sh (* z wh)
+        ox (if (nil? x) (/ (- w sw) 2) x)
+        oy (if (nil? y) (/ (- h sh) 2) y)]
+    {:zoom z
+     :x (if (<= sw w) (/ (- w sw) 2) (clamp (- w sw) 0 ox))
+     :y (if (<= sh h) (/ (- h sh) 2) (clamp (- h sh) 0 oy))}))
+
+(defn- zoom-at!
+  "Zoom by `factor`, keeping the world point under canvas point sx, sy
+  where it is."
+  [sx sy factor screen]
+  (swap! !view (fn [v]
+                 (let [{:keys [zoom x y]} (fit-view v screen)
+                       z (clamp (min-zoom) max-zoom (* zoom factor))
+                       k (/ z zoom)]
+                   (fit-view {:zoom z :x (- sx (* k (- sx x))) :y (- sy (* k (- sy y)))} screen)))))
+
+(defn reset-view!
+  "Back to zoom 1, centred."
+  []
+  (reset! !view {:zoom 1 :x nil :y nil}))
+
+(declare size)
+
+(defn- on-screen
+  "A world position (0 to 1 each way) as a fraction of the canvas, or nil
+  when it's out of view."
+  [[x y]]
+  (when-let [[w h] (size)]
+    (let [[ww wh] (world-size [w h])
+          {:keys [zoom] ox :x oy :y} (fit-view @!view [w h])
+          sx (/ (+ ox (* zoom x ww)) w)
+          sy (/ (+ oy (* zoom y wh)) h)]
+      (when (and (< 0.02 sx 0.98) (< 0.02 sy 0.98)) [sx sy]))))
+
 (defn ^:export debug
   "For the browser tests: what the last frame drew, and what's in the
-  world."
+  world. Positions in the world run from 0 to 1 across it; under :screen
+  are the robots and portals in view, as fractions of the canvas, for
+  clicking."
   []
-  (clj->js (assoc (engine/counts) :shapes @!drawn :fps @!fps)))
+  (let [c (engine/counts)]
+    (clj->js (assoc c :shapes @!drawn :fps @!fps
+                    :zoom (:zoom @!view)
+                    :screen {:robots (vec (keep on-screen (:robots c)))
+                             :where  (into {} (keep (fn [[k p]] (when-let [s (on-screen p)] [k s]))) (:where c))}))))
 
 (def max-shapes 5000)
 
@@ -133,41 +199,107 @@
       (.resize r w h want))))
 
 (defn- tick! [^js ticker]
-  (let [{:keys [^js g ^js app ^js back ^js front]} @!pixi
+  (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front]} @!pixi
         [w h]  (size)
+        [ww wh] (world-size [w h])
         px     (pixel-size w)
         _      (fit-resolution! app w h px)
+        view   (swap! !view fit-view [w h])
+        _      (do (.set (.-scale world) (:zoom view) (:zoom view))
+                   (.set (.-position world) (:x view) (:y view)))
         dt     (min 0.1 (/ (.-deltaMS ticker) 1000))
-        {:keys [shapes notes background]} (engine/frame! {:dt dt :width w :height h :pixel px})]
+        {:keys [shapes notes background]} (engine/frame! {:dt dt :width ww :height wh :pixel px
+                                                          :view-width w :view-height h})]
     (reset! !fps (js/Math.round (.-FPS ticker)))
     (when (number? background)
       (set! (.. app -renderer -background -color) background))
     (.clear g)
+    (.clear hud)
     (let [shapes  (filter map? (take max-shapes shapes))
           sprite? #(and (= :sprite (:shape %)) (map? (:sprite %)))
           sprites (filter sprite? shapes)]
-      (doseq [s shapes :when (not (sprite? s))] (draw-shape! g s))
+      (doseq [s shapes :when (not (sprite? s))]
+        (draw-shape! (if (= :hud (:layer s)) hud g) s))
       (draw-sprites! back (filter #(= :back (:layer %)) sprites) px)
       (draw-sprites! front (remove #(= :back (:layer %)) sprites) px)
       (reset! !drawn (count shapes)))
     (sound/play! notes)))
 
-(defn- pointer [^js e]
+(defn- screen-point [^js e]
+  (let [^js p (.-global e)] [(.-x p) (.-y p)]))
+
+(defn- ->world
+  "A canvas point as the engine wants it: world pixels, and the world's
+  size."
+  [[sx sy]]
   (when-let [[w h] (size)]
-    (let [^js p (.-global e)]
-      {:x (.-x p) :y (.-y p) :width w :height h})))
+    (let [[ww wh] (world-size [w h])
+          {:keys [zoom x y]} (fit-view @!view [w h])]
+      {:x (/ (- sx x) zoom) :y (/ (- sy y) zoom) :width ww :height wh})))
+
+;; Pointers down on the canvas: {id [x y]}, for pinching.
+(defonce !pointers (atom {}))
+;; A press on empty space: {:from [x y] :view v :moved? bool}. Dragging
+;; it pans; letting go without moving is a tap.
+(defonce !press (atom nil))
+;; Two fingers down: {:dist d :zoom z}.
+(defonce !pinch (atom nil))
+
+(defn- two-fingers [ps]
+  (let [[[x1 y1] [x2 y2]] (vals ps)]
+    {:dist (js/Math.hypot (- x2 x1) (- y2 y1)) :mid [(/ (+ x1 x2) 2) (/ (+ y1 y2) 2)]}))
 
 (defn- on-pointer-down
   "On a portal's ring: drag it. On a robot: open its profile. Anywhere
-  else: the program's `tap`."
+  else: pan by dragging, or the program's `tap` on a click. Two fingers
+  pinch to zoom."
   [^js e]
-  (when-let [at (pointer e)]
-    (when-not (or (engine/grab! at) (engine/pick! at))
-      (sound/play! (engine/tap! at)))))
+  (let [sp (screen-point e)
+        ps (swap! !pointers assoc (.-pointerId e) sp)]
+    (if (= 2 (count ps))
+      (do (reset! !press nil)
+          (reset! !pinch (assoc (two-fingers ps) :zoom (:zoom @!view))))
+      (when-let [at (->world sp)]
+        (when-not (or (engine/grab! at) (engine/pick! at))
+          (reset! !press {:from sp :view (when-let [s (size)] (fit-view @!view s)) :moved? false}))))))
 
 (defn- on-pointer-move [^js e]
-  (when (engine/dragging?)
-    (some-> (pointer e) engine/drag!)))
+  (let [sp (screen-point e)
+        id (.-pointerId e)]
+    (when (contains? @!pointers id)
+      (swap! !pointers assoc id sp))
+    (cond
+      (engine/dragging?)
+      (some-> (->world sp) engine/drag!)
+
+      (and @!pinch (= 2 (count @!pointers)))
+      (let [{:keys [dist mid]} (two-fingers @!pointers)
+            {:keys [zoom]} @!view
+            want (* (:zoom @!pinch) (/ dist (max 1 (:dist @!pinch))))]
+        (when-let [s (size)] (zoom-at! (first mid) (second mid) (/ want zoom) s)))
+
+      @!press
+      (let [{[fx fy] :from v :view moved? :moved?} @!press
+            [x y] sp
+            dx (- x fx) dy (- y fy)]
+        (when (or moved? (> (js/Math.hypot dx dy) 4))
+          (swap! !press assoc :moved? true)
+          (when-let [s (size)]
+            (reset! !view (fit-view (assoc v :x (+ (:x v) dx) :y (+ (:y v) dy)) s))))))))
+
+(defn- on-pointer-up [^js e]
+  (swap! !pointers dissoc (.-pointerId e))
+  (when (< (count @!pointers) 2) (reset! !pinch nil))
+  (engine/drop!)
+  (when-let [{:keys [from moved?]} @!press]
+    (reset! !press nil)
+    (when-not moved?
+      (some-> (->world from) engine/tap! sound/play!))))
+
+(defn- on-wheel [^js e]
+  (.preventDefault e)
+  (when-let [s (size)]
+    (zoom-at! (.-offsetX e) (.-offsetY e) (js/Math.exp (* -0.0015 (.-deltaY e))) s)))
 
 (defn- watch-host! [^js host]
   (some-> ^js @!observer (.disconnect))
@@ -196,19 +328,25 @@
                           :resolution  (or js/window.devicePixelRatio 1)})
           (.then (fn []
                    (let [^js g     (pixi/Graphics.)
+                         ^js hud   (pixi/Graphics.)
+                         ^js world (pixi/Container.)
                          ^js back  (pixi/Container.)
                          ^js front (pixi/Container.)
                          ^js stage (.-stage app)]
-                     (.addChild stage back)
-                     (.addChild stage g)
-                     (.addChild stage front)
+                     (.addChild world back)
+                     (.addChild world g)
+                     (.addChild world front)
+                     (.addChild stage world)
+                     (.addChild stage hud)
                      (set! (.-eventMode stage) "static")
                      (set! (.-hitArea stage) (.-screen app))
                      (.on stage "pointerdown" on-pointer-down)
                      (.on stage "globalpointermove" on-pointer-move)
-                     (.on stage "pointerup" engine/drop!)
-                     (.on stage "pointerupoutside" engine/drop!)
-                     (reset! !pixi {:app app :g g :back back :front front})
+                     (.on stage "pointerup" on-pointer-up)
+                     (.on stage "pointerupoutside" on-pointer-up)
+                     (.addEventListener (.-canvas app) "wheel" on-wheel #js {:passive false})
+                     (set! (.. app -canvas -style -touchAction) "none")
+                     (reset! !pixi {:app app :g g :hud hud :world world :back back :front front})
                      (.add (.-ticker app) tick!)
                      (show-in-host!))))))))
 
@@ -226,7 +364,8 @@
 
 (defui stage
   "The canvas. Clicks on a robot open its profile; portals' rings drag;
-  other clicks go to the program's `tap`."
+  dragging empty space pans and the wheel or a pinch zooms; other clicks
+  go to the program's `tap`. Double-click resets the view."
   []
   (let [ref (uix/use-ref nil)]
     (uix/use-effect
@@ -235,4 +374,5 @@
        (attach! @ref)
        detach!)
      [])
-    ($ :div {:ref ref :class "pixi-host" :data-testid "stage"})))
+    ($ :div {:ref ref :class "pixi-host" :data-testid "stage"
+             :on-double-click (fn [_] (reset-view!))})))
