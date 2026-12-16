@@ -13,7 +13,8 @@
     {:kind :program :program {...}}  the shared program changed
     {:kind :eval :code \"...\"}       evaluate this in your program
     {:kind :log :text \"...\"}        show this in the console
-    {:kind :reset}                   go back to the known-good program"
+    {:kind :reset}                   go back to the known-good program
+    {:kind :census ...}              how the world of hosts and viruses is doing"
   (:require [clojure.core.async :as a]
             [clojure.tools.logging :as log]
             [gensymbiosis.page.cells :as cells])
@@ -35,6 +36,7 @@
                      :reports []
                      :reflex  nil})
      :rate    (atom {:second 0 :n 0 :dropped 0})
+     :watchers (atom 0)
      :out     out
      :mult    (a/mult out)}))
 
@@ -127,11 +129,18 @@
 
 (defn watch!
   "A channel of every message for browsers. Close it with unwatch!."
-  [{:keys [mult]}]
+  [{:keys [mult watchers]}]
   (let [ch (a/chan (a/dropping-buffer 256))]
     (a/tap mult ch)
+    (swap! watchers inc)
     ch))
 
-(defn unwatch! [{:keys [mult]} ch]
+(defn unwatch! [{:keys [mult watchers]} ch]
   (a/untap mult ch)
-  (a/close! ch))
+  (a/close! ch)
+  (swap! watchers #(max 0 (dec %))))
+
+(defn watched?
+  "Is anyone (an open page, say) watching?"
+  [{:keys [watchers]}]
+  (pos? @watchers))

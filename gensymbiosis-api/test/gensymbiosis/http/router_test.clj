@@ -4,6 +4,7 @@
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.http.mcp-api :as mcp-api]
             [gensymbiosis.system :as system]
+            [gensymbiosis.world :as world]
             [muuntaja.core :as m])
   (:import [java.io ByteArrayInputStream InputStream]
            [java.net URI]
@@ -48,6 +49,15 @@
     (is (= {} (:body (request sys :get "/state"))))
     (is (= {:hello "earth"} (:body (request sys :post "/state" {:hello "earth"}))))
     (is (= {:hello "earth"} (:body (request sys :get "/state"))))))
+
+(deftest the-world-of-hosts-and-viruses-over-http
+  (let [sys (test-system {})
+        {:keys [status body]} (request sys :get "/api/life")]
+    (is (= 200 status))
+    (is (pos? (get-in body [:census :hosts])))
+    (is (number? (get-in body [:params :contact])))
+    (is (vector? (read-string (:organisms body))))
+    (system/stop sys)))
 
 (deftest evolving-over-http
   (let [sys (test-system {})
@@ -305,10 +315,19 @@
       (let [[ws q] (connect url {"Origin" (str "http://localhost:" port)})
             [ws2 q2] (connect url {})]
         (testing "the shared program arrives on connect"
-          (is (= 8 (count (read-string (:cells (next-message q #(= "program" (:type %)))))))))
+          (is (= 9 (count (read-string (:cells (next-message q #(= "program" (:type %)))))))))
         (next-message q2 #(= "program" (:type %)))
         (testing "the portals arrive on connect"
           (is (= ["p1" "p2"] (map :id (read-string (:portals (next-message q #(= "portals" (:type %)))))))))
+        (testing "while a page watches, the world's census arrives every tick"
+          (is (number? (:hosts (read-string (:census (next-message q #(= "census" (:type %)))))))))
+        (testing "an organism dropped into a portal goes into the server's world"
+          (send-text ws2 {:type "through" :portal "p2"
+                          :motes (pr-str [{:r 1.8 :organism {:id "h777777" :kind :host :genome '[(map inc)]}}])})
+          (is (loop [n 50]
+                (cond (world/organism (:world sys) "h777777") true
+                      (zero? n) false
+                      :else (do (Thread/sleep 100) (recur (dec n)))))))
         (testing "anyone can drop a mote into a portal; it comes out in every page"
           (send-text ws {:type "through" :portal "p1" :motes (pr-str [{:r 1 :hue 0}])})
           (is (next-message q2 (fn [m] (and (= "emerge" (:type m)) (= "p1" (:portal m))

@@ -28,11 +28,11 @@ try {
   const waitDrawn = (pred, what) =>
     page.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug().shapes)`, null, { timeout: 15000 })
       .then(() => check(true, what));
-  // The world: {motes, portals, where: {id: [x, y]}, thrown, emerged, shapes}.
+  // The world: {motes, organisms, portals, where: {id: [x, y]}, thrown, emerged, shapes}.
   const worldIn = (p, pred, what, timeout = 15000) =>
     p.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug())`, null, { timeout })
       .then(() => check(true, what));
-  const knownGood = (w) => w.portals === 2 && w.motes >= 80 && w.motes <= 100 && w.shapes > 150;
+  const knownGood = (w) => w.portals === 2 && (w.motes - w.organisms) >= 80 && (w.motes - w.organisms) <= 100 && w.shapes > 150;
   await page.locator('[data-testid=stage] canvas').waitFor({ timeout: 15000 });
   await worldIn(page, knownGood, 'the known-good program draws its two portals and about 90 motes');
   check((await page.getByRole('slider', { name: 'Motes' }).inputValue()) === '90', 'its sliders come from the program');
@@ -162,6 +162,14 @@ try {
   await worldIn(page, (w) => w.thrown > 0, 'motes fall into portals on their own', 45000);
   await worldIn(page, (w) => w.emerged > 0, 'and come back out of them, through the server', 30000);
   await worldIn(watcher, (w) => w.emerged > 0, 'in every open page');
+  // Hosts and viruses from the server's world come out of portals too.
+  await worldIn(page, (w) => w.organisms > 0, "hosts and viruses come out of portals from the server's world", 45000);
+  await worldIn(watcher, (w) => w.census, "and the server's census reaches the pages, for the chart");
+  await page.waitForTimeout(3000);
+  for (const [name, p] of [['this page', page], ['the other page', watcher]]) {
+    const cellErrors = await p.evaluate(() => Array.from(gensymbiosis.ui.page.stage.debug().errors));
+    check(cellErrors.length === 0, `and run there without errors on ${name}${cellErrors.length ? ': ' + cellErrors.join(' | ') : ''}`);
+  }
 
   await page.getByRole('tab', { name: 'portal list', exact: true }).click();
   await page.getByLabel('Portal kind').selectOption('split');

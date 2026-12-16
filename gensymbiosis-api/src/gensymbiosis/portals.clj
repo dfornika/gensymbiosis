@@ -21,7 +21,11 @@
   compiles to animate the mote.
 
   The server also plays on its own: while `auto?` is on, every few seconds
-  it sends a mote from its memory (or a fresh one) through a random portal."
+  it sends a mote from its memory (or a fresh one) through a random portal.
+
+  A mote that carries an :organism (a host or a virus) is different: the
+  portal is a door to the server's world (gensymbiosis.world), and the
+  organism goes there rather than through the portal's function."
   (:require [clojure.core.async :as a]
             [clojure.tools.logging :as log]
             [gensymbiosis.evolve :as evolve]
@@ -133,7 +137,8 @@
    :state   (atom {:portals (sorted-map) :next 1 :auto? true :history []})
    :fns     (atom {})
    :stop    (a/chan)
-   :journal (atom nil)})
+   :journal (atom nil)
+   :intake  (atom nil)})
 
 (defn- public [p] (select-keys p [:id :kind :source :x :y :ox :oy :to]))
 
@@ -295,17 +300,25 @@
   "Motes fell into portal `id` on some page. They come out of the far end
   of the chain, in every open page, after a moment. Runs off the caller's
   thread. Returns true if there was such a portal."
-  [{:keys [state page] :as ps} id motes]
+  [{:keys [state page intake] :as ps} id motes]
   (if-not (contains? (:portals @state) id)
     false
-    (do (a/thread
+    (let [{orgs true motes false} (group-by #(boolean (and (map? %) (map? (:organism %)))) motes)]
+      ;; Organisms don't go through the portal's function: the portal is a
+      ;; door into the server's world (see on-intake!).
+      (when-let [f (and (seq orgs) @intake)]
+        (a/thread
+          (try (f id (mapv :organism orgs))
+               (catch Throwable t (log/warn t "organisms couldn't come through")))))
+      (when (seq motes)
+        (a/thread
           (try
             (when-let [{:keys [exit hops motes]} (run-chain ps id motes)]
               (a/<!! (a/timeout (* hops hop-ms)))
               (when (seq motes)
                 (page/emit! page {:kind :emerge :portal exit :motes motes})))
-            (catch Throwable t (log/warn t "portal chain failed"))))
-        true)))
+            (catch Throwable t (log/warn t "portal chain failed")))))
+      true)))
 
 (defn- fresh-mote []
   {:r (+ 0.6 (rand 0.8)) :hue (rand-int 360)
@@ -333,6 +346,12 @@
   (the journal uses this to keep them)."
   [{:keys [journal]} f]
   (reset! journal f))
+
+(defn on-intake!
+  "Call (f portal-id organisms) with the organisms that fall into a portal:
+  motes that carry an :organism. The world takes them in."
+  [{:keys [intake]} f]
+  (reset! intake f))
 
 (defn restore-history!
   "Put back motes from earlier runs, oldest first."

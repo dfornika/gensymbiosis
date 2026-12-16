@@ -13,16 +13,18 @@
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.page :as page]
             [gensymbiosis.page.cells :as cells]
-            [gensymbiosis.portals :as portals])
+            [gensymbiosis.life.genes :as genes]
+            [gensymbiosis.portals :as portals]
+            [gensymbiosis.world :as life])
   (:import [clojure.lang LineNumberingPushbackReader]
            [java.io StringReader StringWriter]
            [java.util.concurrent TimeUnit TimeoutException]))
 
-;; The running system ({:genome :habitat :page :portals}), set by install!.
+;; The running system ({:genome :habitat :page :portals :world}), set by install!.
 (defonce system (atom nil))
 
 (defn install! [sys]
-  (reset! system (select-keys sys [:genome :habitat :page :portals]))
+  (reset! system (select-keys sys [:genome :habitat :page :portals :world]))
   sys)
 
 (defn- sys [k]
@@ -124,6 +126,69 @@
   (portals/set-auto! (sys :portals) on?))
 
 ;; ---------------------------------------------------------------------------
+;; Hosts and viruses (gensymbiosis.world; the habitat above is another thing)
+
+(defn census
+  "How the world of hosts and viruses is doing: hosts by state (S, I, R),
+  free viruses, mean genes and energy per host."
+  []
+  (life/census (sys :world)))
+
+(defn census-history
+  "The census for each of the last few minutes of ticks, oldest first."
+  []
+  (:history (life/state (sys :world))))
+
+(defn organisms
+  "Some organisms, picked at random: (organisms), (organisms :kind :virus),
+  (organisms :kind :host :state :I :n 5)."
+  [& opts]
+  (apply life/organisms (sys :world) opts))
+
+(defn organism
+  "One organism by id, with its ancestors."
+  [id]
+  (life/organism (sys :world) id))
+
+(defn express
+  "Run numbers through a genome, as a host would: (express '[(map inc)
+  (tag odd? :divide)] (range 8)). Nothing in the world changes."
+  ([genome] (express genome (vec (repeatedly 8 #(rand-int 20)))))
+  ([genome inputs] (assoc (genes/express (vec genome) inputs) :inputs (vec inputs))))
+
+(defn phylogeny
+  "A family tree, in Newick, of up to `n` living :host or :virus organisms."
+  ([kind] (phylogeny kind 20))
+  ([kind n] (life/phylogeny (life/state (sys :world)) kind n)))
+
+(defn release!
+  "Put a new :host or :virus with `genome` into the world:
+  (release! :virus '[(tag even? :virion)])."
+  [kind genome]
+  (life/release! (sys :world) kind genome))
+
+(defn cull! "Take an organism out of the world." [id]
+  (life/cull! (sys :world) id))
+
+(defn vaccinate!
+  "Give a share (0-1) of hosts immunity to a virus (its id or its genome)."
+  [virus share]
+  (life/vaccinate! (sys :world) virus share))
+
+(defn life-params "The numbers that shape the world of hosts and viruses." []
+  (life/params (sys :world)))
+
+(defn set-life-params!
+  "Change some of them: (set-life-params! {:contact 0.1 :recovery 0.02})."
+  [changes]
+  (life/set-params! (sys :world) changes))
+
+(defn reset-life!
+  "Start the hosts and viruses over from the seeds (parameters stay)."
+  []
+  (life/reset-world! (sys :world)))
+
+;; ---------------------------------------------------------------------------
 ;; Loops
 
 (defonce ^:private loops* (atom {}))
@@ -215,7 +280,9 @@
   '[help world send! set-world! defs define! program cell set-cell!
     set-program! page-eval! page-log! reports on-report! every! stop!
     stop-all! loops reset-page! nudge portal-list portal-kinds add-portal!
-    remove-portal! connect! set-portal! throw! auto!])
+    remove-portal! connect! set-portal! throw! auto! census census-history
+    organisms organism phylogeny express release! cull! vaccinate! life-params
+    set-life-params! reset-life!])
 
 (defn help
   "What you can call here, with what each does."

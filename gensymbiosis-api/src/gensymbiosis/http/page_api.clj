@@ -16,9 +16,13 @@
     {\"type\": \"portals\", \"portals\": EDN, \"auto\": bool, \"kinds\": EDN}
         every portal, on connect and whenever they change
     {\"type\": \"emerge\", \"portal\": id, \"motes\": EDN}
-        motes coming out of a portal (after going through the server)
+        motes coming out of a portal (after going through the server); a mote
+        with an :organism is a host or virus leaving the server's world
+    {\"type\": \"census\", \"census\": EDN, \"history\": EDN}   [[S I R viruses] ...]
+        how the world of hosts and viruses is doing, every tick
   and accepts, from anyone (rate-limited):
     {\"type\": \"through\", \"portal\": id, \"motes\": EDN}   motes fell into a portal
+        (organisms among them go into the server's world)
   and, with the token first:
     {\"type\": \"auth\", \"token\": \"...\"}
     {\"type\": \"eval\", \"id\": n, \"code\": \"...\"}   Clojure for the server to eval
@@ -40,6 +44,7 @@
             [gensymbiosis.page.cells :as cells]
             [gensymbiosis.playground :as playground]
             [gensymbiosis.portals :as portals]
+            [gensymbiosis.world :as world]
             [muuntaja.core :as m]
             [ring.websocket :as ws]))
 
@@ -92,6 +97,9 @@
     :eval    {:type "eval" :code (:code msg)}
     :log     {:type "log" :text (:text msg)}
     :reset   {:type "reset"}
+    ;; EDN, not JSON objects: keys like "S" and "I" can look, to compiled
+    ;; ClojureScript, like the hidden fields it marks its own types with.
+    :census  {:type "census" :census (pr-str (:census msg)) :history (pr-str (:history msg))}
     nil))
 
 (defn- over-rate? [rate]
@@ -223,7 +231,7 @@
      (fn [_ e]
        (log/debug e "page websocket error"))}))
 
-(defn routes [{:keys [config page portals]}]
+(defn routes [{:keys [config page portals] w :world}]
   (let [gate (evolve-api/wrap-writes (:evolve config))
         allowed-origins (mcp-api/parse-origins (get-in config [:http :allowed-origins]))]
     [["/api/page"
@@ -249,6 +257,15 @@
      ["/api/portals"
       {:get {:summary "Every portal, as EDN text"
              :handler (fn [_] {:status 200 :body (dissoc (portals-message portals) :type)})}}]
+     ["/api/life"
+      {:get {:summary "The world of hosts and viruses: its census, parameters and a few organisms (EDN text)"
+             :handler (fn [_]
+                        (if w
+                          {:status 200
+                           :body {:census    (world/census w)
+                                  :params    (world/params w)
+                                  :organisms (pr-str (world/organisms w :n 12))}}
+                          {:status 404 :body {:error "no world"}}))}}]
      ["/api/eval"
       {:post {:summary "Evaluate Clojure on the server (real eval: token only): {\"code\": \"...\"}"
               :middleware [gate]
