@@ -351,7 +351,8 @@
                                               [?e :portal/x ?x] [?e :portal/y ?y]] @conn)]
                           [id [x y]]))}
      {:motes 0 :organisms 0 :portals 0 :where {}})
-   {:errors (vec (vals (:errors @!ui)))}))
+   {:errors (vec (vals (:errors @!ui)))
+    :census (some? @!census)}))
 
 (defn frame!
   "One frame: step, then draw. Returns {:shapes [...] :notes [...]

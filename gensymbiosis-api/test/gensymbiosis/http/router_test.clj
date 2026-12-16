@@ -320,7 +320,7 @@
         (testing "the portals arrive on connect"
           (is (= ["p1" "p2"] (map :id (read-string (:portals (next-message q #(= "portals" (:type %)))))))))
         (testing "while a page watches, the world's census arrives every tick"
-          (is (number? (get-in (next-message q #(= "census" (:type %))) [:census :hosts]))))
+          (is (number? (:hosts (read-string (:census (next-message q #(= "census" (:type %)))))))))
         (testing "an organism dropped into a portal goes into the server's world"
           (send-text ws2 {:type "through" :portal "p2"
                           :motes (pr-str [{:r 1.8 :organism {:id "h777777" :kind :host :genome '[(map inc)]}}])})

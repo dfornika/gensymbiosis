@@ -18,7 +18,7 @@
     {\"type\": \"emerge\", \"portal\": id, \"motes\": EDN}
         motes coming out of a portal (after going through the server); a mote
         with an :organism is a host or virus leaving the server's world
-    {\"type\": \"census\", \"census\": {...}, \"history\": [[S I R viruses] ...]}
+    {\"type\": \"census\", \"census\": EDN, \"history\": EDN}   [[S I R viruses] ...]
         how the world of hosts and viruses is doing, every tick
   and accepts, from anyone (rate-limited):
     {\"type\": \"through\", \"portal\": id, \"motes\": EDN}   motes fell into a portal
@@ -97,7 +97,9 @@
     :eval    {:type "eval" :code (:code msg)}
     :log     {:type "log" :text (:text msg)}
     :reset   {:type "reset"}
-    :census  {:type "census" :census (:census msg) :history (:history msg)}
+    ;; EDN, not JSON objects: keys like "S" and "I" can look, to compiled
+    ;; ClojureScript, like the hidden fields it marks its own types with.
+    :census  {:type "census" :census (pr-str (:census msg)) :history (pr-str (:history msg))}
     nil))
 
 (defn- over-rate? [rate]
