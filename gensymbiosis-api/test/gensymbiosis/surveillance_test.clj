@@ -184,6 +184,29 @@
     (testing "saved"
       (is (get-in (read-string (pr-str (envs/saveable es))) [:watch :algedonic :on])))))
 
+(deftest audits-count-a-random-world-and-cost
+  (let [es (fresh)]
+    (sv/set-scheme! es {:delay 30})
+    (is (= {:on true :every 1 :cost 3.0} (sv/set-audit! es {:on true :every 0 :cost 3})) "every is at least 1")
+    (let [before (get-in (sv/report es) [:budget :points])
+          r (rounds es 1)
+          audit (first (filter #(= :audit (:do %)) (:log r)))
+          e (env-of r (:env audit))]
+      (is audit "one world was audited")
+      (is (= 1 (get-in r [:audit :audits])))
+      (is (pos? (:counted audit)) "every robot there was counted")
+      (is (= (:truth audit) (:estimate e)) "with no samples back yet, the estimate there is the count")
+      (is (< (Math/abs (- (get-in r [:budget :points]) (+ before 1.0 -3.0))) 1e-9) "it cost 3, after the income of 1")
+      (is (= 1 (count (remove (comp nil? :estimate) (:envs r)))) "the other worlds are still in the dark")
+      (is (= "off + audits" (:setup r))))
+    (testing "they stop when the budget runs dry"
+      (sv/set-budget! es {:points 0 :income 0})
+      (let [r (rounds es 3)]
+        (is (= 1 (get-in r [:audit :audits])))))
+    (testing "off by default and saved"
+      (is (not (:on (:audit (sv/report (fresh))))))
+      (is (get-in (read-string (pr-str (envs/saveable es))) [:watch :audit :on])))))
+
 (deftest a-deep-scan-costs-robots-and-sees-sleepers
   (let [es (fresh)
         home (envs/world-of es "home")

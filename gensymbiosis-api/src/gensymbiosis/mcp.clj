@@ -398,6 +398,10 @@
                                        :description "How signature updates work: blocking (immune) or leaky (no crash, still copies)."}
                                :mode {:type "string" :enum ["off" "rules" "ultrastable"]}
                                :knobs {:type "object"} :ultrastable {:type "object"}
+                               :audit {:type "object"
+                                       :description (str "Random audits (Beer's System 3*): every `every` rounds, pay "
+                                                         "`cost` points to count every robot in one world picked at random "
+                                                         "and file the count with the samples: {on, every, cost}.")}
                                :awareness {:type "object"
                                            :description (str "Robots keep apart by themselves as the infection they hear "
                                                              "about rises: {on, threshold (where they start to worry), k "
@@ -849,6 +853,7 @@
                       (do (when (some? (:fog args)) (surveillance/set-fog! es (:fog args)))
                           (when (#{"blocking" "leaky"} (:patch args)) (surveillance/set-patch! es (:patch args)))
                           (when (number? (:income args)) (surveillance/set-budget! es {:income (:income args)}))
+                          (when (map? (:audit args)) (surveillance/set-audit! es (:audit args)))
                           (when (map? (:awareness args)) (surveillance/set-awareness! es (:awareness args)))
                           (when (map? (:algedonic args)) (surveillance/set-algedonic! es (:algedonic args)))
                           (dissoc (surveillance/report es) :envs :log)))

@@ -99,7 +99,7 @@
                (str "Open gate to " to)))))))
 
 (defui settings [{:keys [report token refresh! set-status!]}]
-  (let [{:keys [scheme fog budget controller patch awareness algedonic]} report
+  (let [{:keys [scheme fog budget controller patch awareness algedonic audit]} report
         [form set-form!] (uix/use-state nil)
         f (or form {:rate (:rate scheme) :delay (:delay scheme) :window (:window scheme)
                     :income (:income budget) :mode (name (:mode controller "off"))
@@ -165,12 +165,20 @@
                         :aria-label "Pain signal"
                         :on-change #(post! token "/api/watch" {:algedonic {:on (.. % -target -checked)}}
                                            (fn [err] (set-status! err) (refresh!)))})
-             " Pain signal"))
+             " Pain signal")
+          ($ :label {:class "inline" :title "Beer's System 3*: every few rounds, pay to count every robot in one world picked at random, so a stale estimate there snaps to the truth"}
+             ($ :input {:type "checkbox" :checked (boolean (:on audit)) :disabled (empty? token)
+                        :aria-label "Random audits"
+                        :on-change #(post! token "/api/watch" {:audit {:on (.. % -target -checked)}}
+                                           (fn [err] (set-status! err) (refresh!)))})
+             " Random audits"))
        ($ :div {:class "watch-knobs muted"}
           (str "knobs " (str/join ", " (for [[k v] (:knobs controller)] (str (name k) " " (fmt v))))
                (when (pos? (:steps controller 0)) (str " · " (:steps controller) " uniselector steps"))
                (when (pos? (:out controller 0)) (str " · out of bounds " (:out controller) " rounds"))
-               (when (pos? (:alarms algedonic 0)) (str " · " (:alarms algedonic) " pain alarms"))))
+               (when (pos? (:alarms algedonic 0)) (str " · " (:alarms algedonic) " pain alarms"))
+               (when (pos? (:audits audit 0))
+                 (str " · " (:audits audit) " audits, reports off by " (js/Math.round (* 100 (:off audit 0))) " points on average"))))
        (when-let [e (:error controller)] ($ :p {:class "bad"} e)))))
 
 (defui controller-editor [{:keys [token set-status!]}]
@@ -201,6 +209,11 @@
          "deep-scan" (str " " (:env e) " (" (:scanned result) " scanned, " (:positive result) " infected, "
                           (:latent result) " asleep)")
          "uniselector-step" (str " " (pr-str (:knobs e)))
+         "audit" (str " " (:env e) ": counted " (:counted e) " robots, "
+                      (if (some? (:estimate e))
+                        (str "reported " (js/Math.round (* 100 (:estimate e))) "%, really ")
+                        "no report yet, really ")
+                      (js/Math.round (* 100 (:truth e 0))) "%")
          "algedonic-alarm" (str " " (:env e) " (infected share up " (js/Math.round (* 100 (:pain e 0))) " points, locked " (:rounds e) " rounds)")
          "")
        (when (and cost (pos? cost)) (str ", cost " (fmt cost)))))
