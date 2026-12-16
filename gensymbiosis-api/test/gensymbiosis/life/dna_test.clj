@@ -22,9 +22,9 @@
       (is (< 0.25 (share (fn [[a b]] (= (dna/opcode a) (dna/opcode b))))))
       (is (<= 0.6 (share (fn [[a b]] (or (= (dna/opcode a) (dna/opcode b))
                                          (= (bit-shift-right a 5) (bit-shift-right b 5)))))))))
-  (testing "every opcode can be written"
-    (is (every? #(some #{%} dna/opcode)
-                (concat dna/enzyme-ops dna/structural-ops dna/cpu-ops dna/control-ops)))))
+  (testing "every opcode can be written, in the standard code or another"
+    (let [any-code (into (set dna/opcode) (mapcat (comp vals :reassign) (vals dna/codes)))]
+      (is (every? any-code (concat dna/enzyme-ops dna/structural-ops dna/cpu-ops dna/control-ops))))))
 
 (deftest the-ribosome
   (let [g (dna/assemble '[(gene (map (+ 6)) (filter (> 3)) (tag (> 12) :divide))
@@ -160,3 +160,27 @@
         "recoded, it reads as before")
     (is (= (range 256) (dna/recoding ochre ochre)) "the same code changes nothing")
     (is (= 'map-dec (dna/op-of (dna/reassignments 2) 32)) "the mirror code swaps map-inc and map-dec")))
+
+(deftest the-marker-code-jumps-by-label
+  (binding [dna/*code* (dna/reassignments 3)]
+    (let [prog (fn [asm] (first (:programs (dna/traits (dna/proteins (dna/assemble [(cons 'gene asm)]))))))
+          run  (fn [asm] (:mem (cpu/run [(prog asm)] {})))
+          ;; counts m0 up to 3 by looping back to a label
+          loop '[(mark 5) (ld m0) (addi 1) (st m0) (cmpi 3) (bge 1) (seek 5) (ldi 9) (st m1)]]
+      (is (= '(seek 5) (last (butlast (butlast (prog loop))))) "the spare bytes read as mark and seek")
+      (is (= {'m0 3 'm1 9} (run loop)))
+      (testing "a jump by label survives an insertion that breaks a jump by offset"
+        (let [by-offset '[(ld m0) (addi 1) (st m0) (cmpi 3) (bge 1) (jmp -6) (ldi 9) (st m1)]
+              ;; two instructions that change nothing, put in after (addi 1)
+              insert    (fn [asm] (let [[pre post] (split-with #(not= '(addi 1) %) asm)]
+                                    (vec (concat pre [(first post) '(cmpi 0) '(cmpi 0)] (rest post)))))]
+          (is (= {'m0 3 'm1 9} (run by-offset)))
+          (is (nil? (get (run (insert by-offset)) 'm1))
+              "the offset now lands past (addi 1), so the loop never ends")
+          (is (= {'m0 3 'm1 9} (run (insert loop))) "the label still lands where it should")))
+      (is (= {'m1 9} (run '[(seek 7) (ldi 9) (st m1)])) "seek with no mark does nothing")
+      (testing "it wraps round to the start"
+        (is (= 9 (get (run '[(mark 1) (ld m2) (addi 1) (st m2) (cmpi 2) (bge 1) (seek 1) (ldi 9) (st m1)]) 'm1)))))
+    (testing "outside the marker code those bytes are a nop and an end"
+      (is (= 'nop (dna/op-of {} 124)))
+      (is (= 'end (dna/op-of {} 232))))))

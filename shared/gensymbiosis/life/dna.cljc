@@ -85,7 +85,10 @@
       :reassign (zipmap (range 144 148) (repeat 'receptor))}
    2 {:name "mirror" :doc "map-inc and map-dec swap (bytes 32-39)"
       :reassign (merge (zipmap (range 32 36) (repeat 'map-dec))
-                       (zipmap (range 36 40) (repeat 'map-inc)))}})
+                       (zipmap (range 36 40) (repeat 'map-inc)))}
+   3 {:name "marker" :doc "a spare nop (bytes 124-127) reads as mark and a spare end (232-235) as seek, so programs jump by label, as Tierra does"
+      :reassign (merge (zipmap (range 124 128) (repeat 'mark))
+                       (zipmap (range 232 236) (repeat 'seek)))}})
 
 (def ^:dynamic *code*
   "The reassigned bytes in force while reading (byte -> opcode), or nil for
@@ -136,12 +139,13 @@
     timer      [:byte :byte]
     ld         [:addr] st [:addr] add [:addr] sub [:addr]
     ldi        [:byte] addi [:byte] subi [:byte] cmpi [:byte]
-    blt        [:skip] bge [:skip] beq [:skip] jmp [:jump]})
+    blt        [:skip] bge [:skip] beq [:skip] jmp [:jump]
+    mark       [:site] seek [:site]})
 
 (def enzyme-ops '#{map-inc map-dec map-add map-sub map-mul map-mod map-quot filter remove
                    take drop dedupe repeat sum tag-divide tag-virion})
 (def structural-ops '#{part receptor coat signature fidelity integrase})
-(def cpu-ops '#{ld ldi st add sub addi subi cmpi blt bge beq jmp rnd end})
+(def cpu-ops '#{ld ldi st add sub addi subi cmpi blt bge beq jmp rnd end mark seek})
 (def control-ops '#{nop start stop halt skip echo timer})
 
 (def parts [:wheel :tread :legs :arm :antenna :dish :panel :tank])
@@ -519,7 +523,7 @@
       timer     (ins 'timer a b)
       timed     (assemble-item macros (list* 'gene (list 'timer a b) (drop 3 form)))
       skip      (ins 'skip (or a 0))
-      (ld st add sub ldi addi subi cmpi blt bge beq jmp) (ins op a)
+      (ld st add sub ldi addi subi cmpi blt bge beq jmp mark seek) (ins op a)
       (rnd end nop start stop halt echo) (ins op)
       gene      (vec (concat (ins 'start) (mapcat #(assemble-item macros %) (rest form)) (ins 'stop)))
       program   (vec (mapcat #(assemble-item macros %) (rest form)))

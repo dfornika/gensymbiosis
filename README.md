@@ -1003,6 +1003,17 @@ in one, and made no difference in the other, where the viruses got
 through anyway. The Environments panel names a world's code when it isn't
 the standard one.
 
+Code 3 is **marker**. It reads a spare `nop` (bytes 124-127) as `(mark k)`
+and a spare `end` (232-235) as `(seek k)`, and `seek` jumps to just after
+the next `(mark k)` in the program, wrapping round to the start. This is
+Tierra's template addressing. A `(jmp -6)` counts instructions, so a
+mutation that puts bytes into a loop sends it to the wrong place, while a
+jump to a label still lands where it should. In the Lab, `(mark 5)` and
+`(seek 5)` assemble only for a robot from a marker world. In four local
+runs of 2,000 ticks, robots almost never evolved jumps of either kind (at
+most 2 of about 70 robots had one), so this mostly matters for programs
+written by hand or by dreams.
+
 ## Sums
 
 As Avida pays its digital organisms for logic tasks, a world can pay its
