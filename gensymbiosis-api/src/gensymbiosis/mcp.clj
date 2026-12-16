@@ -402,7 +402,12 @@
                                            :description (str "Robots keep apart by themselves as the infection they hear "
                                                              "about rises: {on, threshold (where they start to worry), k "
                                                              "(how sharply), fatigue (how fast the threshold creeps up while "
-                                                             "they keep apart), source (estimate or truth)}.")}}}}
+                                                             "they keep apart), source (estimate or truth)}.")}
+                               :algedonic {:type "object"
+                                           :description (str "The pain signal (Beer's algedonic channel): when the true "
+                                                             "share infected somewhere rises by more than jump over span "
+                                                             "rounds, that place is locked down at once, free, skipping "
+                                                             "the samples and the controller: {on, jump, span, factor, rounds}.")}}}}
 
    {:name "define_controller"
     :description (str "Rewrite the controller, the namespace gensymbiosis.control: Clojure defining "
@@ -845,6 +850,7 @@
                           (when (#{"blocking" "leaky"} (:patch args)) (surveillance/set-patch! es (:patch args)))
                           (when (number? (:income args)) (surveillance/set-budget! es {:income (:income args)}))
                           (when (map? (:awareness args)) (surveillance/set-awareness! es (:awareness args)))
+                          (when (map? (:algedonic args)) (surveillance/set-algedonic! es (:algedonic args)))
                           (dissoc (surveillance/report es) :envs :log)))
                   "define_controller"
                   (if (contains? args :source)

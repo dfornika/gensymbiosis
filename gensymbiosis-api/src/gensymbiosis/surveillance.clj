@@ -79,6 +79,14 @@
 (def default-awareness
   {:on false :threshold 0.2 :k 2 :fatigue 0.002 :source :estimate})
 
+;; Stafford Beer's algedonic channel: a pain signal that skips the
+;; sampling, the lag and the controller. When the share of robots that are
+;; really infected somewhere rises by more than :jump over :span rounds,
+;; that place is locked down at once, free, for :rounds rounds. It's fast
+;; and it's crude: it says where it hurts, not which strain.
+(def default-algedonic
+  {:on false :jump 0.15 :span 3 :factor 0.3 :rounds 15})
+
 (def default-budget {:points 40.0 :income 1.0 :cap 200.0})
 
 (def history-size 240)
@@ -151,6 +159,8 @@
    :spent 0.0
    :awareness default-awareness
    :caution {}       ; env -> {:threshold now :distancing now}
+   :algedonic default-algedonic
+   :alarms 0
    :controller {:mode :off :source default-controller-source :knobs default-knobs
                 :ultrastable default-ultrastable :steps 0 :out 0 :error nil}})
 
@@ -316,6 +326,50 @@
                                 [id {:threshold t' :distancing d}])))]
         (swap-watch! es assoc :caution caution)))))
 
+(defn pain
+  "How much the true share infected in `env` has risen over the last
+  `span` rounds (0 when it fell or there's too little history)."
+  [w env span]
+  (let [ts (take-last (inc span) (get-in w [:truth env]))]
+    (if (> (count ts) 1)
+      (max 0.0 (- (second (last ts)) (second (first ts))))
+      0.0)))
+
+(defn set-algedonic!
+  "Turn the pain signal on or off and tune it: :jump (the rise that hurts,
+  0.02-1), :span (over how many rounds, 1-20), :factor (how far contact
+  drops in the lockdown, 0-1) and :rounds (how long it lasts, 1-100)."
+  [es {:keys [on jump span factor rounds]}]
+  (:algedonic
+   (swap-watch! es update :algedonic
+                (fn [a] (cond-> (merge default-algedonic a)
+                          (some? on) (assoc :on (boolean on))
+                          (number? jump) (assoc :jump (double (clamp [0.02 1] jump)))
+                          (number? span) (assoc :span (long (clamp [1 20] span)))
+                          (number? factor) (assoc :factor (double (clamp [0 1] factor)))
+                          (number? rounds) (assoc :rounds (long (clamp [1 100] rounds))))))))
+
+(declare ^:private note)
+
+(defn- algedonic!
+  "Each round with the pain signal on: lock down, free, every place where
+  the infection has jumped and that isn't locked already."
+  [es]
+  (let [w (watch es)
+        {:keys [on jump span factor rounds]} (merge default-algedonic (:algedonic w))]
+    (when on
+      (doseq [id (envs/ids es)
+              :let [wo (envs/world-of es id)
+                    p (pain w id span)]
+              :when (and wo (> p jump) (not (contains? (:locks w) id)))]
+        (let [c (:contact (world/params wo))]
+          (world/set-params! wo {:contact (* c factor)})
+          (swap-watch! es (fn [w] (-> w
+                                      (assoc-in [:locks id] {:until (+ (:round w) rounds) :contact c})
+                                      (update :alarms (fnil inc 0))
+                                      (note {:do :algedonic-alarm :env id :by :algedonic
+                                             :pain (r3 p) :rounds rounds})))))))))
+
 (defn set-fog!
   "With fog on, pages see the environments only through surveillance."
   [es on?]
@@ -363,6 +417,7 @@
                              :top (top-strain (:strains e))
                              :links (vec (for [{:keys [from to rate]} links :when (= from id)] {:to to :rate rate}))
                              :locked? (contains? (:locks w) id)
+                             :pain (r3 (pain w id (:span (merge default-algedonic (:algedonic w)))))
                              :patched-at (get-in w [:patched-at id])}]))
      :closed (vec (for [[[f t] _] (:closed w)] {:from f :to t}))}))
 
@@ -564,6 +619,7 @@
                             (update :estimates select-keys ids)))))
     (lift-locks! es)
     (worry! es)
+    (algedonic! es)
     (try (run-controller! es)
          (catch Throwable t (log/warn t "the controller failed")))
     nil))
@@ -633,6 +689,7 @@
       :fog (:fog w)
       :patch (or (:patch w) :blocking)
       :awareness (merge default-awareness (:awareness w))
+      :algedonic (assoc (merge default-algedonic (:algedonic w)) :alarms (:alarms w 0))
       :budget (update (:budget w) :points r3)
       :spent (r3 (:spent w))
       :envs (vec (for [id (ordered-ids es)
@@ -693,7 +750,7 @@
   source is evaluated again)."
   [es saved]
   (when (map? saved)
-    (swap-watch! es (fn [w] (-> (merge w (select-keys saved [:scheme :fog :budget :closed :patch :awareness]))
+    (swap-watch! es (fn [w] (-> (merge w (select-keys saved [:scheme :fog :budget :closed :patch :awareness :algedonic]))
                                 (update :controller merge (:controller saved)))))
     (swap! control-fns dissoc es)
     (control-fn es))

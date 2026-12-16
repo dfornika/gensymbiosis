@@ -99,13 +99,14 @@
                (str "Open gate to " to)))))))
 
 (defui settings [{:keys [report token refresh! set-status!]}]
-  (let [{:keys [scheme fog budget controller patch awareness]} report
+  (let [{:keys [scheme fog budget controller patch awareness algedonic]} report
         [form set-form!] (uix/use-state nil)
         f (or form {:rate (:rate scheme) :delay (:delay scheme) :window (:window scheme)
                     :income (:income budget) :mode (name (:mode controller "off"))
                     :limit (get-in controller [:ultrastable :limit])
                     :patience (get-in controller [:ultrastable :patience])
-                    :threshold (:threshold awareness) :fatigue (:fatigue awareness)})
+                    :threshold (:threshold awareness) :fatigue (:fatigue awareness)
+                    :jump (:jump algedonic)})
         field (fn [k label lo hi step]
                 ($ :label {:key k} (str label ": " (get f k))
                    ($ :input {:type "range" :min lo :max hi :step step :value (get f k) :aria-label label
@@ -130,13 +131,16 @@
          ($ :<>
             (field :threshold "Worry threshold" 0.01 1 0.01)
             (field :fatigue "Fatigue" 0 0.02 0.001)))
+       (when (:on algedonic)
+         (field :jump "Pain jump" 0.02 0.5 0.01))
        ($ :div {:class "row"}
           ($ :button {:disabled (or (empty? token) (nil? form))
                       :on-click #(post! token "/api/watch"
                                         {:scheme {:rate (:rate f) :delay (:delay f) :window (:window f)}
                                          :income (:income f) :mode (:mode f)
                                          :ultrastable {:limit (:limit f) :patience (:patience f)}
-                                         :awareness {:threshold (:threshold f) :fatigue (:fatigue f)}}
+                                         :awareness {:threshold (:threshold f) :fatigue (:fatigue f)}
+                                         :algedonic {:jump (:jump f)}}
                                         (fn [err] (set-status! err) (set-form! nil) (refresh!)))}
              "Apply")
           ($ :label {:class "inline"}
@@ -155,11 +159,18 @@
                         :aria-label "Awareness"
                         :on-change #(post! token "/api/watch" {:awareness {:on (.. % -target -checked)}}
                                            (fn [err] (set-status! err) (refresh!)))})
-             " Awareness"))
+             " Awareness")
+          ($ :label {:class "inline" :title "Beer's algedonic channel: where the real infection jumps, lock that place down at once, free, without waiting for samples or the controller"}
+             ($ :input {:type "checkbox" :checked (boolean (:on algedonic)) :disabled (empty? token)
+                        :aria-label "Pain signal"
+                        :on-change #(post! token "/api/watch" {:algedonic {:on (.. % -target -checked)}}
+                                           (fn [err] (set-status! err) (refresh!)))})
+             " Pain signal"))
        ($ :div {:class "watch-knobs muted"}
           (str "knobs " (str/join ", " (for [[k v] (:knobs controller)] (str (name k) " " (fmt v))))
                (when (pos? (:steps controller 0)) (str " · " (:steps controller) " uniselector steps"))
-               (when (pos? (:out controller 0)) (str " · out of bounds " (:out controller) " rounds"))))
+               (when (pos? (:out controller 0)) (str " · out of bounds " (:out controller) " rounds"))
+               (when (pos? (:alarms algedonic 0)) (str " · " (:alarms algedonic) " pain alarms"))))
        (when-let [e (:error controller)] ($ :p {:class "bad"} e)))))
 
 (defui controller-editor [{:keys [token set-status!]}]
@@ -181,7 +192,7 @@
                                               (set-status! (when-not (= 200 status) (:error body))))))}
              "Apply controller")))))
 
-(defn- log-line [{:keys [round by cost result] kind :do :as e}]
+(defn log-line [{:keys [round by cost result] kind :do :as e}]
   (str "round " round ", " (name (or by "")) ": " (name kind)
        (case (some-> kind name)
          "signature" (str " " (:env e) " (" (:patched result) " patched" (when (:leaky result) ", leaky") ")")
@@ -190,6 +201,7 @@
          "deep-scan" (str " " (:env e) " (" (:scanned result) " scanned, " (:positive result) " infected, "
                           (:latent result) " asleep)")
          "uniselector-step" (str " " (pr-str (:knobs e)))
+         "algedonic-alarm" (str " " (:env e) " (infected share up " (js/Math.round (* 100 (:pain e 0))) " points, locked " (:rounds e) " rounds)")
          "")
        (when (and cost (pos? cost)) (str ", cost " (fmt cost)))))
 

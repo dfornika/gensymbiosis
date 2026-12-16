@@ -643,6 +643,24 @@ marsh's average infected share ranged from 0.09 to 0.29 (off: 0.22 and
 0.32), and fatigue had pushed marsh's threshold to about 0.6-0.8 by the end,
 so its robots had mostly stopped keeping apart.
 
+## The pain signal
+
+Stafford Beer's Viable System Model has an *algedonic channel*: a pain
+signal that skips the usual reporting and goes straight to the top. Here
+it skips the samples, their delay and the controller. Tick **Pain signal**
+on the Monitor and, whenever the share of robots that are really infected
+somewhere rises by more than the **Pain jump** (0.15 by default) over three
+rounds, that place is locked down at once, for free, for 15 rounds. It
+says where it hurts, not which strain, so it can't patch anything; it only
+buys time. Alarms show in red in the log, and custom controllers see each
+world's `:pain` in the observation.
+
+In three paired runs of 500 rounds from the starters, with nothing else
+switched on, the pain signal cut the mean infected share from 0.21-0.31
+to 0.12-0.22 and the worst peak from 0.33-0.71 to about 0.23, with 3 to 9
+alarms per run. Over `set_watch` it's `{"algedonic": {"on": true, "jump":
+0.15, "span": 3, "factor": 0.3, "rounds": 15}}`.
+
 ## The variety ledger
 
 Ashby's law of requisite variety says only variety in the responses can

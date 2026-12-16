@@ -12,3 +12,7 @@
                                         {:id "marsh" :variety {:gap 1.5 :kinds 5 :responses 1}}])]
       (is (str/starts-with? line "marsh is outmatched: 5 kinds of threat against 1 kinds"))
       (is (str/includes? line "1.5 bits")))))
+
+(deftest a-pain-alarm-says-where-it-hurts
+  (let [line (monitor/log-line {:round 12 :by :algedonic :do :algedonic-alarm :env "marsh" :pain 0.23 :rounds 15})]
+    (is (= "round 12, algedonic: algedonic-alarm marsh (infected share up 23 points, locked 15 rounds)" line))))

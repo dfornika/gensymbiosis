@@ -307,6 +307,11 @@ try {
   await page.getByLabel('Awareness').click();
   await page.waitForFunction(() => !document.querySelector('input[aria-label="Awareness"]')?.checked, null, { timeout: 10000 });
   check(true, 'and robots can be made aware');
+  await page.getByLabel('Pain signal').click();
+  await page.getByLabel('Pain jump').waitFor({ timeout: 10000 });
+  await page.getByLabel('Pain signal').click();
+  await page.waitForFunction(() => !document.querySelector('input[aria-label="Pain signal"]')?.checked, null, { timeout: 10000 });
+  check(true, 'and the pain signal can be switched on and off');
   await page.getByLabel('Fog of war').click();
   await page.getByText('fog of war: pages see only estimates').waitFor({ timeout: 10000 });
   await page.getByRole('tab', { name: 'Canvas' }).click();
