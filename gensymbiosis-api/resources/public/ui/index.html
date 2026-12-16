@@ -193,6 +193,16 @@
     .genome-rows tr:hover td { background: color-mix(in srgb, var(--accent) 15%, transparent); }
     .genome-rows tr.start td:first-child { box-shadow: inset 3px 0 hsl(140 70% 40%); }
     .genome-rows tr.stop td:first-child { box-shadow: inset 3px 0 hsl(0 75% 52%); }
+    .binding p { margin: .3rem 0; }
+    .binding .small { font-size: 11.5px; }
+    .binding-rows { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .35rem; }
+    .binding-rows li { display: flex; gap: .6rem; align-items: center; }
+    .binding-text { display: flex; flex-direction: column; font-size: 12.5px; }
+    .fit-glyph { flex: none; }
+    .fit-glyph.none { width: 48px; text-align: center; color: var(--muted); }
+    .fit-glyph .coat { fill: hsl(352 72% 58%); }
+    .fit-glyph .receptor { fill: hsl(210 60% 55%); }
+    .fit-glyph .miss { fill: var(--bad); fill-opacity: .18; }
     .lab-chart svg { display: block; background: var(--bg); border-radius: 5px; }
     .lab-legend { display: flex; flex-wrap: wrap; gap: .2rem .8rem; font-size: .8rem; margin-top: .3rem; }
     .lab-legend i { display: inline-block; width: .8rem; height: .2rem; margin-right: .3rem; vertical-align: middle; }

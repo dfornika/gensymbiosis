@@ -14,6 +14,7 @@
             [gensymbiosis.life.sprites :as sprites]
             [gensymbiosis.ui.api :as api]
             [gensymbiosis.ui.genome :as genome-ui]
+            [gensymbiosis.ui.binding :as binding-ui]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.sound :as sound]
             [uix.core :as uix :refer [defui $]]))
@@ -222,11 +223,12 @@
 
 (defn- load-sample!
   "Pull a sample into the bench's state."
-  [{:keys [env kind set-busy! set-sample! set-macros! set-code! set-status!]}]
+  [{:keys [env kind set-busy! set-sample! set-macros! set-code! set-status! set-fit-bits!]}]
   (set-busy! true)
   (-> (pull env kind 60)
-      (.then (fn [{:keys [organisms macros code]}]
+      (.then (fn [{:keys [organisms macros code fit-bits]}]
                (set-code! (or code {}))
+               (when set-fit-bits! (set-fit-bits! (or fit-bits 1)))
                (set-sample! (vec (sort-by (comp - count :genome) organisms)))
                (set-macros! macros)
                (set-status! [:ok (str "Pulled " (count organisms) " from " env ".")])))
@@ -312,6 +314,7 @@
         [sample set-sample!]   (uix/use-state [])
         [macros set-macros!]   (uix/use-state dna/default-macros)
         [code set-code!]       (uix/use-state {})
+        [fit-bits set-fit-bits!] (uix/use-state 1)
         [selected set-sel!]    (uix/use-state nil)
         [text set-text!]       (uix/use-state "")
         [status set-status!]   (uix/use-state nil)
@@ -334,7 +337,8 @@
         edited?                (boolean (and ok? selected (not= text picked-text)))
         bench-kind             (name (or (:kind selected) :host))
         pull!                  #(load-sample! {:env env :kind kind :set-busy! set-busy! :set-sample! set-sample!
-                                               :set-macros! set-macros! :set-code! set-code! :set-status! set-status!})
+                                               :set-macros! set-macros! :set-code! set-code! :set-status! set-status!
+                                               :set-fit-bits! set-fit-bits!})
         pick!                  (fn [o]
                                  (set-sel! o)
                                  (set-text! (genome-text (:genome o) (merge macros (:macros o)) code))
@@ -376,7 +380,8 @@
     (uix/use-effect
      (fn []
        (load-sample! {:env env :kind kind :set-busy! set-busy! :set-sample! set-sample!
-                      :set-macros! set-macros! :set-code! set-code! :set-status! set-status!})
+                      :set-macros! set-macros! :set-code! set-code! :set-status! set-status!
+                      :set-fit-bits! set-fit-bits!})
        js/undefined)
      [env kind])
     ($ :main {:class "lab"}
@@ -468,7 +473,12 @@
                (when ok? ($ genome-ui/genome-map {:genome genome :macros my-macros :code code}))
                (when ok? ($ annotation {:genome genome :macros my-macros :code code :virus? (= "virus" bench-kind)})))))
        ($ :section {:class "lab-right"}
-          ($ :h2 "Sandbox")
+          (when (and selected ok?)
+            ($ :<>
+               ($ :h2 "Binding")
+               ($ binding-ui/binding-view {:kind (keyword bench-kind) :genome genome :sample sample
+                                           :macros my-macros :code code :fit-bits fit-bits})))
+          ($ :h2 {:style (when (and selected ok?) {:margin-top "1rem"})} "Sandbox")
           (if result
             ($ :<>
                ($ sandbox-chart {:result result})

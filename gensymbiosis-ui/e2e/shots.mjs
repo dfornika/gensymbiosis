@@ -163,6 +163,13 @@ try {
     await page.getByRole('button', { name: 'Try in sandbox' }).click();
     await page.waitForTimeout(3000);
     await shot('08-lab-virus', 'a marsh virus on the bench, let loose in the sandbox');
+    try {
+      await page.getByTestId('binding').waitFor({ timeout: 5000 });
+      await page.locator('.lab-right').screenshot({ path: `${dir}/08d-lab-binding.png` });
+      console.log("shot - 08d-lab-binding: the virus's coats against the robots' receptors");
+    } catch (e) {
+      console.log(`binding shot failed: ${e.message.split('\n')[0]}`);
+    }
     await page.getByLabel('Classic virus').selectOption('imp');
     await page.getByRole('button', { name: 'Try in sandbox' }).click();
     await page.waitForTimeout(3000);

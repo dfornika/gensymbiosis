@@ -3,6 +3,7 @@
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.lab :as life-lab]
             [gensymbiosis.life.modules :as modules]
+            [gensymbiosis.ui.binding]
             [gensymbiosis.ui.lab :as lab]))
 
 (deftest firmware-text-goes-both-ways
@@ -49,3 +50,7 @@
                                    [(g "imp" "dwarf" "dwarf") (g "dwarf" "gemini" "dwarf") (g "imp" "gemini" nil)
                                     (g "dwarf" "worm" nil) (g "imp" "worm" nil) (g "gemini" "worm" nil)])))
     (is (re-find #"draw" (lab/tournament-verdict ["imp" "worm"] [(g "imp" "worm" nil)])))))
+
+(deftest sites-print-as-four-bits
+  (is (= "0101" (gensymbiosis.ui.binding/bits4 5)))
+  (is (= "1111" (gensymbiosis.ui.binding/bits4 31))))

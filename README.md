@@ -593,6 +593,17 @@ the server's world, each with its sprite. Pick one and it's on the bench:
   Smith-Waterman, scoring the same byte 3, a synonym 2, a byte of the same
   opcode family 0 and anything else -2, with gaps -3. Each hit shows the
   alignment: `|` same byte, `:` synonym, `.` same family.
+- **Binding:** how it meets the other side of the sample. For a virus, its
+  coats against the receptors of the robots pulled; for a robot, its
+  receptors against the viruses' coats. Each coat and receptor is a 4-bit
+  site, drawn as a key over a lock: teeth where the coat has a 1, notches
+  where the receptor has one, and shaded columns where they disagree. A
+  coat binds if no more than the world's `fit-bits` columns disagree (no
+  coat binds a robot with no receptors, and only that). The panel says how
+  many of the sample it binds, grouped by site, and follows your edits, so
+  changing a `(coat ...)` shows at once whom the virus can reach. Coats and
+  receptors made on a timer aren't counted, and binding is only the first
+  step: signatures and immunity can still keep a virus out.
 - **Try in sandbox:** the server runs it for 300 ticks away from the world,
   a host alone, or five copies of a virus among a copy of the environment's
   robots, and the page draws hosts, infected, latent, free viruses and
