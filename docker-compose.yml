@@ -5,6 +5,14 @@
 #   GENSYMBIOSIS_TOKEN=... docker compose --profile app up -d --build
 #                                              both, the app on port 8080
 #
+#   docker compose --profile observe up -d lgtm
+#                                              Grafana with logs, traces and
+#                                              metrics on http://localhost:3000
+#                                              (admin / admin); run the app with
+#                                              GENSYMBIOSIS_OTEL=true. With the
+#                                              app profile too, set
+#                                              GENSYMBIOSIS_OTEL=true before up.
+#
 # XTDB keeps its data in the xtdb-data volume. `docker compose down -v`
 # forgets everything.
 
@@ -30,8 +38,27 @@ services:
       GENSYMBIOSIS_TOKEN: ${GENSYMBIOSIS_TOKEN:-}
       GENSYMBIOSIS_ALLOWED_ORIGINS: ${GENSYMBIOSIS_ALLOWED_ORIGINS:-}
       GENSYMBIOSIS_DB_URL: jdbc:postgresql://xtdb:5432/xtdb?user=xtdb&password=xtdb
+      # JSON lines, as a log collector would want; pretty is the other choice.
+      GENSYMBIOSIS_LOG_FORMAT: ${GENSYMBIOSIS_LOG_FORMAT:-json}
+      # true sends logs, traces and metrics to the lgtm service below.
+      GENSYMBIOSIS_OTEL: ${GENSYMBIOSIS_OTEL:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
     ports:
       - "${PORT:-8080}:8080"
+
+  # Grafana, Loki (logs), Tempo (traces) and Prometheus (metrics) in one
+  # container, with an OpenTelemetry collector in front. For development and
+  # demos, not production.
+  lgtm:
+    profiles: [observe]
+    image: grafana/otel-lgtm:0.43.0
+    ports:
+      - "3000:3000"   # Grafana
+      - "4317:4317"   # OTLP over gRPC
+      - "4318:4318"   # OTLP over HTTP (what the app uses)
+    volumes:
+      - ./observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/gensymbiosis.yaml:ro
+      - ./observability/grafana/gensymbiosis.json:/otel-lgtm/grafana/conf/provisioning/dashboards/custom/gensymbiosis.json:ro
 
 volumes:
   xtdb-data:
