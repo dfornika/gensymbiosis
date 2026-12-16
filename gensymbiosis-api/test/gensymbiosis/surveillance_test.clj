@@ -184,6 +184,36 @@
     (testing "saved"
       (is (get-in (read-string (pr-str (envs/saveable es))) [:watch :algedonic :on])))))
 
+(deftest pain-that-comes-back-escalates
+  (let [es (fresh)
+        ids (envs/ids es)
+        contact (into {} (for [id ids] [id (:contact (world/params (envs/world-of es id)))]))
+        locked? (fn [] (set (keys (:locks (:watch @(:state es))))))]
+    (rounds es 2)
+    (sv/set-algedonic! es {:on true :jump 0.1 :rounds 3 :factor 0.5 :escalate true})
+    (with-redefs [sv/pain (fn [_ id _] (if (= "marsh" id) 0.5 0.0))]
+      (rounds es 1)
+      (is (= #{"marsh"} (locked?)) "the first alarm locks only the place that hurts")
+      (is (zero? (get-in (sv/report es) [:algedonic :escalations])))
+      (rounds es 4)
+      (let [r (sv/report es)]
+        (is (= 2 (get-in r [:algedonic :alarms])) "it hurt again once the lock lifted")
+        (is (= 1 (get-in r [:algedonic :escalations])))
+        (is (= (set ids) (locked?)) "so every world is locked")
+        (is (some #(= "algedonic-escalation" (name (:do %))) (:log r)))
+        (doseq [id ids]
+          (is (< (Math/abs (- (* 0.5 (contact id)) (:contact (world/params (envs/world-of es id))))) 1e-9)
+              (str id " contact halved once"))))))
+  (testing "off (the default), a repeat alarm stays local"
+    (let [es (fresh)]
+      (rounds es 2)
+      (sv/set-algedonic! es {:on true :jump 0.1 :rounds 3})
+      (with-redefs [sv/pain (fn [_ id _] (if (= "marsh" id) 0.5 0.0))]
+        (rounds es 5)
+        (is (= 2 (get-in (sv/report es) [:algedonic :alarms])))
+        (is (zero? (get-in (sv/report es) [:algedonic :escalations])))
+        (is (= #{"marsh"} (set (keys (:locks (:watch @(:state es)))))))))))
+
 (deftest a-deep-scan-costs-robots-and-sees-sleepers
   (let [es (fresh)
         home (envs/world-of es "home")
