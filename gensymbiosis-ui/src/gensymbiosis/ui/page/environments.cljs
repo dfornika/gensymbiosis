@@ -183,6 +183,12 @@
       (str "Futures scatter most at " param " " wildest ", spread " (pct sp) " ("
            (cond (< sp 0.03) "still orderly" (< sp 0.1) "unsettled" :else "close to chaos") ")"))))
 
+(defn fantasy-line
+  "Words for a night in the dream world."
+  [{:keys [night fantasies best bar walked-out]}]
+  (str "Night " night ": dreamt up " fantasies " robots; the best scored " best " against the real robots' "
+       bar (if walked-out (str ", and walked out as " walked-out) ", so it stayed a dream")))
+
 (defui sweep-view [{:keys [env]}]
   (let [[r set-r!] (uix/use-state nil)
         [param set-param!] (uix/use-state "contact")
@@ -270,7 +276,7 @@
 
 (defui env-detail [{:keys [env view authed?]}]
   (let [{:keys [id about census history strains top params food code code-doc bored rewards running estimate sampled lag estimates seen
-               night words dream paralogs]} env
+               night words dream paralogs fantasy]} env
         fog (:fog view)
         {:keys [S I R viruses genes bytes energy tick shed parasites bloom]} census
         canvas (:canvas view)
@@ -333,7 +339,11 @@
                       (:uses dream) " robots" (when (:forgot dream) (str "; forgot " (:forgot dream))))
                  (str "Night " (:night dream) ": nothing new worth a word"))))
           (for [[i n] (map-indexed vector paralogs)]
-            ($ :div {:key i :class "env-sub" :data-testid "paralog"} (paralog-line n))))
+            ($ :div {:key i :class "env-sub" :data-testid "paralog"} (paralog-line n)))
+          (when fantasy
+            ($ :div {:class "env-sub" :data-testid "fantasy"
+                     :title "At nightfall the world dreams up robots and tries them in a dream world; the best may walk out"}
+               (fantasy-line fantasy))))
        (when (seq bored)
          ($ :div {:class "env-sub" :data-testid "bored"
                   :title "Signatures that keep firing get bored and let viruses by, as Pask's Musicolour did; resting brings them back"}

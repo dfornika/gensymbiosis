@@ -512,6 +512,27 @@ speakers or none, but in two runs one spread to nearly every robot. Worlds
 with paralogs on held 66 to 86 robots in their last 1,000 ticks, against
 40 to 75 without. That's suggestive, not settled.
 
+### The dream world
+
+DreamCoder trains on fantasies as well as real tasks: programs sampled
+from its library and run to see what they do. With `:fantasies` above 0
+(highlands has 8), each nightfall a world dreams up that many robots,
+each a copy of one of its best robots with one of its learnt words
+written in at a gene boundary and three times the usual mutations. They
+run for `:dream-ticks` (60) in a world of their own, with no viruses,
+beside as many replays of the best real robots. Each scores its energy
+plus 20 for every child still alive. The best fantasy walks out into the
+real world if it scored at least as well as the middle replay. The
+panel says how the last night went, and the census counts `dreamt`
+robots still alive.
+
+In three paired local runs of 2,600 ticks from the starters, 9 fantasies
+walked out of 10 nights. In one run 41 of the 75 robots alive at the end
+descended from them; in the other two, 2 and none did. Robot numbers
+didn't change in any clear way. Many nights both sides hit the energy
+cap, so a fantasy that merely survives can walk out; scoring by children
+alone might be a stricter test.
+
 ## The lab
 
 The **Lab** tab is a repair bench. Pick an environment (and robots,
