@@ -128,6 +128,15 @@ jobs:
           # artifact). Not a check: a failure here doesn't fail the build.
           (cd ../gensymbiosis-ui && BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN SHOTS=/tmp/shots node e2e/shots.mjs) \
             || echo "::warning::the screenshots didn't all get taken"
+          # The same screenshots as text in this log, for tools that can read the
+          # log but can't download artifacts (artifacts live on another host).
+          if ls /tmp/shots/*.png > /dev/null 2>&1; then
+            echo "::group::Screenshots as base64"
+            for f in /tmp/shots/*.png; do
+              echo "SHOT-BEGIN $(basename "$f")"; base64 -w 76 "$f"; echo "SHOT-END"
+            done
+            echo "::endgroup::"
+          fi
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@v7
