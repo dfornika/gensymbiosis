@@ -115,6 +115,9 @@
                          ; under stress (its essential variable out of bounds, as Ashby put it)
    :stress-mutation 0    ; how much more a stressed robot's children mutate: up to 1 + this times
                          ; as much, after a few dozen hungry ticks; 0 is no ultrastability
+   :cycle-theft    0     ; share of an infected robot's CPU budget its virus takes, for a virus as
+                         ; long as dna/max-virus-bytes (a shorter one takes less): virulence as
+                         ; cycle theft, free to evolve with the virus's length; 0 is none
    :fit-bits       1     ; bits a coat may differ from a receptor and still fit: 0 is a lock and
                          ; key (endless cycling, the Red Queen), 4 any coat fits any receptor
    :pickup         0.1   ; chance a virion takes a host gene with it
@@ -368,8 +371,19 @@
 (defn- reward-of [p host]
   (reduce + 0 (for [t (:solved host)] (get p (keyword (str "reward-" (name t))) 0))))
 
+(defn theft
+  "How many of an infected host's CPU steps its virus takes this tick:
+  :cycle-theft of the budget for a virus of dna/max-virus-bytes, less for
+  a shorter one. 0 for a healthy host, or when :cycle-theft is 0."
+  [p host]
+  (if-let [g (get-in host [:infection :genes])]
+    (long (Math/round (* (:cpu-budget p) (min 1.0 (:cycle-theft p 0))
+                         (/ (double (min (count g) dna/max-virus-bytes)) dna/max-virus-bytes))))
+    0))
+
 (defn- think
-  "Run a host's programs. -> [host' motors cpu-steps]"
+  "Run a host's programs, on what's left of its CPU after its virus takes
+  its share (see `theft`). -> [host' motors cpu-steps]"
   [p s host]
   (let [programs (get-in host [:traits :programs])]
     (if (empty? programs)
@@ -380,7 +394,7 @@
                         'viruses (byte-of (count (:viruses s))) 'clock (bit-and (:tick s) 255)
                         'crowd (byte-of (count (:hosts s))) 'random (rand-int 256)
                         'eat (:batch p) 'move 0 'divide 0 'shed 0 'rest 0})
-            {:keys [mem steps]} (cpu/run programs mem (:cpu-budget p))]
+            {:keys [mem steps]} (cpu/run programs mem (max 0 (- (:cpu-budget p) (theft p host))))]
         [(assoc host :ram (select-keys mem cpu/ram) :solved (solved mem)) mem steps]))))
 
 (defn- feed
@@ -392,8 +406,12 @@
         {:keys [out steps]} (genes/express (get-in host [:traits :enzymes]) batch {:budget (:budget p)})
         food    (min (count batch)
                      (count (filter #(and (number? %) (<= (:food-low p) %) (< % (:food-high p))) out)))
+        stolen  (theft p host)
         virions (if (:infection host)
-                  (min (:max-virions p) (+ (count (filter #{:virion} out)) (if (pos? (get motors 'shed 0)) 1 0)))
+                  (+ (min (:max-virions p) (+ (count (filter #{:virion} out)) (if (pos? (get motors 'shed 0)) 1 0)))
+                     ;; Stolen cycles make virions too: one more, as often as
+                     ;; the share of the CPU the virus takes.
+                     (if (< (rand) (/ (double stolen) (max 1 (:cpu-budget p)))) 1 0))
                   0)
         bonus   (+ 1 (* (:receptor-bonus p) (min 2 (count (get-in host [:traits :receptors])))))
         gain    (+ (* food (:food-value p) bonus) (reward-of p host))
@@ -401,7 +419,7 @@
                    (* (:gene-cost p) (count (:proteins host)))
                    (* (:byte-cost p) (count (:genome host)))
                    (* (:step-cost p) steps)
-                   (* (:cpu-cost p) cpu-steps)
+                   (* (:cpu-cost p) (+ cpu-steps stolen))
                    (if moved? (:move-cost p) 0)
                    (if (tolerant? p host) 0 (* virions (:virion-cost p))))]
     [(-> host
@@ -921,6 +939,16 @@
      ;; Queen's two sides.
      :receptors (sites hs :receptors)
      :coats (sites (vals viruses) :coats)}
+    ;; How much CPU viruses take and how long they are, when they can steal.
+    (pos? (get-in s [:params :cycle-theft] 0))
+    (assoc :theft (let [is (filter :infection hs)]
+                    (if (empty? is) 0.0
+                        (/ (Math/round (* 100.0 (/ (reduce + (map #(theft (:params s) %) is))
+                                                   (* (count is) (max 1 (get-in s [:params :cpu-budget] 64))))))
+                           100.0)))
+           :virus-bytes (let [vs (vals viruses)]
+                          (if (empty? vs) 0.0
+                              (/ (Math/round (* 10.0 (/ (reduce + (map (comp count :genome) vs)) (count vs)))) 10.0))))
     ;; How much of the Lenia bloom there is, when there is one.
     (:field s) (assoc :bloom (/ (Math/round (* 10.0 (bloom/mass (:field s)))) 10.0)))))
 
@@ -1249,6 +1277,7 @@
    :recovery       [0.01 0.02 0.04 0.08 0.16]
    :virus-ttl      [5 15 30 60 120]
    :stress-mutation [0 1 2 4 8]
+   :cycle-theft    [0 0.25 0.5 0.75 1]
    :graze          [0.01 0.02 0.03 0.04 0.05 0.07]})
 
 (defn sweep

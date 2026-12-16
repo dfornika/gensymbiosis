@@ -827,6 +827,14 @@ out of reach after 400 ticks, worlds with `stress-mutation` 4 averaged 43
 to 83 robots over the last 600 ticks and worlds with 0 averaged 60 to 83,
 which is within the noise.
 
+## Cycle theft
+
+Set `:cycle-theft` above 0 and an infected robot's virus takes a share of its CPU every tick: that share of `:cpu-budget` for a virus as long as the longest a virus can be (48 bytes), and less for a shorter one. The robot's firmware runs on what's left, and the robot still pays for the stolen steps. The stolen steps make virions: one more, as often as the share taken. This is virulence as cycle theft, one of the research doc's ideas, and it's free to evolve, because a virus's length changes as it picks up host bytes and mutates.
+
+When it's on, the Environments panel shows the share of CPU stolen from infected robots and how long free viruses are, on average, and `cycle-theft` can be swept. It's off everywhere by default.
+
+In two runs of 2400 ticks of the marsh each, free viruses ended at 31 bytes with theft at 0.01, at 45-47 bytes with theft at 0.5 and at 34-40 bytes with theft at 1. Theft at 0.5 or 1 also kept far more free viruses about (230-290 against 15-150) and the robots a little fewer. So viruses do get greedier when greed pays, though at full theft they stopped short of the longest; two runs can't say whether that's real.
+
 ## Parasites
 
 As in Tom Ray's Tierra, some viruses can't copy themselves. A virus whose
