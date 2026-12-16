@@ -194,6 +194,19 @@ version of that hook that ran cleanly. A render error anywhere on the page
 lands in an error boundary with a way back. Drag the code view's left edge
 to resize it.
 
+**Pixels** (on by default, kept in the browser) draws the canvas at about
+384 pixels across, scaled up without smoothing, for a 16-bit look. The
+setting is space: each environment has a floor drawn from its own seed
+(`gensymbiosis.life.sprites/backdrop`): deck plates and windows on the
+home station, sea and jungle on the marsh planet, ice and craters on the
+highlands moon, open space for any other. Portals are wormholes, a link
+between portals is a shuttle route with a shuttle on it, robots are
+sprites built from their genome's body-part proteins (masks per part,
+mirrored, filled from a random seeded by the genome's bytes, in their
+family's colours, with lights for their state; infected ones glitch) and
+viruses are small flickering packets. A shape can be a `:sprite` (see the
+about cell), and the program sees `life/sprite` and `life/backdrop`.
+
 **Reset** goes back to the known-good program in
 `shared/gensymbiosis/page/known_good.sci` and starts the world over.
 

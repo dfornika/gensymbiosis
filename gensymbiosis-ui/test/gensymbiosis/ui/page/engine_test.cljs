@@ -14,7 +14,7 @@
   (is (= 90 (motes)) "setup made the Motes slider's count")
   (is (= 90 (get-in @engine/!ui [:settings :count])))
   (let [{:keys [shapes background]} (engine/frame! (assoc size :dt 0.016))]
-    (is (= 190 (count shapes)) "two portals, then a halo and a core per mote")
+    (is (= 244 (count shapes)) "two wormholes of 32 shapes, then a halo and a core per mote")
     (is (number? background)))
   (testing "a tap throws a burst, and the count drifts back one per frame"
     (engine/tap! (assoc size :x 400 :y 300))
@@ -33,7 +33,7 @@
     (is (empty? shapes) "the frame that threw draws nothing")
     (is (re-find #"boom" (get-in @engine/!ui [:errors "draw"]))))
   (let [{:keys [shapes]} (engine/frame! (assoc size :dt 0.016))]
-    (is (= 190 (count shapes)) "the next frame uses the draw that worked"))
+    (is (= 244 (count shapes)) "the next frame uses the draw that worked"))
   (testing "the edited source is still what the code view shows"
     (is (re-find #"boom" (some #(when (= "draw" (:id %)) (:source %)) (:cells @engine/!ui)))))
   (testing "a cell that doesn't even read keeps the old hook too"
@@ -51,3 +51,12 @@
   (engine/apply-cell! "draw" "(defn draw [db {:keys [width height]}] [{:shape :rect :x 0 :y 0 :w width :h height :color 0x112233}])")
   (is (= [{:shape :rect :x 0 :y 0 :w 800 :h 600 :color 0x112233}]
          (:shapes (engine/frame! (assoc size :dt 0.016))))))
+
+(deftest pixel-mode-draws-a-floor
+  (engine/reset-page!)
+  (let [{:keys [shapes]} (engine/frame! (assoc size :dt 0.016 :pixel 3))
+        floor (first (filter #(= :back (:layer %)) shapes))]
+    (is (= :sprite (:shape floor)) "the environment's floor is a sprite under the rest")
+    (is (= [267 200] [(get-in floor [:sprite :w]) (get-in floor [:sprite :h])])
+        "one sprite pixel per canvas pixel")
+    (is (= :station (get-in floor [:sprite :kind])) "home is a space station")))

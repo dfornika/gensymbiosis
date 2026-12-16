@@ -63,7 +63,8 @@
          :else "● watching: enter the token to share edits"))))
 
 (defui toolbar [{:keys [code-open? set-code-open! envs-open? set-envs-open!]}]
-  (let [[sound? set-sound!] (uix/use-state (sound/on?))]
+  (let [[sound? set-sound!] (uix/use-state (sound/on?))
+        [pixels? set-pixels!] (uix/use-state @stage/!pixels)]
     ($ :div {:class "page-toolbar"}
        ($ :button {:on-click #(set-code-open! (not code-open?)) :aria-pressed code-open?}
           (if code-open? "Hide code" "Code"))
@@ -75,6 +76,10 @@
                                  (do (sound/stop!) (set-sound! false))
                                  (-> (sound/start!) (.then #(set-sound! true)))))}
           (if sound? "Sound off" "Sound on"))
+       ($ :button {:class "quiet" :aria-pressed pixels?
+                   :title "Draw the canvas in big pixels, or smooth"
+                   :on-click (fn [] (stage/set-pixels! (not pixels?)) (set-pixels! (not pixels?)))}
+          "Pixels")
        ($ :button {:class "quiet" :on-click engine/reset-page!} "Reset")
        ($ fps)
        ($ link-status))))

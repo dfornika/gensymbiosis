@@ -52,7 +52,7 @@
     (is (= ["E5" "G5"] (:mote/notes m)) "with its melody")
     (is (string? (:mote/form m)) "and its own program, kept as text")
     (is (some #{"E5"} notes) "it sings as it arrives")
-    (is (= 192 (count shapes)) "and is drawn")))
+    (is (= 246 (count shapes)) "and is drawn")))
 
 (deftest a-mote-program-that-breaks-does-no-harm
   (engine/reset-page!)
@@ -60,7 +60,7 @@
   (engine/emerge! "p1" [{:r 1 :hue 5 :form '(fn [t] (/ nope t))}
                         {:r 1 :hue 6 :form '(fn [t] "not a map")}])
   (engine/frame! size)
-  (is (= 194 (count (:shapes (engine/frame! size)))))
+  (is (= 248 (count (:shapes (engine/frame! size)))))
   (is (= {} (:errors @engine/!ui))))
 
 (deftest page-compile-and-read
@@ -78,8 +78,8 @@
                         :auto? true :kinds [{:kind "prism"}]})
   (is (= 3 (:portals (engine/counts))))
   (is (= "p7" (:portal/to (portal "p1"))))
-  (is (= 1 (count (filter #(= :line (:shape %)) (filter #(= 2 (:width %)) (:shapes (engine/frame! size))))))
-      "a link is drawn as a thread")
+  (is (seq (filter #(and (= :rect (:shape %)) (= 0.95 (:alpha %))) (:shapes (engine/frame! size))))
+      "a link is drawn as a shuttle route, with its shuttle")
   (engine/set-portals! {:portals [{:id "p1" :kind "prism" :x 0.1 :y 0.1 :ox 0.9 :oy 0.9}]})
   (is (= 1 (:portals (engine/counts))))
   (is (nil? (:portal/to (portal "p1"))) "unlinked")

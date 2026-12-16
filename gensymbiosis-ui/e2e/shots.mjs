@@ -32,6 +32,8 @@ try {
   // Let the worlds run a while, so the charts and the canvas have something on them.
   await page.waitForTimeout(25000);
   await shot('01-canvas-home', 'the canvas on home, with the Environments panel');
+  await page.screenshot({ path: `${dir}/01b-canvas-home-close.png`, clip: { x: 240, y: 160, width: 480, height: 300 } });
+  console.log('shot - 01b-canvas-home-close: a close look at the home station');
 
   await pick('marsh');
   await page.waitForTimeout(1500);
@@ -46,6 +48,15 @@ try {
   await page.getByTestId('canvas-env').getByText('the canvas shows marsh').waitFor({ timeout: 10000 });
   await page.waitForTimeout(15000);
   await shot('04-canvas-marsh', 'the canvas pointed at marsh');
+
+  await pick('highlands');
+  await page.getByRole('button', { name: 'Show on canvas' }).click();
+  await page.getByTestId('canvas-env').getByText('the canvas shows highlands').waitFor({ timeout: 10000 });
+  await page.waitForTimeout(8000);
+  await page.getByRole('button', { name: 'Environments', exact: true }).click();
+  await page.waitForTimeout(500);
+  await shot('04b-canvas-highlands', 'the canvas pointed at highlands, panel closed');
+  await page.getByRole('button', { name: 'Environments', exact: true }).click();
 
   await pick('home');
   await page.getByRole('button', { name: 'Show on canvas' }).click();
