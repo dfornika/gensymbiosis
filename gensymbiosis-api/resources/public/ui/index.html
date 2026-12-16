@@ -85,6 +85,35 @@
     .cm-host .cm-editor { height: 100%; }
     .cell-error { display: flex; gap: .5rem; align-items: start; justify-content: space-between; margin-top: .4rem;
                   font: 12.5px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
+    .env-panel { position: absolute; top: 3.1rem; right: .6rem; z-index: 2; width: 21rem; max-width: calc(100% - 1.2rem);
+                 max-height: calc(100% - 3.7rem); overflow-x: hidden; overflow-y: auto; padding: .5rem .7rem .6rem; border-radius: 8px;
+                 background: rgba(10,10,20,.62); color: #dfe3ff; backdrop-filter: blur(4px); font-size: .82rem; }
+    .env-panel .muted-light { color: #9aa0c0; }
+    .env-title { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-weight: 600; }
+    .env-title .muted-light { font-weight: normal; font-size: .78rem; }
+    .env-map { display: block; margin: .2rem 0; }
+    .env-node { cursor: pointer; outline: none; }
+    .env-node:focus-visible circle { stroke: #fff59d; stroke-width: 2.5; }
+    .env-count { fill: #fff; font-size: 11px; font-weight: 600; pointer-events: none; }
+    .env-name { fill: #dfe3ff; font-size: 11px; pointer-events: none; }
+    .env-detail { border-top: 1px solid rgba(255,255,255,.15); padding-top: .4rem; display: grid; gap: .3rem;
+                  grid-template-columns: minmax(0, 1fr); }
+    .env-detail > * { min-width: 0; overflow-wrap: anywhere; }
+    .env-detail .spark { width: 100%; }
+    .env-head { display: flex; align-items: center; gap: .5rem; }
+    .env-head strong { font-size: .95rem; }
+    .env-head button { margin-left: auto; }
+    .env-panel button.quiet { background: rgba(255,255,255,.08); color: #dfe3ff; border-color: rgba(255,255,255,.2); }
+    .env-panel button.small { padding: .1rem .45rem; font-size: .78rem; }
+    .env-tag { font-size: .72rem; padding: .05rem .4rem; border-radius: 4px; background: rgba(255,255,255,.12); }
+    .env-head .env-tag:last-child { margin-left: auto; }
+    .env-about { margin: 0; color: #c5cae9; }
+    .env-numbers { display: flex; flex-wrap: wrap; gap: .1rem .7rem; }
+    .env-sub { color: #9aa0c0; font-size: .76rem; }
+    .env-strain { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .env-strain code { font-size: .72rem; color: #e1bee7; }
+    .env-strain .share { display: inline-block; min-width: 2.6rem; }
+    .env-links { color: #c5cae9; font-size: .76rem; }
     .page-toolbar .link { padding: .2rem .5rem; border-radius: 5px; font-size: .8rem; background: rgba(10,10,20,.55); color: #dfe3ff; }
     .cell-tabs .server-tab { margin-left: auto; font-style: italic; }
     .server-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: .4rem; }

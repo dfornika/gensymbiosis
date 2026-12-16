@@ -50,7 +50,7 @@
   engine (in tests, say) gets do-nothing stand-ins, so a program that
   mentions them still evaluates."
   '[db transact! settings set-setting! cells cell set-cell! log! send! report!
-    every! stop! stop-all! read compile census])
+    every! stop! stop-all! read compile census environments])
 
 (defn- stand-ins []
   (into {} (for [n page-names] [n (fn [& _] nil)])))

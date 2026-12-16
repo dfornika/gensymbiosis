@@ -19,7 +19,7 @@
   "Newest first. We answer with the client's version when we know it."
   ["2025-11-25" "2025-06-18" "2025-03-26"])
 
-(def server-info {:name "gensymbiosis" :version "0.7.0"})
+(def server-info {:name "gensymbiosis" :version "0.8.0"})
 
 (def instructions
   (str "gensymbiosis is a running Clojure service whose behaviour lives in named definitions. "
@@ -263,6 +263,12 @@
                   :properties {:from {:type "string"} :to {:type "string"}
                                :rate {:type "number" :minimum 0 :maximum 1}}
                   :required ["from" "to" "rate"]}}
+
+   {:name "show_on_canvas"
+    :description (str "Point the canvas pages at an environment: from then on its census is the chart in the "
+                      "corner, and its organisms are the ones that come and go through the portals. Home "
+                      "is the default; the environments panel on the page shows the rest either way.")
+    :inputSchema {:type "object" :properties {:env {:type "string"}} :required ["env"]}}
 
    {:name "remove_environment"
     :description "Take an environment away, with its organisms and links. Home can't be removed."
@@ -521,7 +527,7 @@
 
       "environments"
       (if-let [es (:environments ctx)]
-        {:data {:environments (environments/describe es)}}
+        {:data {:environments (environments/describe es) :canvas (environments/canvas es)}}
         {:data {:error "no environments here"} :error? true})
 
       "environment"
@@ -541,6 +547,12 @@
           (if (:error r)
             {:data r :error? true}
             {:data {:links (environments/links es)}}))
+        {:data {:error "no environments here"} :error? true})
+
+      "show_on_canvas"
+      (if-let [es (:environments ctx)]
+        (let [r (environments/set-canvas! es (str (:env args)))]
+          {:data r :error? (contains? r :error)})
         {:data {:error "no environments here"} :error? true})
 
       "remove_environment"

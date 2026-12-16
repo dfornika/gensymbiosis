@@ -13,8 +13,10 @@
             tick; hosts take their batches from it. Without it, 0 to 19
             evenly.
 
-  The `home` environment is the world the canvas pages see, with its
-  portals. Links carry organisms from one environment to another: a link
+  The `home` environment is the one the server starts with, and the one
+  the canvas pages see unless someone points them at another (see
+  `set-canvas!`): the canvas's census, and the organisms that come and go
+  through its portals, belong to that environment. Links carry organisms from one environment to another: a link
   from A to B with rate r moves one organism (a host, or a free virus)
   with chance r every half second, so lineages, and epidemics, spread
   between places that select for different genomes."
@@ -33,6 +35,12 @@
 (def define-timeout-ms 2000)
 (def food-timeout-ms 200)
 (def migrate-ms 500)
+(def view-every
+  "How many migration rounds between two views sent to pages (see `view`)."
+  2)
+(def view-points
+  "How much of each environment's history a view carries."
+  60)
 
 (def home-source
   ";; home: the world every canvas page sees, through its portals.
@@ -145,9 +153,14 @@
                                :about (second (re-find #"\(def about \"([^\"]*)\"" home-source))
                                :params {}}}
                  :links {}
-                 :moved {}})
+                 :moved {}
+                 :canvas home})
    :stop  (atom nil)
-   :lock  (Object.)})
+   :lock  (Object.)
+   ;; (attach! world on?) wires a world to the canvas pages, or unwires it.
+   :attach (atom nil)
+   ;; (on-view view) gets a view of every environment now and then.
+   :on-view (atom nil)})
 
 (defn ids [es] (keys (:envs @(:state es))))
 
@@ -155,6 +168,42 @@
   "The world of environment `id`, or nil."
   [es id]
   (get-in @(:state es) [:envs (or id home) :world]))
+
+(declare view)
+
+(defn canvas
+  "The id of the environment the canvas pages show."
+  [es]
+  (:canvas @(:state es)))
+
+(defn on-canvas!
+  "Wire worlds to the canvas pages with `attach!`, (attach! world on?), and
+  wire the current canvas environment's world now."
+  [es attach!]
+  (reset! (:attach es) attach!)
+  (when-let [w (world-of es (canvas es))] (attach! w true))
+  es)
+
+(defn set-canvas!
+  "Show environment `id` on the canvas pages: its census, and its organisms
+  coming and going through their portals. Returns {:canvas id}, or
+  {:error ...}."
+  [es id]
+  (locking (:lock es)
+    (let [old (canvas es)
+          w   (world-of es id)]
+      (cond
+        (nil? w) {:error (str "no environment " (pr-str id) "; there are " (str/join ", " (sort (ids es))))}
+        (= id old) {:canvas id}
+        :else
+        (do (when-let [f @(:attach es)]
+              (some-> (world-of es old) (f false))
+              (f w true))
+            (swap! (:state es) assoc :canvas id)
+            (when-let [f @(:on-view es)]
+              (try (f (view es))
+                   (catch Throwable t (log/warn t "couldn't send the environments to the pages"))))
+            {:canvas id})))))
 
 (def id-block-size 1000000)
 
@@ -237,10 +286,11 @@
   [es id]
   (locking (:lock es)
     (cond
-      (= id home) {:error "home can't be removed; it's the world the pages see"}
+      (= id home) {:error "home can't be removed; it's where the server's world started"}
       :else
       (if-let [{w :world} (get-in @(:state es) [:envs id])]
-        (do (world/stop! w)
+        (do (when (= id (canvas es)) (set-canvas! es home))
+            (world/stop! w)
             (swap! (:state es) (fn [s] (-> s
                                            (update :envs dissoc id)
                                            (update :links #(into {} (remove (fn [[[f t] _]] (or (= f id) (= t id)))) %))
@@ -274,6 +324,31 @@
 (defn describe-one [es id]
   (some #(when (= id (:id %)) %) (describe es true)))
 
+(defn view
+  "Every environment as the canvas pages draw them: what it's like, its
+  census now and lately ([S I R viruses] per tick), how many strains are
+  going round and the commonest few, and the links with what they've
+  carried. Plain data, small enough to send every second."
+  [es]
+  {:canvas (canvas es)
+   :links  (links es)
+   :envs   (vec (for [{:keys [id about params food census]} (describe es)
+                      :let [s  (world/state (world-of es id))
+                            st (world/strains s 3)]]
+                  {:id id :about about :params params :food food :census census
+                   :running (world/running? (world-of es id))
+                   :history (mapv (juxt :S :I :R :viruses) (take-last view-points (:history s)))
+                   :strains (:distinct st)
+                   :top     (mapv #(-> % (select-keys [:share :free :infecting])
+                                       (assoc :genome (pr-str (:genome %))))
+                                  (:strains st))}))})
+
+(defn on-view!
+  "Call (f view) every second or so while migration runs."
+  [es f]
+  (reset! (:on-view es) f)
+  es)
+
 ;; ---------------------------------------------------------------------------
 ;; Migration
 
@@ -306,12 +381,16 @@
     (doseq [[id {w :world}] (:envs @(:state es)) :when (not= id home)]
       (when-not (world/running? w) (world/start! w)))
     (a/thread
-      (loop []
+      (loop [i 0]
         (let [[_ port] (a/alts!! [ch (a/timeout migrate-ms)])]
           (when-not (= port ch)
             (try (migrate-once! es)
                  (catch Throwable t (log/warn t "migration between environments failed")))
-            (recur)))))
+            (when (zero? (mod i view-every))
+              (when-let [f @(:on-view es)]
+                (try (f (view es))
+                     (catch Throwable t (log/warn t "couldn't send the environments to the pages")))))
+            (recur (inc i))))))
     es))
 
 (defn stop!
@@ -337,6 +416,7 @@
   world isn't touched (reset-life! does that), but its definition goes back
   to the default."
   [es]
+  (set-canvas! es home)
   (doseq [id (remove #{home} (ids es))] (remove! es id))
   (define! es home home-source)
   (swap! (:state es) assoc :links {} :moved {})
@@ -350,8 +430,9 @@
   "What's worth saving: every definition, the links, and the worlds of all
   but home (which is saved on its own)."
   [es]
-  (let [{:keys [envs links]} @(:state es)]
-    {:defs   (vec (for [[id {:keys [source]}] envs] {:id id :source source}))
+  (let [{:keys [envs links canvas]} @(:state es)]
+    {:canvas canvas
+     :defs   (vec (for [[id {:keys [source]}] envs] {:id id :source source}))
      :links  (vec (for [[[f t] r] links] [f t r]))
      :worlds (into {} (for [[id {w :world}] envs :when (not= id home)]
                         [id (world/saveable (world/state w))]))}))
@@ -360,7 +441,7 @@
   "Put back environments saved earlier. Returns the ids that didn't load.
   Home's world is saved and restored on its own, so its numbers (which may
   have been changed since its definition was applied) are kept."
-  [es {:keys [defs links worlds]}]
+  [es {:keys [defs links worlds] :as saved}]
   (let [home-params (:params (world/state (world-of es home)))
         failed (vec (for [{:keys [id source]} defs
                           :let [r (define! es id source)]
@@ -372,5 +453,7 @@
         (world/restore! w saved)))
     (swap! (:state es) assoc :links {})
     (doseq [[f t r] links] (link! es f t r))
+    (when-let [c (:canvas saved)]
+      (when (world-of es c) (set-canvas! es c)))
     (swap! (:state es) assoc :restored? true)
     failed))

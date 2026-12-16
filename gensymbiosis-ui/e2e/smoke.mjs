@@ -134,6 +134,32 @@ try {
     p.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug().shapes)`, null, { timeout: 15000 })
       .then(() => check(true, what));
   await worldIn(watcher, knownGood, 'a second page, without the token, watches');
+
+  // The Environments panel: every world on the server, and which one the
+  // canvas shows. With the token, the canvas can be pointed at another.
+  const envMap = (p) => p.getByRole('group', { name: 'Environments map' });
+  await envMap(page).getByRole('button').nth(2).waitFor({ timeout: 15000 });
+  check((await envMap(page).getByRole('button').count()) === 3, 'the Environments panel shows home and the two starters');
+  check((await page.getByTestId('canvas-env').textContent()) === 'the canvas shows home', 'and says the canvas shows home');
+  await envMap(page).getByRole('button', { name: /^marsh:/ }).click();
+  await page.getByTestId('environment-detail').getByText('Crowded and wet', { exact: false }).waitFor({ timeout: 5000 });
+  check(true, 'picking an environment shows what it is like');
+  check(await watcher.getByRole('button', { name: 'Show on canvas' }).count() === 0
+        || await watcher.getByRole('button', { name: 'Show on canvas' }).isDisabled(),
+        'without the token, Show on canvas is off');
+  await page.getByRole('button', { name: 'Show on canvas' }).click();
+  await watcher.getByTestId('canvas-env').getByText('the canvas shows marsh').waitFor({ timeout: 10000 });
+  check(true, 'Show on canvas points every page at marsh');
+  const envs = await (await fetch(`${base}/api/environments`, { headers: { accept: 'application/json' } })).json();
+  check(envs.canvas === 'marsh', 'and the server agrees');
+  await envMap(page).getByRole('button', { name: /^home:/ }).click();
+  await page.getByRole('button', { name: 'Show on canvas' }).click();
+  await page.getByTestId('canvas-env').getByText('the canvas shows home').waitFor({ timeout: 10000 });
+  check(true, 'and back to home');
+  await page.getByRole('button', { name: 'Environments', exact: true }).click();
+  check((await envMap(page).count()) === 0, 'the Environments button hides the panel');
+  await page.getByRole('button', { name: 'Environments', exact: true }).click();
+  await envMap(page).waitFor({ timeout: 5000 });
   const slider = (p, label) => p.getByRole('slider', { name: label });
   const sliderIs = async (p, label, pred, what) => {
     for (let i = 0; i < 60; i++) {

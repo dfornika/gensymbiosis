@@ -36,22 +36,40 @@
    :census  (world/census-of s)
    :history (mapv (juxt :S :I :R :viruses) (take-last census-points (:history s)))})
 
-(defn connect-world!
-  "Wire the world to the pages and the portals: a census every tick while
-  anyone is watching, organisms leaving through a random portal now and
-  then, and organisms that fall into a portal coming in."
-  [w pg ps]
-  (world/on-tick! w (fn [s] (when (page/watched? pg) (page/emit! pg (census-message s)))))
-  (world/can-migrate! w #(and (page/watched? pg) (seq (portals/portals ps))))
-  (world/on-emigrate! w (fn [o]
-                          (when-let [p (some-> (portals/portals ps) seq rand-nth)]
-                            (page/emit! pg {:kind   :emerge
-                                            :portal (:id p)
-                                            :motes  [{:r        (if (= :host (:kind o)) 1.8 0.9)
-                                                      :hue      (:hue o)
-                                                      :organism (world/public o)}]}))))
-  (portals/on-intake! ps (fn [portal-id organisms] (world/arrive! w portal-id organisms)))
+(defn attach-world!
+  "Wire world `w` to the pages and the portals (on? true): a census every
+  tick while anyone is watching, and organisms leaving through a random
+  portal now and then. With on? false, unwire it."
+  [pg ps w on?]
+  (if on?
+    (do (world/on-tick! w (fn [s] (when (page/watched? pg) (page/emit! pg (census-message s)))))
+        (world/can-migrate! w #(and (page/watched? pg) (seq (portals/portals ps))))
+        (world/on-emigrate! w (fn [o]
+                                (when-let [p (some-> (portals/portals ps) seq rand-nth)]
+                                  (page/emit! pg {:kind   :emerge
+                                                  :portal (:id p)
+                                                  :motes  [{:r        (if (= :host (:kind o)) 1.8 0.9)
+                                                            :hue      (:hue o)
+                                                            :organism (world/public o)}]})))))
+    (do (world/on-tick! w nil)
+        (world/can-migrate! w (constantly false))
+        (world/on-emigrate! w nil)))
   w)
+
+(defn connect-environments!
+  "Wire the environments to the pages: whichever environment the canvas
+  shows gets the census and the portals (organisms that fall into a portal
+  go into it), and every open page gets a view of all of them each
+  second."
+  [es pg ps]
+  (environments/on-canvas! es (fn [w on?] (attach-world! pg ps w on?)))
+  (portals/on-intake! ps (fn [portal-id organisms]
+                           (some-> (environments/world-of es (environments/canvas es))
+                                   (world/arrive! portal-id organisms))))
+  (environments/on-view! es (fn [v]
+                              (when (page/watched? pg)
+                                (page/emit! pg {:kind :environments :view v}))))
+  es)
 
 (defn- open-journal
   "With a database configured: replay its journal into the genome and the
@@ -78,8 +96,10 @@
         pg     (page/create)
         ps     (portals/create pg)
         _      (portals/reset-portals! ps)
-        w      (connect-world! (world/create) pg ps)
-        es     (doto (environments/create w) (environments/define! environments/home environments/home-source))
+        w      (world/create)
+        es     (doto (environments/create w)
+                 (environments/define! environments/home environments/home-source)
+                 (connect-environments! pg ps))
         jnl    (open-journal (:db config) genome hab pg ps w es)]
     (when-not (:restored? @(:state es))
       (environments/install-starters! es))

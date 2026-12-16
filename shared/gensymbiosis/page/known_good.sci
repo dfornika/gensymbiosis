@@ -29,8 +29,10 @@
 ;; page/cell, page/set-cell!, page/send! (code for the server to eval),
 ;; page/report! (data for it), page/every!, page/stop!, page/log!,
 ;; page/read (EDN text to data), page/compile (source text to a
-;; function, cached) and page/census (the server's count of its hosts and
-;; viruses). life/... is the gene code they live by (see the life cell).
+;; function, cached), page/census (the server's count of the hosts and
+;; viruses the canvas shows) and page/environments (every environment on
+;; the server, as the Environments panel draws them). life/... is the gene
+;; code they live by (see the life cell).
 ;; The code view's server tab goes the other way.
 
 (def schema
