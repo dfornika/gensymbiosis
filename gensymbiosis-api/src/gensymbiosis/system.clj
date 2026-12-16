@@ -7,6 +7,7 @@
   (:require [clojure.tools.logging :as log]
             [gensymbiosis.config :as config]
             [gensymbiosis.db :as db]
+            [gensymbiosis.environments :as environments]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.journal :as journal]
@@ -55,16 +56,18 @@
 (defn- open-journal
   "With a database configured: replay its journal into the genome and the
   habitat, then keep recording. Returns the journal handle, or nil."
-  [db-config genome hab pg ps w]
+  [db-config genome hab pg ps w es]
   (when-let [db (db/connect db-config)]
-    (let [{:keys [events versions broken world? program? life?]} (journal/replay! db genome hab pg ps w)]
+    (let [{:keys [events versions broken world? program? life? environments?]}
+          (journal/replay! db genome hab pg ps w es)]
       (log/info "XTDB journal replayed:" events "events," versions "versions"
                 (if world? "and the habitat's world" "(no saved world)")
                 (if program? "and the page's program" "(no saved page program)")
-                (if life? "and the hosts and viruses" "(no saved hosts and viruses)"))
+                (if life? "and the hosts and viruses" "(no saved hosts and viruses)")
+                (if environments? "and the environments" "(no saved environments)"))
       (when (seq broken)
         (log/warn "These versions no longer compile and can't be called:" broken)))
-    (journal/start! db genome hab pg ps w)))
+    (journal/start! db genome hab pg ps w es)))
 
 (defn init
   "Everything except the HTTP server. Handy for tests."
@@ -75,7 +78,11 @@
         pg     (page/create)
         ps     (portals/create pg)
         _      (portals/reset-portals! ps)
-        w      (connect-world! (world/create) pg ps)]
+        w      (connect-world! (world/create) pg ps)
+        es     (doto (environments/create w) (environments/define! environments/home environments/home-source))
+        jnl    (open-journal (:db config) genome hab pg ps w es)]
+    (when-not (:restored? @(:state es))
+      (environments/install-starters! es))
     (-> {:config     config
          :store      (store/create (:store config))
          :genome     genome
@@ -83,13 +90,15 @@
          :page       pg
          :portals    ps
          :world      w
-         :journal    (open-journal (:db config) genome hab pg ps w)
+         :environments es
+         :journal    jnl
          :middleware (atom [])
          :handler    (atom nil)}
         playground/install!
         rebuild-handler!
         (doto (-> :portals portals/start!))
-        (doto (-> :world world/start!)))))
+        (doto (-> :world world/start!))
+        (doto (-> :environments environments/start!)))))
 
 (defn loopback? [host]
   (contains? #{"127.0.0.1" "localhost" "::1"} host))
@@ -112,6 +121,7 @@
     (.stop ^org.eclipse.jetty.server.Server server))
   (playground/stop-all!)
   (some-> (:portals system) portals/stop!)
+  (some-> (:environments system) environments/stop!)
   (some-> (:world system) world/stop!)
   (some-> journal journal/stop!)
   (some-> habitat habitat/stop!)

@@ -50,6 +50,14 @@
     (is (= {:hello "earth"} (:body (request sys :post "/state" {:hello "earth"}))))
     (is (= {:hello "earth"} (:body (request sys :get "/state"))))))
 
+(deftest environments-over-http
+  (let [sys (test-system {})
+        {:keys [status body]} (request sys :get "/api/environments")]
+    (is (= 200 status))
+    (is (= ["home" "highlands" "marsh"] (map :id (:environments body))) "home and the starters")
+    (is (every? (comp :hosts :census) (:environments body)))
+    (system/stop sys)))
+
 (deftest checking-the-token
   (let [sys (test-system {})
         check (fn [headers] (let [r (request sys :get "/api/token" nil headers)] [(:status r) (:body r)]))]

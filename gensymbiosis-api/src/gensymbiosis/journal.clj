@@ -20,6 +20,7 @@
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.page :as page]
             [gensymbiosis.portals :as portals]
+            [gensymbiosis.environments :as environments]
             [gensymbiosis.world :as world]))
 
 (def world-save-ms
@@ -33,15 +34,17 @@
 (defn replay!
   "Rebuild the genome and the world from the journal. Returns a summary:
   {:events n :versions n :broken [names...] :world? bool :program? bool
-   :portals? bool :passages n :life? bool}."
-  ([db genome hab pg ps] (replay! db genome hab pg ps nil))
-  ([db genome hab pg ps w]
+   :portals? bool :passages n :life? bool :environments? bool}."
+  ([db genome hab pg ps] (replay! db genome hab pg ps nil nil))
+  ([db genome hab pg ps w] (replay! db genome hab pg ps w nil))
+  ([db genome hab pg ps w es]
   (let [events   (db/journal db)
         world    (volatile! nil)
         program  (volatile! nil)
         ports    (volatile! nil)
         passages (volatile! [])
         life     (volatile! nil)
+        envs     (volatile! nil)
         broken   (volatile! [])]
     (doseq [{:keys [kind name] :as e} events]
       (case kind
@@ -52,6 +55,7 @@
         :page     (vreset! program e)
         :portals  (vreset! ports e)
         :life     (vreset! life (:world e))
+        :environments (vreset! envs (:environments e))
         :passages (vswap! passages #(into (if (> (count %) (* 2 portals/history-size))
                                             (subvec % (- (count %) portals/history-size))
                                             %)
@@ -69,6 +73,9 @@
     (when (and w @life)
       (when-not (world/restore! w @life)
         (log/warn "The saved hosts and viruses didn't load")))
+    (when (and es @envs)
+      (let [failed (environments/restore! es @envs)]
+        (when (seq failed) (log/warn "These saved environments didn't load:" failed))))
     {:events   (count events)
      :versions (count (filter #(= :define (:kind %)) events))
      :broken   @broken
@@ -76,7 +83,8 @@
      :program? (some? @program)
      :portals? (some? @ports)
      :passages (count @passages)
-     :life?    (some? @life)})))
+     :life?    (some? @life)
+     :environments? (some? @envs)})))
 
 (defn- append! [db event]
   (try
@@ -94,8 +102,9 @@
 (defn start!
   "Write every new define and rollback to the journal, and save the world
   every few seconds while it changes. Returns a handle for stop!."
-  ([db genome hab pg ps] (start! db genome hab pg ps nil))
-  ([db genome hab pg ps w]
+  ([db genome hab pg ps] (start! db genome hab pg ps nil nil))
+  ([db genome hab pg ps w] (start! db genome hab pg ps w nil))
+  ([db genome hab pg ps w es]
   (let [k       (keyword "gensymbiosis.journal" (str (gensym "record")))
         stop    (a/chan)
         pending (atom [])]
@@ -129,14 +138,16 @@
               (let [now (System/currentTimeMillis)
                     due? (and w (>= (- now life-at) life-save-ms))]
                 (when due?
-                  (append! db {:kind :life :world (world/saveable (world/state w))}))
+                  (append! db {:kind :life :world (world/saveable (world/state w))})
+                  (when es
+                    (append! db {:kind :environments :environments (environments/saveable es)})))
                 (recur world (if due? now life-at))))))))
-    {:db db :genome genome :habitat hab :page pg :portals ps :world w
+    {:db db :genome genome :habitat hab :page pg :portals ps :world w :environments es
      :pending pending :watch-key k :stop stop})))
 
 (defn stop!
   "Stop recording, saving the world one last time."
-  [{:keys [db genome habitat page portals pending watch-key stop] w :world}]
+  [{:keys [db genome habitat page portals pending watch-key stop environments] w :world}]
   (remove-watch (:state genome) watch-key)
   (remove-watch (:state page) watch-key)
   (when portals
@@ -148,4 +159,6 @@
       (append! db {:kind :passages :entries (vec (take-last portals/history-size batch))})))
   (when w
     (append! db {:kind :life :world (world/saveable (world/state w))}))
+  (when environments
+    (append! db {:kind :environments :environments (environments/saveable environments)}))
   (append! db {:kind :world :world (:world (habitat/snapshot habitat))}))

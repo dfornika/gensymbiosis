@@ -187,10 +187,27 @@
         (assoc :state :R :r-until (+ tick (:immunity-ticks p)))
         (update :memory #(vec (take-last (:memory p) (conj (vec %) genes)))))))
 
+(def max-palette 256)
+
+(defn food-palette
+  "The numbers the environment puts out this tick, if its `:food` function
+  (fn [tick] -> numbers) gives any: whole numbers within plus or minus limit, at
+  most `max-palette` of them. nil means the default, 0 to 19 evenly. A
+  food function that throws or returns nonsense counts as nil."
+  [{:keys [food tick]}]
+  (when food
+    (try
+      (let [v (into [] (comp (filter integer?) (map #(max (- genes/limit) (min genes/limit (long %)))) (take max-palette))
+                    (let [x (food tick)] (if (sequential? x) x (seq x))))]
+        (when (seq v) v))
+      (catch Throwable _ nil))))
+
 (defn- step-hosts
   "Feed every host, then births, virions, recoveries and deaths."
   [{:keys [params tick] :as s}]
   (let [p      params
+        palette (food-palette s)
+        pick   (if palette #(nth palette (rand-int (count palette))) #(rand-int 20))
         order  (shuffle (vec (vals (:hosts s))))
         pool   (volatile! (:nutrients p))
         events (volatile! [])
@@ -198,7 +215,7 @@
                 (fn [acc host]
                   (let [n     (min (:batch p) @pool)
                         _     (vswap! pool - n)
-                        batch (vec (repeatedly n #(rand-int 20)))
+                        batch (vec (repeatedly n pick))
                         [host {:keys [virions divide?]}] (feed p host batch)]
                     (vswap! events conj [(:id host) virions divide?])
                     (assoc acc (:id host) host)))
@@ -331,10 +348,12 @@
       [s nil])))
 
 (defn seeded
-  "A fresh world: a few hosts from each seed genome, and a few viruses."
+  "A fresh world: a few hosts from each seed genome, and a few viruses.
+  Ids count up from `next` (default 1)."
   ([] (seeded default-params))
-  ([params]
-   (let [s {:tick 0 :next 1 :hosts {} :viruses {} :history [] :lineage {} :dead {} :quiet 0 :params params}
+  ([params] (seeded params 1))
+  ([params next]
+   (let [s {:tick 0 :next next :hosts {} :viruses {} :history [] :lineage {} :dead {} :quiet 0 :params params}
          s (reduce add-organism s (for [g seed-hosts _ (range 8)] (new-host (genes/mutate g 0.5))))]
      (reduce add-organism s (for [g seed-viruses _ (range 3)] (new-virus g :ttl (:virus-ttl params)))))))
 
@@ -458,9 +477,10 @@
       (:params (swap! (:state w) update :params merge changes)))))
 
 (defn reset-world!
-  "Start the world over from the seeds, keeping the parameters."
+  "Start the world over from the seeds, keeping the parameters (and the
+  environment's food)."
   [w]
-  (swap! (:state w) (fn [s] (assoc (seeded (:params s)) :next (:next s))))
+  (swap! (:state w) (fn [s] (merge (seeded (:params s) (:next s)) (select-keys s [:food]))))
   (census w))
 
 (defn- read-genome [g]
@@ -582,8 +602,11 @@
   "Put back a world saved earlier."
   [w saved]
   (when (and (map? saved) (map? (:hosts saved)) (map? (:viruses saved)))
-    (reset! (:state w)
-            (merge (seeded) saved {:params (merge default-params (select-keys (:params saved) param-keys))}))
+    (swap! (:state w)
+           (fn [s]
+             (merge (seeded) saved
+                    {:params (merge default-params (select-keys (:params saved) param-keys))}
+                    (select-keys s [:food]))))
     true))
 
 (defn saveable

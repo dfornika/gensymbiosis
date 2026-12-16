@@ -1,0 +1,372 @@
+(ns gensymbiosis.environments
+  "Several worlds of hosts and viruses side by side, with migration
+  between them.
+
+  Each environment is a world (gensymbiosis.world) ticking on its own,
+  defined by a small Clojure namespace, gensymbiosis.env.<id>, that anyone
+  with the token can rewrite while it runs. The namespace may define:
+
+    about   a line saying what the place is like
+    params  overrides for the world's numbers (world/default-params):
+            food band, contact, how long viruses last, and so on
+    food    (fn [tick] -> numbers): what the environment puts out each
+            tick; hosts take their batches from it. Without it, 0 to 19
+            evenly.
+
+  The `home` environment is the world the canvas pages see, with its
+  portals. Links carry organisms from one environment to another: a link
+  from A to B with rate r moves one organism (a host, or a free virus)
+  with chance r every half second, so lineages, and epidemics, spread
+  between places that select for different genomes."
+  (:require [clojure.core.async :as a]
+            [clojure.string :as str]
+            [clojure.tools.logging :as log]
+            [gensymbiosis.world :as world])
+  (:import [clojure.lang LineNumberingPushbackReader]
+           [java.io StringReader]
+           [java.util.concurrent TimeUnit TimeoutException]))
+
+(def home "home")
+(def max-environments 8)
+(def id-pattern #"[a-z][a-z0-9-]{0,23}")
+(def max-source-chars 20000)
+(def define-timeout-ms 2000)
+(def food-timeout-ms 200)
+(def migrate-ms 500)
+
+(def home-source
+  ";; home: the world every canvas page sees, through its portals.
+;; Rewrite this namespace to change the place: `params` overrides the
+;; world's numbers, `food` says what it puts out each tick.
+(def about \"Where it all started: food from 0 to 19, the default numbers.\")
+
+(def params {})
+")
+
+(def starters
+  "Environments a fresh server starts with, as id -> source."
+  (array-map
+   "marsh"
+   ";; marsh: crowded and wet. Viruses meet hosts often and last longer out
+;; here, and the food comes in small numbers, so hosts that add a lot to
+;; what they take do well.
+(def about \"Crowded and wet: viruses spread easily and last; food comes in small numbers.\")
+
+(def params {:contact 0.12 :virus-ttl 45 :nutrients 300})
+
+(defn food [tick]
+  (range 0 12))
+"
+
+   "highlands"
+   ";; highlands: cold and sparse. Food is scarce and its numbers drift with
+;; four seasons of 50 seconds; viruses don't last long in the cold.
+(def about \"Cold and sparse: little food, numbers that drift with the seasons, short-lived viruses.\")
+
+(def params {:nutrients 120 :virus-ttl 12 :contact 0.03})
+
+(defn food [tick]
+  (let [season (quot (mod tick 400) 100)]
+    (range (* 4 season) (+ 16 (* 4 season)))))
+"))
+
+(def starter-links
+  [[home "marsh" 0.05] ["marsh" home 0.05]
+   [home "highlands" 0.03] ["highlands" home 0.03]])
+
+;; ---------------------------------------------------------------------------
+;; Evaluating an environment's namespace
+
+(defn ns-name-for [id] (symbol (str "gensymbiosis.env." id)))
+
+(defn- read-forms [source]
+  (let [r (LineNumberingPushbackReader. (StringReader. source))]
+    (binding [*read-eval* false]
+      (loop [forms []]
+        (let [f (read {:eof ::eof} r)]
+          (if (= ::eof f) forms (recur (conj forms f))))))))
+
+(defn- with-timeout [ms f]
+  (let [fut (future (f))]
+    (try
+      (.get ^java.util.concurrent.Future fut ms TimeUnit/MILLISECONDS)
+      (catch TimeoutException _
+        (future-cancel fut)
+        (throw (ex-info (str "took longer than " ms " ms") {})))
+      (catch java.util.concurrent.ExecutionException e
+        (throw (or (.getCause e) e))))))
+
+(defn- message [^Throwable t]
+  (let [c (or (.getCause t) t)]
+    (str (.getSimpleName (class c)) ": " (or (ex-message c) (ex-message t) "no message"))))
+
+(defn- evaluate!
+  "Evaluate `source` as the namespace for environment `id`, replacing what
+  was there. -> {:about :params :food}, or throws."
+  [id source]
+  (let [sym (ns-name-for id)]
+    (remove-ns sym)
+    (let [n (create-ns sym)]
+      (with-timeout define-timeout-ms
+        (fn []
+          (binding [*ns* n]
+            (refer 'clojure.core)
+            (alias 'genes 'gensymbiosis.life.genes)
+            (doseq [f (read-forms source)] (eval f)))))
+      (let [get-var (fn [s] (some-> (ns-resolve n s) var-get))]
+        {:about  (get-var 'about)
+         :params (get-var 'params)
+         :food   (get-var 'food)}))))
+
+(defn- check
+  "Why the evaluated namespace won't do, or nil."
+  [{:keys [about params food]}]
+  (cond
+    (and (some? about) (not (string? about))) "about should be a string"
+    (and (some? params) (not (map? params))) "params should be a map, like {:contact 0.1}"
+    (seq (remove (fn [[k v]] (and (world/param-keys k) (number? v) (not (neg? v)))) params))
+    (str "unknown params or values that aren't non-negative numbers: "
+         (pr-str (into {} (remove (fn [[k v]] (and (world/param-keys k) (number? v) (not (neg? v)))) params)))
+         "; the params are " (pr-str (sort world/param-keys)))
+
+    (and (some? food) (not (fn? food))) "food should be a function of the tick"
+    (and food (nil? (try (with-timeout food-timeout-ms #(world/food-palette {:food food :tick 0}))
+                         (catch Throwable _ nil))))
+    (str "food should return some whole numbers for tick 0, within " food-timeout-ms " ms")))
+
+;; ---------------------------------------------------------------------------
+;; The environments
+
+(defn create
+  "Environments, starting with `home`, the world `w` (already wired to the
+  pages)."
+  [w]
+  {:state (atom {:envs  {home {:id home :world w :source home-source
+                               :about (second (re-find #"\(def about \"([^\"]*)\"" home-source))
+                               :params {}}}
+                 :links {}
+                 :moved {}})
+   :stop  (atom nil)
+   :lock  (Object.)})
+
+(defn ids [es] (keys (:envs @(:state es))))
+
+(defn world-of
+  "The world of environment `id`, or nil."
+  [es id]
+  (get-in @(:state es) [:envs (or id home) :world]))
+
+(def id-block-size 1000000)
+
+(defn- id-block
+  "Where a new environment's ids start: past every other environment's."
+  [es]
+  (* id-block-size
+     (inc (reduce max 0 (for [[_ {w :world}] (:envs @(:state es))]
+                          (quot (:next (world/state w)) id-block-size))))))
+
+(defn- apply-definition! [w {:keys [params food]}]
+  (swap! (:state w)
+         (fn [s] (cond-> (assoc s :params (merge world/default-params params))
+                   food       (assoc :food food)
+                   (nil? food) (dissoc :food)))))
+
+(defn define!
+  "Create environment `id`, or rewrite it, from `source` (the text of its
+  namespace's forms). A new one starts with the seed organisms. Returns
+  the environment's description, or {:error ...}; on an error the
+  environment, if it existed, keeps its old definition."
+  [es id source]
+  (locking (:lock es)
+    (let [id  (some-> id str str/trim)
+          old (get-in @(:state es) [:envs id])]
+      (cond
+        (not (and id (re-matches id-pattern id)))
+        {:error "an environment's id is a lowercase word: letters, digits and dashes, up to 24"}
+
+        (not (string? source)) {:error "source must be text"}
+        (> (count source) max-source-chars) {:error (str "source is longer than " max-source-chars " characters")}
+
+        (and (nil? old) (>= (count (ids es)) max-environments))
+        {:error (str "there are already " max-environments " environments; remove one first")}
+
+        :else
+        (let [r (try (let [d (evaluate! id source)]
+                       (if-let [why (check d)] {:error why} d))
+                     (catch Throwable t {:error (message t)}))]
+          (if (:error r)
+            (do (when old
+                  (try (evaluate! id (:source old))
+                       (catch Throwable t (log/warn t "couldn't put back environment" id))))
+                r)
+            (let [w (or (:world old)
+                        (doto (world/create)
+                          ;; Each environment counts its ids from its own
+                          ;; million, so migrants never meet their namesakes.
+                          (as-> w (swap! (:state w) assoc
+                                         :params (merge world/default-params (:params r))
+                                         :next (id-block es)))
+                          (world/reset-world!)))]
+              (apply-definition! w r)
+              (swap! (:state es) assoc-in [:envs id]
+                     {:id id :world w :source source :about (:about r) :params (or (:params r) {})})
+              (when (and (nil? old) @(:stop es))
+                (world/start! w))
+              {:id id :about (:about r) :params (or (:params r) {}) :food (some? (:food r))
+               :census (world/census w) :created (nil? old)})))))))
+
+(defn link!
+  "Set the rate (0 to 1, chance per half second that one organism moves)
+  from environment `from` to `to`. 0 removes the link. Returns the links,
+  or {:error ...}."
+  [es from to rate]
+  (let [{:keys [envs]} @(:state es)]
+    (cond
+      (not (and (contains? envs from) (contains? envs to)))
+      {:error (str "both ends must be environments; there are " (pr-str (sort (keys envs))))}
+      (= from to) {:error "a link goes from one environment to another"}
+      (not (and (number? rate) (<= 0 rate 1))) {:error "rate is a number from 0 to 1"}
+      :else
+      (:links (swap! (:state es) (fn [s] (if (zero? rate)
+                                           (update s :links dissoc [from to])
+                                           (assoc-in s [:links [from to]] (double rate)))))))))
+
+(defn remove!
+  "Take environment `id` away, with its organisms and links. Not home.
+  Returns true if it was there, or {:error ...}."
+  [es id]
+  (locking (:lock es)
+    (cond
+      (= id home) {:error "home can't be removed; it's the world the pages see"}
+      :else
+      (if-let [{w :world} (get-in @(:state es) [:envs id])]
+        (do (world/stop! w)
+            (swap! (:state es) (fn [s] (-> s
+                                           (update :envs dissoc id)
+                                           (update :links #(into {} (remove (fn [[[f t] _]] (or (= f id) (= t id)))) %))
+                                           (update :moved #(into {} (remove (fn [[[f t] _]] (or (= f id) (= t id)))) %)))))
+            (remove-ns (ns-name-for id))
+            true)
+        false))))
+
+(defn links
+  "The links as data, with how many organisms each has carried."
+  [es]
+  (let [{:keys [links moved]} @(:state es)]
+    (vec (for [[[from to] rate] (sort-by key links)]
+           {:from from :to to :rate rate :moved (get moved [from to] 0)}))))
+
+(defn describe
+  "Every environment, home first: what it's like, its overrides, its census
+  and its links out."
+  ([es] (describe es false))
+  ([es source?]
+   (let [{:keys [envs]} @(:state es)
+         ls (links es)]
+     (vec (for [id (cons home (sort (remove #{home} (keys envs))))
+                :let [{:keys [about params source] w :world} (get envs id)]]
+            (cond-> {:id id :about about :params params
+                     :food (some? (:food (world/state w)))
+                     :census (world/census w)
+                     :links (filterv #(= id (:from %)) ls)}
+              source? (assoc :source source :namespace (str (ns-name-for id)))))))))
+
+(defn describe-one [es id]
+  (some #(when (= id (:id %)) %) (describe es true)))
+
+;; ---------------------------------------------------------------------------
+;; Migration
+
+(defn migrate-once!
+  "Roll each link once; move an organism along the ones that come up.
+  Returns the moves made, as [from to id]."
+  [es]
+  (let [{:keys [envs links]} @(:state es)]
+    (vec
+     (for [[[from to] rate] links
+           :let [src (get-in envs [from :world])
+                 dst (get-in envs [to :world])]
+           :when (and src dst (< (rand) rate))
+           :let [o (volatile! nil)
+                 _ (swap! (:state src) (fn [s] (let [[s' x] (world/emigrate s)] (vreset! o x) s')))]
+           :when @o
+           :let [x (world/public @o)
+                 r (world/arrive! dst (str "from " from) [x])]
+           :when (or (seq (:arrived r))
+                     ;; Refused (the place is full): it goes back.
+                     (do (world/arrive! src (str "back from " to) [x]) false))]
+       (do (swap! (:state es) update-in [:moved [from to]] (fnil inc 0))
+           [from to (:id x)])))))
+
+(defn start!
+  "Start every world but home's (the system starts home), and migration."
+  [es]
+  (let [ch (a/chan)]
+    (reset! (:stop es) ch)
+    (doseq [[id {w :world}] (:envs @(:state es)) :when (not= id home)]
+      (when-not (world/running? w) (world/start! w)))
+    (a/thread
+      (loop []
+        (let [[_ port] (a/alts!! [ch (a/timeout migrate-ms)])]
+          (when-not (= port ch)
+            (try (migrate-once! es)
+                 (catch Throwable t (log/warn t "migration between environments failed")))
+            (recur)))))
+    es))
+
+(defn stop!
+  "Stop migration and every world but home's."
+  [es]
+  (some-> @(:stop es) a/close!)
+  (reset! (:stop es) nil)
+  (doseq [[id {w :world}] (:envs @(:state es)) :when (not= id home)]
+    (world/stop! w)))
+
+(defn install-starters!
+  "Add the starter environments and their links (see `starters`)."
+  [es]
+  (doseq [[id source] starters]
+    (let [r (define! es id source)]
+      (when (:error r) (log/warn "starter environment" id "didn't load:" (:error r)))))
+  (doseq [[from to rate] starter-links]
+    (link! es from to rate))
+  es)
+
+(defn reset-environments!
+  "Back to home and the starters, fresh, with the starter links. Home's own
+  world isn't touched (reset-life! does that), but its definition goes back
+  to the default."
+  [es]
+  (doseq [id (remove #{home} (ids es))] (remove! es id))
+  (define! es home home-source)
+  (swap! (:state es) assoc :links {} :moved {})
+  (install-starters! es)
+  (describe es))
+
+;; ---------------------------------------------------------------------------
+;; Saving
+
+(defn saveable
+  "What's worth saving: every definition, the links, and the worlds of all
+  but home (which is saved on its own)."
+  [es]
+  (let [{:keys [envs links]} @(:state es)]
+    {:defs   (vec (for [[id {:keys [source]}] envs] {:id id :source source}))
+     :links  (vec (for [[[f t] r] links] [f t r]))
+     :worlds (into {} (for [[id {w :world}] envs :when (not= id home)]
+                        [id (world/saveable (world/state w))]))}))
+
+(defn restore!
+  "Put back environments saved earlier. Returns the ids that didn't load."
+  [es {:keys [defs links worlds]}]
+  (let [failed (vec (for [{:keys [id source]} defs
+                          :let [r (define! es id source)]
+                          :when (:error r)]
+                      (do (log/warn "saved environment" id "didn't load:" (:error r)) id)))]
+    (doseq [[id saved] worlds]
+      (when-let [w (world-of es id)]
+        (world/restore! w saved)))
+    (swap! (:state es) assoc :links {})
+    (doseq [[f t r] links] (link! es f t r))
+    (swap! (:state es) assoc :restored? true)
+    failed))

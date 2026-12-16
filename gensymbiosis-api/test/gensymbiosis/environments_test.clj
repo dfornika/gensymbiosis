@@ -1,0 +1,112 @@
+(ns gensymbiosis.environments-test
+  "Several worlds side by side, each defined by a namespace, with links."
+  (:require [clojure.test :refer [deftest is testing]]
+            [gensymbiosis.environments :as envs]
+            [gensymbiosis.world :as world]))
+
+(defn- fresh []
+  (doto (envs/create (world/create))
+    (envs/define! envs/home envs/home-source)))
+
+(deftest defining-environments
+  (let [es (fresh)]
+    (testing "a new environment from the text of its namespace"
+      (let [r (envs/define! es "reef" "(def about \"Warm\") (def params {:contact 0.2}) (defn food [t] (range 5 9))")
+            w (envs/world-of es "reef")]
+        (is (= "reef" (:id r)))
+        (is (true? (:created r)))
+        (is (true? (:food r)))
+        (is (= 0.2 (:contact (world/params w))))
+        (is (= 0.8 (:metabolism (world/params w))) "other numbers stay the defaults")
+        (is (= [5 6 7 8] (world/food-palette (world/state w))))
+        (is (pos? (:hosts (world/census w))) "it starts with the seed organisms")
+        (is (= "gensymbiosis.env.reef" (:namespace (envs/describe-one es "reef"))))))
+    (testing "rewriting it while it runs keeps its organisms"
+      (let [w  (envs/world-of es "reef")
+            _  (dotimes [_ 5] (world/tick! w))
+            r  (envs/define! es "reef" "(def params {:contact 0.01})")]
+        (is (false? (:created r)))
+        (is (identical? w (envs/world-of es "reef")))
+        (is (= 5 (:tick (world/census w))))
+        (is (= 0.01 (:contact (world/params w))))
+        (is (nil? (world/food-palette (world/state w))) "no food function: the default")))
+    (testing "bad definitions change nothing"
+      (doseq [[src why] [["(def params {:nonsense 1})" #"unknown params"]
+                         ["(def params {:contact -1})" #"non-negative"]
+                         ["(defn food [t] [:a :b])" #"whole numbers"]
+                         ["(defn food [t] (Thread/sleep 5000) [1])" #"whole numbers"]
+                         ["(def about 3)" #"about"]
+                         ["(unbalanced" #"EOF|Exception"]
+                         ["(throw (ex-info \"no\" {}))" #"no"]]]
+        (let [r (envs/define! es "reef" src)]
+          (is (re-find why (str (:error r))) src)))
+      (is (= 0.01 (:contact (world/params (envs/world-of es "reef")))))
+      (is (= "(def params {:contact 0.01})" (:source (envs/describe-one es "reef")))))
+    (testing "ids, and how many"
+      (is (:error (envs/define! es "Not OK" "")))
+      (dotimes [i 10] (envs/define! es (str "e" i) ""))
+      (is (= envs/max-environments (count (envs/ids es))))
+      (is (re-find #"already" (:error (envs/define! es "one-more" "")))))
+    (testing "home can be rewritten but not removed"
+      (is (:error (envs/remove! es envs/home)))
+      (is (= {:contact 0.07} (:params (envs/define! es envs/home "(def params {:contact 0.07})")))))
+    (testing "removing one"
+      (envs/link! es envs/home "reef" 1)
+      (is (true? (envs/remove! es "reef")))
+      (is (nil? (envs/world-of es "reef")))
+      (is (empty? (envs/links es)) "and its links"))))
+
+(deftest migration
+  (let [es (fresh)]
+    (envs/define! es "marsh" (get envs/starters "marsh"))
+    (is (:error (envs/link! es envs/home "nowhere" 0.5)))
+    (is (:error (envs/link! es envs/home "marsh" 2)))
+    (envs/link! es envs/home "marsh" 1.0)
+    (let [before (count (:hosts (world/state (envs/world-of es "marsh"))))
+          moves  (vec (mapcat (fn [_] (envs/migrate-once! es)) (range 20)))
+          marsh  (world/state (envs/world-of es "marsh"))
+          arrived (filter #(= "from home" (:via %)) (concat (vals (:hosts marsh)) (vals (:viruses marsh))))]
+      (is (seq moves) "organisms move along a link")
+      (is (every? #(= [envs/home "marsh"] (subvec % 0 2)) moves))
+      (is (= (count moves) (count arrived)))
+      (is (= (count moves) (:moved (first (envs/links es)))))
+      (is (>= (+ (count (:hosts marsh)) (count (:viruses marsh))) before))
+      (is (every? #(nil? (get-in (world/state (envs/world-of es envs/home)) [:hosts %]))
+                  (map #(nth % 2) moves))
+          "and leave where they came from"))
+    (testing "a link of 0 is no link"
+      (envs/link! es envs/home "marsh" 0)
+      (is (empty? (envs/links es)))
+      (is (empty? (envs/migrate-once! es))))))
+
+(deftest starters-and-saving
+  (let [es (envs/install-starters! (fresh))]
+    (is (= #{"home" "marsh" "highlands"} (set (envs/ids es))))
+    (is (= 4 (count (envs/links es))))
+    (is (= "home" (:id (first (envs/describe es)))))
+    (testing "the highlands' food drifts with the seasons"
+      (let [w (envs/world-of es "highlands")]
+        (is (= (range 0 16) (world/food-palette (assoc (world/state w) :tick 0))))
+        (is (= (range 4 20) (world/food-palette (assoc (world/state w) :tick 100))))))
+    (testing "they run, and stop"
+      (envs/start! es)
+      (try
+        (is (world/running? (envs/world-of es "marsh")))
+        (finally (envs/stop! es)))
+      (is (not (world/running? (envs/world-of es "marsh")))))
+    (testing "saved and put back"
+      (dotimes [_ 10] (world/tick! (envs/world-of es "marsh")))
+      (envs/define! es "reef" "(def params {:contact 0.3})")
+      (let [saved (read-string (pr-str (envs/saveable es)))
+            es2   (fresh)]
+        (is (empty? (envs/restore! es2 saved)))
+        (is (= (set (envs/ids es)) (set (envs/ids es2))))
+        (is (= (envs/links es) (map #(assoc % :moved 0) (envs/links es2))))
+        (is (= 10 (:tick (world/census (envs/world-of es2 "marsh")))))
+        (is (= 0.3 (:contact (world/params (envs/world-of es2 "reef")))))
+        (is (some? (world/food-palette (world/state (envs/world-of es2 "marsh")))) "food comes back from the source")
+        (is (:restored? @(:state es2)))))
+    (testing "reset goes back to the starters"
+      (envs/reset-environments! es)
+      (is (= #{"home" "marsh" "highlands"} (set (envs/ids es))))
+      (is (zero? (:tick (world/census (envs/world-of es "marsh"))))))))
