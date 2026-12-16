@@ -53,6 +53,7 @@
             v))))))
 
 (def sprite-of (memo-bounded sprites/of 600))
+(def rig-of (memo-bounded sprites/rig-of 600))
 (def backdrop-of (memo-bounded sprites/backdrop 8))
 
 (def life-ns
@@ -65,7 +66,7 @@
    'mutate dna/mutate 'crossover dna/crossover 'similarity dna/similarity
    'splice dna/splice 'excise dna/excise 'express genes/express
    'random-gene genes/random-gene 'dud? genes/dud? 'describe genes/describe
-   'sprite sprite-of 'backdrop backdrop-of 'palette sprites/palette
+   'sprite sprite-of 'rig rig-of 'backdrop backdrop-of 'palette sprites/palette
    'walkable? station/walkable? 'path station/path 'random-spot station/random-spot
    'room-at station/room-at})
 

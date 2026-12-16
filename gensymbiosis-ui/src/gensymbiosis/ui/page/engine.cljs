@@ -18,6 +18,7 @@
   (:require [cljs.reader]
             [clojure.string :as str]
             [datascript.core :as d]
+            [gensymbiosis.life.station :as station]
             [gensymbiosis.page.cells :as cells]
             [gensymbiosis.ui.page.console :as console]
             [gensymbiosis.ui.page.program :as program]
@@ -423,13 +424,42 @@
          first
          second)))
 
+;; A robot being carried: {:eid :from [x y] :moved? bool}.
+(defonce !carry (atom nil))
+
 (defn pick!
-  "Open the profile of the robot at x, y, if there is one. Returns true when
-  a robot was picked."
+  "Open the profile of the robot at x, y, if there is one, and take hold
+  of it, so dragging carries it. Returns true when a robot was picked."
   [at]
   (when-let [e (pick-at at)]
     (reset! !picked {:eid e})
+    (let [m (d/entity @(:conn @!run) e)]
+      (reset! !carry {:eid e :from [(:mote/x m) (:mote/y m)] :moved? false}))
     true))
+
+(defn carrying? [] (some? @!carry))
+
+(defn carry!
+  "Pointer moved to x, y (pixels) while holding a robot: it comes along."
+  [{:keys [x y width height]}]
+  (when-let [{:keys [eid]} @!carry]
+    (swap! !carry assoc :moved? true)
+    (d/transact! (:conn @!run)
+                 [{:db/id eid :mote/x (max 0.01 (min 0.99 (/ x width))) :mote/y (max 0.01 (min 0.99 (/ y height)))
+                   :mote/vx 0 :mote/vy 0 :mote/path [] :mote/paused true :mote/until (+ 1 (or (:t @!run) 0))}])))
+
+(defn put-down!
+  "Let go of a carried robot. On the station it has to land on the floor;
+  dropped on a wall, it goes back where it was picked up."
+  []
+  (when-let [{:keys [eid from moved?]} @!carry]
+    (reset! !carry nil)
+    (when moved?
+      (when-let [m (d/entity @(:conn @!run) eid)]
+        (when (and (= "home" (or (:canvas @!environments) "home"))
+                   (not (station/walkable? (:mote/x m) (:mote/y m))))
+          (d/transact! (:conn @!run) [{:db/id eid :mote/x (first from) :mote/y (second from)}]))))
+    moved?))
 
 (defn picked-organism
   "The picked robot's organism map as the world has it now, or nil once it

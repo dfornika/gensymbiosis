@@ -164,16 +164,51 @@
           (swap! !textures assoc sprite t)
           t))))
 
+;; Springy sprites. A sprite shape with :spring [key part] doesn't jump to
+;; its x, y: it's pulled there by a spring, so a robot's head and arms
+;; lag and wobble when it's carried or turns. {key {:x :y :vx :vy}}
+(defonce !springs (atom {}))
+
+(def stiffness
+  "How hard each part is pulled to its place (per second squared)."
+  {:body 900 :legs 600 :head 140 :arm-l 90 :arm-r 90})
+
+(defn- spring-to
+  "One frame of the spring for `key`, pulling toward tx, ty; at most
+  `slack` pixels behind. -> [x y]"
+  [key part tx ty slack]
+  (let [k  (get stiffness part 400)
+        c  (* 2 0.22 (js/Math.sqrt k))
+        dt (/ 1 120)
+        {:keys [x y vx vy]} (get @!springs key)]
+    (if (or (nil? x) (> (js/Math.hypot (- tx x) (- ty y)) (* 8 slack)))
+      (do (swap! !springs assoc key {:x tx :y ty :vx 0 :vy 0}) [tx ty])
+      (let [[x y vx vy] (loop [i 0 x x y y vx vx vy vy]
+                          (if (= i 2)
+                            [x y vx vy]
+                            (let [vx (+ vx (* dt (- (* k (- tx x)) (* c vx))))
+                                  vy (+ vy (* dt (- (* k (- ty y)) (* c vy))))]
+                              (recur (inc i) (+ x (* dt vx)) (+ y (* dt vy)) vx vy))))
+            dx (- x tx) dy (- y ty) d (js/Math.hypot dx dy)
+            [x y] (if (> d slack) [(+ tx (* slack (/ dx d))) (+ ty (* slack (/ dy d)))] [x y])]
+        (swap! !springs assoc key {:x x :y y :vx vx :vy vy})
+        [x y]))))
+
 (defn- draw-sprites!
   "Put `shapes` (sprites) in `layer`, reusing its pixi Sprites."
   [^js layer shapes px]
-  (let [kids (.-children layer)]
-    (doseq [[i {:keys [sprite x y scale alpha glitch flip]}] (map-indexed vector shapes)]
+  (let [kids (.-children layer)
+        seen (volatile! #{})]
+    (doseq [[i {:keys [sprite scale alpha glitch flip spring] x0 :x y0 :y}] (map-indexed vector shapes)]
       (let [^js s (or (aget kids i)
                       (let [s (pixi/Sprite.)] (.addChild layer s) s))
             scale (* px (max 0.25 (num scale 1)))
             jitter (if (and (number? glitch) (< (rand) glitch)) (* px (- (rand-int 3) 1)) 0)
-            snap  (fn [v] (* px (js/Math.round (/ v px))))]
+            snap  (fn [v] (* px (js/Math.round (/ v px))))
+            [x y] (if (vector? spring)
+                    (do (vswap! seen conj spring)
+                        (spring-to spring (second spring) (num x0 0) (num y0 0) (* 5 scale)))
+                    [x0 y0])]
         (set! (.-texture s) (texture-of sprite))
         (set! (.-visible s) true)
         (set! (.-x s) (+ jitter (snap (num x 0))))
@@ -183,7 +218,9 @@
         (set! (.-alpha s) (num alpha 1))
         (set! (.-tint s) (if (and (number? glitch) (< (rand) (* 0.5 glitch))) 0xff66ff 0xffffff))))
     (doseq [i (range (count shapes) (.-length kids))]
-      (set! (.-visible ^js (aget kids i)) false))))
+      (set! (.-visible ^js (aget kids i)) false))
+    (when (seq @seen)
+      (swap! !springs select-keys @seen))))
 
 (defn- size []
   (when-let [^js app (:app @!pixi)]
@@ -272,6 +309,9 @@
       (engine/dragging?)
       (some-> (->world sp) engine/drag!)
 
+      (engine/carrying?)
+      (some-> (->world sp) engine/carry!)
+
       (and @!pinch (= 2 (count @!pointers)))
       (let [{:keys [dist mid]} (two-fingers @!pointers)
             {:keys [zoom]} @!view
@@ -291,6 +331,7 @@
   (swap! !pointers dissoc (.-pointerId e))
   (when (< (count @!pointers) 2) (reset! !pinch nil))
   (engine/drop!)
+  (engine/put-down!)
   (when-let [{:keys [from moved?]} @!press]
     (reset! !press nil)
     (when-not moved?
