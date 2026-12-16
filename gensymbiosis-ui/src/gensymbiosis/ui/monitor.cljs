@@ -53,13 +53,16 @@
       (.then (fn [{:keys [status body]}] (done (if (= 200 status) nil (or (:error body) (str "status " status))))))))
 
 (defui env-card [{:keys [env links closed token act!]}]
-  (let [{:keys [id estimate truth error sampled in-flight latent lag strains estimates truths locked]} env
+  (let [{:keys [id estimate truth error sampled in-flight latent lag strains estimates truths locked distancing]} env
         outs (filter #(= id (:from %)) links)
         shut (filter #(= id (:from %)) closed)]
     ($ :section {:class "watch-env" :aria-label (str "Surveillance of " id)}
        ($ :div {:class "watch-head"}
           ($ :strong id)
           (when locked ($ :span {:class "badge"} (str "locked down until round " locked)))
+          (when (and (number? distancing) (> distancing 0.01))
+            ($ :span {:class "badge" :data-testid "distancing" :title "Robots keeping apart by themselves"}
+               (str "keeping apart " (pct distancing))))
           ($ :span {:class "spacer"})
           ($ :span {:class "watch-est" :title "Estimated share infected, from samples"} (str "≈ " (pct estimate)))
           (when (some? truth) ($ :span {:class "muted" :title "The truth, which fog hides"} (str "truly " (pct truth)))))
@@ -81,6 +84,10 @@
                       :title "Contact down to 30% for 20 rounds (cost 7)"
                       :on-click #(act! {:do "lockdown" :env id :factor 0.3 :rounds 20})}
              "Lock down")
+          ($ :button {:class "quiet small" :disabled (empty? token)
+                      :title "Take 10 robots apart: exact results at once, sleeping viruses included, but the robots are lost (cost 6)"
+                      :on-click #(act! {:do "deep-scan" :env id :n 10})}
+             "Deep scan")
           (for [{:keys [to]} outs]
             ($ :button {:key to :class "quiet small" :disabled (empty? token)
                         :title (str "Shut the gate from " id " to " to " (cost 3)")
@@ -92,12 +99,13 @@
                (str "Open gate to " to)))))))
 
 (defui settings [{:keys [report token refresh! set-status!]}]
-  (let [{:keys [scheme fog budget controller patch]} report
+  (let [{:keys [scheme fog budget controller patch awareness]} report
         [form set-form!] (uix/use-state nil)
         f (or form {:rate (:rate scheme) :delay (:delay scheme) :window (:window scheme)
                     :income (:income budget) :mode (name (:mode controller "off"))
                     :limit (get-in controller [:ultrastable :limit])
-                    :patience (get-in controller [:ultrastable :patience])})
+                    :patience (get-in controller [:ultrastable :patience])
+                    :threshold (:threshold awareness) :fatigue (:fatigue awareness)})
         field (fn [k label lo hi step]
                 ($ :label {:key k} (str label ": " (get f k))
                    ($ :input {:type "range" :min lo :max hi :step step :value (get f k) :aria-label label
@@ -118,12 +126,17 @@
          ($ :<>
             (field :limit "Essential limit" 0 1 0.05)
             (field :patience "Patience (rounds)" 1 60 1)))
+       (when (:on awareness)
+         ($ :<>
+            (field :threshold "Worry threshold" 0.01 1 0.01)
+            (field :fatigue "Fatigue" 0 0.02 0.001)))
        ($ :div {:class "row"}
           ($ :button {:disabled (or (empty? token) (nil? form))
                       :on-click #(post! token "/api/watch"
                                         {:scheme {:rate (:rate f) :delay (:delay f) :window (:window f)}
                                          :income (:income f) :mode (:mode f)
-                                         :ultrastable {:limit (:limit f) :patience (:patience f)}}
+                                         :ultrastable {:limit (:limit f) :patience (:patience f)}
+                                         :awareness {:threshold (:threshold f) :fatigue (:fatigue f)}}
                                         (fn [err] (set-status! err) (set-form! nil) (refresh!)))}
              "Apply")
           ($ :label {:class "inline"}
@@ -136,7 +149,13 @@
                         :aria-label "Leaky patches"
                         :on-change #(post! token "/api/watch" {:patch (if (.. % -target -checked) "leaky" "blocking")}
                                            (fn [err] (set-status! err) (refresh!)))})
-             " Leaky patches"))
+             " Leaky patches")
+          ($ :label {:class "inline" :title "Robots keep apart by themselves as the infection they hear about rises, and tire of it"}
+             ($ :input {:type "checkbox" :checked (boolean (:on awareness)) :disabled (empty? token)
+                        :aria-label "Awareness"
+                        :on-change #(post! token "/api/watch" {:awareness {:on (.. % -target -checked)}}
+                                           (fn [err] (set-status! err) (refresh!)))})
+             " Awareness"))
        ($ :div {:class "watch-knobs muted"}
           (str "knobs " (str/join ", " (for [[k v] (:knobs controller)] (str (name k) " " (fmt v))))
                (when (pos? (:steps controller 0)) (str " · " (:steps controller) " uniselector steps"))
@@ -168,6 +187,8 @@
          "signature" (str " " (:env e) " (" (:patched result) " patched" (when (:leaky result) ", leaky") ")")
          ("close-gate" "open-gate" "throttle") (str " " (:from e) " → " (:to e))
          ("lockdown" "lockdown-lifted") (str " " (:env e))
+         "deep-scan" (str " " (:env e) " (" (:scanned result) " scanned, " (:positive result) " infected, "
+                          (:latent result) " asleep)")
          "uniselector-step" (str " " (pr-str (:knobs e)))
          "")
        (when (and cost (pos? cost)) (str ", cost " (fmt cost)))))

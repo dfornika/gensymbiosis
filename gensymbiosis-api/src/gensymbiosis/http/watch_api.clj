@@ -17,7 +17,7 @@
       [["/api/watch"
         {:get {:summary "What surveillance sees: the scheme, the budget, estimates per environment (and the truth, unless fog is on), gates, locks, the controller and its log"
                :handler (fn [_] {:status 200 :body (surveillance/report es)})}
-         :post {:summary "Change the sampling scheme, fog, budget income or the controller's mode and knobs (token)"
+         :post {:summary "Change the sampling scheme, fog, patches, budget income, awareness or the controller's mode and knobs (token)"
                 :middleware [gate]
                 :parameters {:body [:map
                                     [:scheme {:optional true} [:map-of :keyword number?]]
@@ -26,9 +26,15 @@
                                     [:income {:optional true} number?]
                                     [:mode {:optional true} :string]
                                     [:knobs {:optional true} [:map-of :keyword number?]]
-                                    [:ultrastable {:optional true} [:map-of :keyword number?]]]}
+                                    [:ultrastable {:optional true} [:map-of :keyword number?]]
+                                    [:awareness {:optional true} [:map
+                                                                  [:on {:optional true} :boolean]
+                                                                  [:threshold {:optional true} number?]
+                                                                  [:k {:optional true} number?]
+                                                                  [:fatigue {:optional true} number?]
+                                                                  [:source {:optional true} [:enum "estimate" "truth"]]]]]}
                 :handler (fn [req]
-                           (let [{:keys [scheme fog income mode knobs ultrastable patch]} (-> req :parameters :body)
+                           (let [{:keys [scheme fog income mode knobs ultrastable patch awareness]} (-> req :parameters :body)
                                  r (or (when scheme (let [r (surveillance/set-scheme! es scheme)] (when (:error r) r)))
                                        (when (or mode knobs ultrastable)
                                          (let [r (surveillance/set-controller! es {:mode mode :knobs knobs :ultrastable ultrastable})]
@@ -38,9 +44,10 @@
                                (do (when (some? fog) (surveillance/set-fog! es fog))
                                    (when patch (surveillance/set-patch! es patch))
                                    (when income (surveillance/set-budget! es {:income income}))
+                                   (when awareness (surveillance/set-awareness! es awareness))
                                    (answer (surveillance/report es))))))}}]
        ["/api/watch/intervene"
-        {:post {:summary "Take an action: signature, close-gate, open-gate, throttle or lockdown (token)"
+        {:post {:summary "Take an action: signature, close-gate, open-gate, throttle, lockdown or deep-scan (token)"
                 :middleware [gate]
                 :parameters {:body [:map [:do :string]]}
                 :handler (fn [req] (answer (surveillance/intervene! es (keywordize-action (:body-params req)))))}}]

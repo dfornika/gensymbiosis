@@ -267,6 +267,9 @@ try {
   await page.getByRole('tab', { name: 'Monitor' }).click();
   await page.getByRole('region', { name: 'Surveillance of home' }).waitFor({ timeout: 15000 });
   check(true, 'the monitor shows each world by its samples');
+  await page.getByRole('region', { name: 'Surveillance of home' }).getByRole('button', { name: 'Deep scan' }).click();
+  await page.getByText(/deep-scan home \(\d+ scanned/).first().waitFor({ timeout: 10000 });
+  check(true, 'and a deep scan takes robots apart');
   await page.getByLabel('Controller mode').selectOption('rules');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('select[aria-label="Controller mode"]')?.value === 'rules', null, { timeout: 10000 });
@@ -276,6 +279,11 @@ try {
   await page.getByLabel('Leaky patches').click();
   await page.waitForFunction(() => !document.querySelector('input[aria-label="Leaky patches"]')?.checked, null, { timeout: 10000 });
   check(true, 'and patches can be leaky or blocking');
+  await page.getByLabel('Awareness').click();
+  await page.getByLabel('Worry threshold').waitFor({ timeout: 10000 });
+  await page.getByLabel('Awareness').click();
+  await page.waitForFunction(() => !document.querySelector('input[aria-label="Awareness"]')?.checked, null, { timeout: 10000 });
+  check(true, 'and robots can be made aware');
   await page.getByLabel('Fog of war').click();
   await page.getByText('fog of war: pages see only estimates').waitFor({ timeout: 10000 });
   await page.getByRole('tab', { name: 'Canvas' }).click();

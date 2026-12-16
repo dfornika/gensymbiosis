@@ -348,12 +348,14 @@
                       "place's robots against a strain (2 + 20 x share); {do: close-gate, from, to} shuts a "
                       "link (3) and {do: open-gate, from, to} puts it back (0); {do: throttle, from, to, "
                       "factor} cuts a link to a fraction (1); {do: lockdown, env, factor, rounds} cuts "
-                      "contact in a place for a while (0.5 x rounds x (1 - factor)).")
+                      "contact in a place for a while (0.5 x rounds x (1 - factor)); {do: deep-scan, env, n} takes n "
+                      "robots apart (they're lost) and reports them at once, including viruses asleep in "
+                      "the firmware, which routine samples miss (1 + 0.5 x n).")
     :inputSchema {:type "object"
-                  :properties {:do {:type "string" :enum ["signature" "close-gate" "open-gate" "throttle" "lockdown"]}
+                  :properties {:do {:type "string" :enum ["signature" "close-gate" "open-gate" "throttle" "lockdown" "deep-scan"]}
                                :env {:type "string"} :strain {:type "string"} :share {:type "number"}
                                :from {:type "string"} :to {:type "string"} :factor {:type "number"}
-                               :rounds {:type "integer"}}
+                               :rounds {:type "integer"} :n {:type "integer"}}
                   :required ["do"]}}
 
    {:name "set_watch"
@@ -368,7 +370,12 @@
                                :patch {:type "string" :enum ["blocking" "leaky"]
                                        :description "How signature updates work: blocking (immune) or leaky (no crash, still copies)."}
                                :mode {:type "string" :enum ["off" "rules" "ultrastable"]}
-                               :knobs {:type "object"} :ultrastable {:type "object"}}}}
+                               :knobs {:type "object"} :ultrastable {:type "object"}
+                               :awareness {:type "object"
+                                           :description (str "Robots keep apart by themselves as the infection they hear "
+                                                             "about rises: {on, threshold (where they start to worry), k "
+                                                             "(how sharply), fatigue (how fast the threshold creeps up while "
+                                                             "they keep apart), source (estimate or truth)}.")}}}}
 
    {:name "define_controller"
     :description (str "Rewrite the controller, the namespace gensymbiosis.control: Clojure defining "
@@ -797,6 +804,7 @@
                       (do (when (some? (:fog args)) (surveillance/set-fog! es (:fog args)))
                           (when (#{"blocking" "leaky"} (:patch args)) (surveillance/set-patch! es (:patch args)))
                           (when (number? (:income args)) (surveillance/set-budget! es {:income (:income args)}))
+                          (when (map? (:awareness args)) (surveillance/set-awareness! es (:awareness args)))
                           (dissoc (surveillance/report es) :envs :log)))
                   "define_controller"
                   (if (contains? args :source)
