@@ -661,6 +661,24 @@ marsh's average infected share ranged from 0.09 to 0.29 (off: 0.22 and
 0.32), and fatigue had pushed marsh's threshold to about 0.6-0.8 by the end,
 so its robots had mostly stopped keeping apart.
 
+## The pain signal
+
+Stafford Beer's Viable System Model has an *algedonic channel*: a pain
+signal that skips the usual reporting and goes straight to the top. Here
+it skips the samples, their delay and the controller. Tick **Pain signal**
+on the Monitor and, whenever the share of robots that are really infected
+somewhere rises by more than the **Pain jump** (0.15 by default) over three
+rounds, that place is locked down at once, for free, for 15 rounds. It
+says where it hurts, not which strain, so it can't patch anything; it only
+buys time. Alarms show in red in the log, and custom controllers see each
+world's `:pain` in the observation.
+
+In three paired runs of 500 rounds from the starters, with nothing else
+switched on, the pain signal cut the mean infected share from 0.21-0.31
+to 0.12-0.22 and the worst peak from 0.33-0.71 to about 0.23, with 3 to 9
+alarms per run. Over `set_watch` it's `{"algedonic": {"on": true, "jump":
+0.15, "span": 3, "factor": 0.3, "rounds": 15}}`.
+
 ## The variety ledger
 
 Ashby's law of requisite variety says only variety in the responses can
@@ -682,6 +700,25 @@ bits). With no controller its gap was the whole 2.4 to 3.3 bits; the rules
 controller made 2 or 3 kinds of response there (0.9 to 1.6 bits) and still
 left a gap of about 2.3 bits. One signature at a time can't keep up with a
 swarm of mutants, which is the point Ashby would make.
+
+## Ultrastable robots
+
+The Monitor's ultrastable controller is Ashby's homeostat from the top
+down. This is the same idea from the bottom up: a robot whose essential
+variable (here, how much of what it takes in is food) stays out of bounds
+starts to shake its own parameters, which for a robot are its genes.
+
+Every robot carries a stress level. Each tick that less than `stress-at`
+(default half) of the numbers it took were food, it rises; otherwise it
+fades. When a stressed robot divides, its child mutates up to
+1 + `stress-mutation` times as much as usual. The default `stress-mutation`
+is 0, so nothing changes unless you turn it up; the census counts
+`stressed` robots either way, and a sweep can try `stress-mutation`.
+
+So far it shows no clear effect. In six local runs where the food moved
+out of reach after 400 ticks, worlds with `stress-mutation` 4 averaged 43
+to 83 robots over the last 600 ticks and worlds with 0 averaged 60 to 83,
+which is within the noise.
 
 ## Parasites
 

@@ -156,6 +156,34 @@
     (sv/set-awareness! es {:on false})
     (is (zero? (:distancing (world/params marsh))) "off puts contact back")))
 
+(deftest pain-skips-the-samples
+  (testing "the signal is the rise in the truth"
+    (let [w {:truth {"marsh" [[1 0.1] [2 0.1] [3 0.3] [4 0.4]]}}]
+      (is (< 0.29 (sv/pain w "marsh" 3) 0.31))
+      (is (< 0.09 (sv/pain w "marsh" 1) 0.11))
+      (is (= 0.0 (sv/pain {:truth {"marsh" [[1 0.5] [2 0.2]]}} "marsh" 3)) "a fall doesn't hurt")
+      (is (= 0.0 (sv/pain w "nowhere" 3)))))
+  (let [es (fresh)
+        marsh (envs/world-of es "marsh")
+        contact (:contact (world/params marsh))]
+    (rounds es 2)
+    (is (empty? (:locks (:watch @(:state es)))) "off by default")
+    (sv/set-algedonic! es {:on true :jump 0.1 :rounds 5 :factor 0.5})
+    (with-redefs [sv/pain (fn [_ id _] (if (= "marsh" id) 0.5 0.0))]
+      (let [budget (get-in (sv/report es) [:budget :points])
+            r (rounds es 1)]
+        (is (= 1 (get-in r [:algedonic :alarms])))
+        (is (< (Math/abs (- (* 0.5 contact) (:contact (world/params marsh)))) 1e-9) "marsh locked down at once")
+        (is (number? (:locked (env-of r "marsh"))))
+        (is (= "algedonic-alarm" (name (:do (first (:log r))))))
+        (is (>= (get-in r [:budget :points]) budget) "free")
+        (rounds es 1)
+        (is (= 1 (get-in (sv/report es) [:algedonic :alarms])) "not again while locked")))
+    (rounds es 6)
+    (is (< (Math/abs (- contact (:contact (world/params marsh)))) 1e-9) "the lock lifts on the clock")
+    (testing "saved"
+      (is (get-in (read-string (pr-str (envs/saveable es))) [:watch :algedonic :on])))))
+
 (deftest a-deep-scan-costs-robots-and-sees-sleepers
   (let [es (fresh)
         home (envs/world-of es "home")
