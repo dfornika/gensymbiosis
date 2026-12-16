@@ -1,5 +1,6 @@
 (ns gensymbiosis.life.lab-test
   (:require [clojure.test :refer [deftest is testing]]
+            [gensymbiosis.life.cpu :as cpu]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.lab :as lab]
             [gensymbiosis.life.modules :as modules]))
@@ -62,3 +63,20 @@
     (is (every? (fn [[h1 _ h2 _]] (>= h1 h2)) (:lines lay)) "lines run from a join toward its leaves")
     (is (= {:leaf 0 :height 0.0 :size 1} (lab/upgma 1 (constantly 0))))
     (is (nil? (lab/upgma 0 (constantly 0))))))
+
+(deftest the-classics-do-what-they-say
+  (let [ms dna/default-macros
+        imp (dna/proteins (:imp modules/classic-genomes) ms)
+        dwarf (:dwarf modules/classic-genomes)
+        gemini (dna/proteins (:gemini modules/classic-genomes) ms)]
+    (is (some #{'(tag pos? :virion)} imp) "the imp sheds on every positive number")
+    (is (some #{'(integrase)} gemini))
+    (is (not (lab/replicator? gemini)) "the gemini never sheds by itself")
+    (testing "the dwarf, landing after its host's divide program, stops it dividing"
+      (let [host (dna/assemble [(modules/reproduce 22)])
+            run  (fn [g] (get (:mem (cpu/run (:programs (dna/traits (dna/proteins g ms)))
+                                            {'energy 200 'divide 0}))
+                              'divide))]
+        (is (= 1 (run host)))
+        (is (= 0 (run (into host dwarf))))
+        (is (= 1 (run (into (vec dwarf) host))) "landing first, it does nothing")))))

@@ -101,6 +101,20 @@
 (def virus-genomes
   (update-vals virus-asm dna/assemble))
 
+;; Classics for the lab bench, named after Core War warriors, though what
+;; they do comes from biology: three ways for a virus to live off a robot
+;; other than the starters' ways.
+(def classics
+  {:imp    {:doc "Greedy: every positive number its host eats becomes a virion, where the worm takes only the odd ones."
+            :asm [(coat 2) '(gene (tag pos? :virion))]}
+   :dwarf  {:doc "A castrator: if it lands after its host's own divide program it stops the host dividing, so the energy goes into virions instead of children. Landing first, it does nothing."
+            :asm [(coat 3) replicate-tag '(gene (ldi 0) (st divide))]}
+   :gemini {:doc "A hitchhiker: it never sheds, but writes itself into its host's genome and rides down to the host's children, waking now and then."
+            :asm [(coat 4) integrase]}})
+
+(def classic-genomes
+  (update-vals classics (comp dna/assemble :asm)))
+
 (def worm-signature
   "Three bytes of the worm's replicate gene."
   (let [g (:worm virus-genomes)

@@ -558,6 +558,27 @@ an octave up, instructions with operands held longer, start and stop in
 the bass, macros high, and the bytes between genes rushed through quietly.
 A silent mutation (a flip in the last two bits of an opcode) leaves the tune as it was.
 
+### Classic viruses
+
+The **classics** menu on the lab puts one of three hand-written viruses on
+the bench, to try in the sandbox or release into a world. They're named
+after Core War warriors, but what they do comes from biology:
+
+- **imp:** greedy. Every positive number its host eats becomes a virion,
+  where the worm takes only the odd ones.
+- **dwarf:** a castrator. If it's spliced in after its host's own divide
+  program it stops the host dividing, so the energy goes into virions, not
+  children. Spliced in first, it does nothing.
+- **gemini:** a hitchhiker. It never sheds; it writes itself into its
+  host's genome and rides down to the children, waking now and then.
+
+In three local sandbox runs of 400 ticks each, starting from a fresh home,
+the imp kept 103 to 158 viruses about, against the worm's 54 to 121; the
+dwarf took off in two runs and died out at once in the third; and the
+gemini only ever reached 2 to 4 robots. On the server tab `(starters)`
+includes them, and `gensymbiosis.life.modules/classics` has them with
+their notes.
+
 ## The monitoring centre
 
 The **Monitor** tab watches the environments the way a network operations
