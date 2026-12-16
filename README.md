@@ -683,6 +683,25 @@ controller made 2 or 3 kinds of response there (0.9 to 1.6 bits) and still
 left a gap of about 2.3 bits. One signature at a time can't keep up with a
 swarm of mutants, which is the point Ashby would make.
 
+## Ultrastable robots
+
+The Monitor's ultrastable controller is Ashby's homeostat from the top
+down. This is the same idea from the bottom up: a robot whose essential
+variable (here, how much of what it takes in is food) stays out of bounds
+starts to shake its own parameters, which for a robot are its genes.
+
+Every robot carries a stress level. Each tick that less than `stress-at`
+(default half) of the numbers it took were food, it rises; otherwise it
+fades. When a stressed robot divides, its child mutates up to
+1 + `stress-mutation` times as much as usual. The default `stress-mutation`
+is 0, so nothing changes unless you turn it up; the census counts
+`stressed` robots either way, and a sweep can try `stress-mutation`.
+
+So far it shows no clear effect. In six local runs where the food moved
+out of reach after 400 ticks, worlds with `stress-mutation` 4 averaged 43
+to 83 robots over the last 600 ticks and worlds with 0 averaged 60 to 83,
+which is within the noise.
+
 ## Parasites
 
 As in Tom Ray's Tierra, some viruses can't copy themselves. A virus whose

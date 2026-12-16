@@ -162,7 +162,7 @@
                 ($ :polyline {:key i :fill "none" :stroke "#ef5350" :stroke-opacity 0.7 :stroke-width 1.2
                               :points (str/join " " (map (fn [[t v]] (str (px t) "," (py v))) f))}))))))))
 
-(def sweep-params ["contact" "mutation" "virus-mutation" "fit-bits" "recovery" "virus-ttl" "graze"])
+(def sweep-params ["contact" "mutation" "virus-mutation" "fit-bits" "recovery" "virus-ttl" "stress-mutation" "graze"])
 
 (defn sweep-summary
   "Words for a sweep: where the futures scatter most, and how much."
