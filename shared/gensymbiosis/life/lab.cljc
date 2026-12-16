@@ -188,3 +188,49 @@
           (sort-by (comp - :score))
           (take n)
           vec))))
+
+;; ---------------------------------------------------------------------------
+;; Family trees
+
+(defn upgma
+  "A tree joining `n` things by `dist` (a fn of two indices -> distance),
+  the closest pair first, as UPGMA does: each join sits at half the
+  average distance between everything on its two sides.
+  -> {:leaf i :height 0 :size 1}, or {:height h :size n :kids [a b]};
+  nil for nothing."
+  [n dist]
+  (when (pos? n)
+    (let [k2 (fn [x y] [(min x y) (max x y)])]
+      (loop [cs   (into {} (map (fn [i] [i {:leaf i :height 0.0 :size 1}])) (range n))
+             d    (into {} (for [i (range n) j (range (inc i) n)] [[i j] (double (dist i j))]))
+             next n]
+        (if (<= (count cs) 1)
+          (val (first cs))
+          (let [[[a b] dab] (apply min-key val d)
+                na (cs a) nb (cs b) sa (:size na) sb (:size nb)
+                node {:height (max (/ dab 2) (:height na) (:height nb)) :size (+ sa sb) :kids [na nb]}
+                others (remove #{a b} (keys cs))
+                d' (into {} (remove (fn [[[x y] _]] (or (= x a) (= x b) (= y a) (= y b)))) d)
+                d' (into d' (for [o others]
+                              [[o next] (/ (+ (* sa (d (k2 a o))) (* sb (d (k2 b o)))) (+ sa sb))]))]
+            (recur (-> cs (dissoc a b) (assoc next node)) d' (inc next))))))))
+
+(defn tree-layout
+  "Where to draw a tree as a dendrogram: one row per leaf in the order
+  they're met, and lines in (height, row) units, where height is how far
+  from the leaves (0) toward the root. -> {:leaves [[i row] ...]
+  :lines [[h1 row1 h2 row2] ...] :height root-height}"
+  [tree]
+  (when tree
+    (let [walk (fn walk [{:keys [rows leaves lines] :as acc} t]
+                 (if (contains? t :leaf)
+                   [(-> acc (update :rows inc) (update :leaves conj [(:leaf t) rows])) [0.0 rows]]
+                   (let [[acc pts] (reduce (fn [[acc pts] kid] (let [[acc p] (walk acc kid)] [acc (conj pts p)]))
+                                           [acc []] (:kids t))
+                         h  (:height t)
+                         ys (map second pts)
+                         lo (apply min ys) hi (apply max ys)]
+                     [(update acc :lines into (conj (mapv (fn [[x y]] [h y x y]) pts) [h lo h hi]))
+                      [h (/ (+ lo hi) 2)]])))
+          [acc _] (walk {:rows 0 :leaves [] :lines []} tree)]
+      (assoc (select-keys acc [:leaves :lines]) :height (:height tree)))))

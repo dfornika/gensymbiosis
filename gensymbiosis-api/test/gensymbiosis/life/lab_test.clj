@@ -49,3 +49,16 @@
     (is (lab/replicator? (dna/proteins (:rootkit mods))))
     (is (lab/replicator? (dna/proteins (:phage mods) macros)) "the phage's macro makes virions")
     (is (not (lab/replicator? (dna/proteins (:satellite mods)))) "the satellite is only a coat")))
+
+(deftest family-trees
+  (let [pts  [0 1 10 11 30]
+        t    (lab/upgma 5 (fn [i j] (Math/abs (- (pts i) (pts j)))))
+        lay  (lab/tree-layout t)
+        side #(set (keep :leaf (tree-seq :kids :kids %)))]
+    (is (= 5 (:size t)))
+    (is (= #{#{0 1 2 3} #{4}} (set (map side (:kids t)))) "the odd one out joins last")
+    (is (= 5 (count (:leaves lay))))
+    (is (= #{0 1 2 3 4} (set (map first (:leaves lay)))))
+    (is (every? (fn [[h1 _ h2 _]] (>= h1 h2)) (:lines lay)) "lines run from a join toward its leaves")
+    (is (= {:leaf 0 :height 0.0 :size 1} (lab/upgma 1 (constantly 0))))
+    (is (nil? (lab/upgma 0 (constantly 0))))))
