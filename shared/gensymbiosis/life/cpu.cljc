@@ -21,6 +21,12 @@
     (blt k) (bge k) (beq k) skip the next k instructions if it was less,
                            greater or equal, or equal
     (jmp d)                jump d instructions on (d from -8 to 7; 0 is the next)
+    (mark k) (seek k)      a label, and a jump to just after the next (mark k)
+                           on, wrapping round to the start; with no such mark
+                           seek does nothing. Only in worlds with the marker
+                           code (dna/codes), which reads two spare bytes so
+                           (Tierra's template addressing): a jump by label
+                           still lands right after bytes are put in or taken out.
     (rnd)                  accumulator = a random byte
     (end)                  stop this program
 
@@ -34,6 +40,16 @@
 (def default-budget 64)
 
 (defn- b8 [x] (bit-and (long x) 255))
+
+(defn- seek
+  "The index just after the next (mark k) in `prog` after `pc`, wrapping,
+  or nil."
+  [prog pc k]
+  (let [n (count prog)]
+    (some (fn [i] (let [j (mod (+ pc 1 i) n)
+                        [op x] (nth prog j)]
+                    (when (and (= 'mark op) (= k x)) (inc j))))
+          (range n))))
 
 (defn run
   "Run `programs` against `mem` (a map from address to byte) with at most
@@ -68,6 +84,7 @@
                        bge  (recur (skip (not (neg? flag))) a flag mem steps)
                        beq  (recur (skip (zero? flag)) a flag mem steps)
                        jmp  (recur (+ nxt (long x)) a flag mem steps)
+                       seek (recur (or (seek prog pc x) nxt) a flag mem steps)
                        rnd  (recur nxt (rand-int 256) flag mem steps)
                        end  [mem steps]
                        (recur nxt a flag mem steps)))))]
