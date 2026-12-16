@@ -20,3 +20,12 @@
 (deftest an-escalation-says-every-world-is-locked
   (let [line (monitor/log-line {:round 40 :by :algedonic :do :algedonic-escalation :env "marsh" :rounds 15})]
     (is (= "round 40, algedonic: algedonic-escalation from marsh: it hurt again after its lockdown, so every world is locked 15 rounds" line))))
+
+(deftest the-scoreboard-names-the-leader-once-its-fair
+  (is (str/starts-with? (monitor/score-verdict [{:setup "off" :rounds 50 :infected 0.3}] "off") "Running off."))
+  (is (str/starts-with? (monitor/score-verdict [{:setup "rules" :rounds 30 :infected 0.12}
+                                                {:setup "off" :rounds 5 :infected 0.05}] "rules")
+                        "Running rules.") "five rounds aren't a race")
+  (is (= "rules + pain leads: 12% infected on average over 30 rounds, against 31% for off."
+         (monitor/score-verdict [{:setup "rules + pain" :rounds 30 :infected 0.12}
+                                 {:setup "off" :rounds 50 :infected 0.31}] "off"))))

@@ -753,6 +753,23 @@ controller made 2 or 3 kinds of response there (0.9 to 1.6 bits) and still
 left a gap of about 2.3 bits. One signature at a time can't keep up with a
 swarm of mutants, which is the point Ashby would make.
 
+## The scoreboard
+
+The research doc's "model badge": race the ways of running the centre
+against each other. A setup is the controller's mode plus whichever of
+awareness, the pain signal and leaky patches are on, like `rules + pain`.
+Every round, the true share infected (averaged over the worlds) and the
+points spent go to the current setup's row. The **Scoreboard** on the
+Monitor lists the setups best first, in bold the one running now, and
+once two have 20 rounds or more it names the leader. Change the
+controller or the switches and the next rounds count for the new setup;
+resetting the watch clears it. The rows are in `GET /api/watch` as
+`:scores`, so an agent can race controllers too.
+
+It compares setups run one after the other, on worlds that change
+underneath them, so a lead over a few dozen rounds is a hint, not a
+result. Five futures and sweeps are the fairer tests.
+
 ## Ultrastable robots
 
 The Monitor's ultrastable controller is Ashby's homeostat from the top
