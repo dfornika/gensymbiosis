@@ -92,6 +92,7 @@
 
 (def history-size 240)
 (def lineage-size 4000)
+(def dead-size 500)
 (def max-virus-genes 8)
 
 ;; ---------------------------------------------------------------------------
@@ -130,7 +131,7 @@
 (defn public
   "An organism as it's shown and sent: plain data."
   [o]
-  (cond-> (select-keys o [:id :kind :genome :parent :hue :state :age :host])
+  (cond-> (into {} (remove (comp nil? val)) (select-keys o [:id :kind :genome :parent :hue :state :age :host]))
     (:energy o)    (assoc :energy (/ (Math/round (* 10.0 (:energy o))) 10.0))
     (:infection o) (assoc :infection (select-keys (:infection o) [:virus :genes :since]))
     (seq (:memory o)) (assoc :memory (:memory o))))
@@ -279,11 +280,43 @@
     {:tick tick :hosts n :S (by :S 0) :I (by :I 0) :R (by :R 0) :viruses (count viruses)
      :genes (avg (comp count :genome)) :energy (avg :energy)}))
 
+(defn- bury
+  "Remember `o`, which left the world at this tick, for `cause` (a short
+  phrase), so it can still be looked up and its line traced. Keeps the
+  most recent `dead-size`."
+  [s o cause & {:as more}]
+  (let [s (assoc-in s [:dead (:id o)] (merge (public o) {:died (:tick s) :cause cause} more))]
+    (if (> (count (:dead s)) (+ dead-size 50))
+      (update s :dead #(into {} (take-last dead-size (sort-by (comp :died val) %))))
+      s)))
+
+(defn- record-deaths
+  "Bury everyone in `before` who isn't in `after`, with why they went."
+  [before after]
+  (let [p        (:params before)
+        infected (into {} (keep (fn [h] (when-let [v (get-in h [:infection :virus])] [v (:id h)])))
+                       (vals (:hosts after)))
+        after    (reduce (fn [s [id h]]
+                           (if (get-in s [:hosts id])
+                             s
+                             (bury s h (if (> (inc (:age h 0)) (:max-age p)) "old age" "starved"))))
+                         after
+                         (:hosts before))]
+    (reduce (fn [s [id v]]
+              (cond
+                (get-in s [:viruses id]) s
+                (infected id) (bury s v "infected a host" :infected (infected id))
+                (<= (dec (or (:ttl v) 1)) 0) (bury s v "expired")
+                :else (bury s v "stopped by an immune host")))
+            after
+            (:viruses before))))
+
 (defn step
   "The world one tick on. Pure apart from randomness."
   [s]
-  (let [s (-> s (update :tick inc) step-hosts step-viruses spawn)]
-    (update s :history #(vec (take-last history-size (conj % (census-of s)))))))
+  (let [s' (-> s (update :tick inc) step-hosts step-viruses spawn)
+        s' (record-deaths (assoc s :tick (:tick s')) s')]
+    (update s' :history #(vec (take-last history-size (conj % (census-of s')))))))
 
 (defn emigrate
   "Take one organism out of the world, to leave through a portal.
@@ -293,14 +326,15 @@
                (and (seq (:viruses s)) (< (rand) 0.35)) [:viruses (rand-nth (vec (keys (:viruses s))))]
                (> (count (:hosts s)) (:min-hosts (:params s))) [:hosts (rand-nth (vec (keys (:hosts s))))])]
     (if-let [[k id] pick]
-      [(update s k dissoc id) (get-in s [k id])]
+      (let [o (get-in s [k id])]
+        [(-> s (update k dissoc id) (bury o "left through a portal")) o])
       [s nil])))
 
 (defn seeded
   "A fresh world: a few hosts from each seed genome, and a few viruses."
   ([] (seeded default-params))
   ([params]
-   (let [s {:tick 0 :next 1 :hosts {} :viruses {} :history [] :lineage {} :quiet 0 :params params}
+   (let [s {:tick 0 :next 1 :hosts {} :viruses {} :history [] :lineage {} :dead {} :quiet 0 :params params}
          s (reduce add-organism s (for [g seed-hosts _ (range 8)] (new-host (genes/mutate g 0.5))))]
      (reduce add-organism s (for [g seed-viruses _ (range 3)] (new-virus g :ttl (:virus-ttl params)))))))
 
@@ -349,7 +383,33 @@
     w))
 
 (defn stop! [{:keys [stop]}]
-  (some-> @stop a/close!))
+  (some-> @stop a/close!)
+  (reset! stop nil))
+
+(defn running? [w] (some? @(:stop w)))
+
+(def max-wait-ticks 240)
+
+(defn wait-ticks!
+  "Let `n` ticks pass and return {:from census :to census :history [...]}
+  for them. A running world is waited on (up to `timeout-ms`); one that
+  isn't running is ticked here, so tests and scripts get the same."
+  ([w n] (wait-ticks! w n 60000))
+  ([w n timeout-ms]
+   (let [n     (max 1 (min max-wait-ticks n))
+         from  (census w)
+         goal  (+ (:tick from) n)
+         until (+ (System/currentTimeMillis) timeout-ms)]
+     (if (running? w)
+       (loop []
+         (when (and (< (:tick (state w)) goal) (< (System/currentTimeMillis) until))
+           (Thread/sleep 25)
+           (recur)))
+       (dotimes [_ n] (tick! w)))
+     (let [s (state w)]
+       {:from    from
+        :to      (census-of s)
+        :history (filterv #(> (:tick %) (:tick from)) (:history s))}))))
 
 (defn on-tick! [w f] (reset! (:on-tick w) f))
 (defn on-emigrate! [w f] (reset! (:on-emigrate w) f))
@@ -370,11 +430,14 @@
 
 (defn organism
   "One organism by id (public), with its line of ancestors as far as the
-  world remembers them, or nil."
+  world remembers them, or nil. One that died or left recently comes back
+  with :alive false, :died (the tick) and :cause."
   [w id]
-  (let [s (state w)]
-    (when-let [o (or (get-in s [:hosts id]) (get-in s [:viruses id]))]
-      (assoc (public o)
+  (let [s (state w)
+        o (or (some-> (or (get-in s [:hosts id]) (get-in s [:viruses id])) public (assoc :alive true))
+              (some-> (get-in s [:dead id]) (assoc :alive false)))]
+    (when o
+      (assoc o
              :ancestors (loop [p (:parent o) acc []]
                           (if (and p (< (count acc) 50))
                             (if-let [e (get-in s [:lineage p])]
@@ -429,8 +492,31 @@
 (defn cull!
   "Take an organism out of the world. Returns true if it was there."
   [w id]
-  (let [[old] (swap-vals! (:state w) #(-> % (update :hosts dissoc id) (update :viruses dissoc id)))]
+  (let [[old] (swap-vals! (:state w)
+                          (fn [s]
+                            (if-let [o (or (get-in s [:hosts id]) (get-in s [:viruses id]))]
+                              (-> s (update :hosts dissoc id) (update :viruses dissoc id) (bury o "culled"))
+                              s)))]
     (boolean (or (get-in old [:hosts id]) (get-in old [:viruses id])))))
+
+(defn strains
+  "The virus genomes going round, most common first: for each, how many
+  free viruses carry it and how many hosts it's infecting now, at most
+  `n` of them, plus how many distinct genomes there are in all."
+  [s n]
+  (let [free  (frequencies (map :genome (vals (:viruses s))))
+        inf   (frequencies (keep #(some-> % :infection :genes vec) (vals (:hosts s))))
+        total (+ (reduce + (vals free)) (reduce + (vals inf)))
+        rows  (->> (into (set (keys free)) (keys inf))
+                   (map (fn [g] {:genome g :free (free g 0) :infecting (inf g 0)}))
+                   (sort-by (fn [{:keys [free infecting]}] (- (+ free infecting)))))]
+    {:distinct (count rows)
+     :viruses  (reduce + (vals free))
+     :infected (reduce + (vals inf))
+     :strains  (mapv (fn [{:keys [free infecting] :as r}]
+                       (assoc r :share (if (zero? total) 0.0
+                                           (/ (Math/round (* 1000.0 (/ (+ free infecting) total))) 1000.0))))
+                     (take n rows))}))
 
 (defn vaccinate!
   "Give a share (0-1) of the hosts a memory of `genome` (a virus's genome,

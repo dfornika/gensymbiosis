@@ -48,7 +48,7 @@
 (deftest tools-list
   (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"
            "list_starters" "load_starter" "habitat" "habitat_event" "set_world" "eval"
-           "census" "sample" "organism" "express" "phylogeny" "release" "vaccinate" "cull" "life_params"}
+           "census" "wait" "strains" "sample" "organism" "express" "phylogeny" "release" "vaccinate" "cull" "life_params"}
          (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
 
 (deftest driving-the-genome
@@ -140,5 +140,21 @@
       (is (false? (:isError (tool c "release" {:kind "virus" :genome "[(tag odd? :virion)]"}))))
       (is (false? (:isError (tool c "vaccinate" {:virus "[(tag odd? :virion)]" :share 0.5}))))
       (is (true? (:isError (tool c "life_params" {:changes {:nonsense 1}})))))
+    (testing "waiting some ticks, with the rows in between"
+      (let [r (:structuredContent (tool c "wait" {:ticks 5}))]
+        (is (= 5 (- (get-in r [:to :tick]) (get-in r [:from :tick]))))
+        (is (= 5 (count (get-in r [:history :rows]))))))
+    (testing "strains, most common first, genomes as text"
+      (let [r (:structuredContent (tool c "strains" {:n 3}))
+            counts (map #(+ (:free %) (:infecting %)) (:strains r))]
+        (is (<= (count (:strains r)) 3))
+        (is (every? (comp string? :genome) (:strains r)))
+        (is (= counts (sort > counts)))))
+    (testing "the recently dead can still be looked up"
+      (let [[o] (:organisms (:structuredContent (tool c "sample" {:kind "host" :n 1})))]
+        (is (true? (-> (tool c "cull" {:id (:id o)}) :structuredContent :culled)))
+        (let [d (:structuredContent (tool c "organism" {:id (:id o)}))]
+          (is (false? (:alive d)))
+          (is (= "culled" (:cause d))))))
     (testing "a tree of the viruses"
       (is (re-find #";$" (-> (tool c "phylogeny" {:kind "virus"}) :structuredContent :newick))))))

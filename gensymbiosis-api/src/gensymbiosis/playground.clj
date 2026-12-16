@@ -156,6 +156,12 @@
   ([genome] (express genome (vec (repeatedly 8 #(rand-int 20)))))
   ([genome inputs] (assoc (genes/express (vec genome) inputs) :inputs (vec inputs))))
 
+(defn strains
+  "The viral genomes going round, most common first, with how many free
+  viruses and infected hosts carry each: (strains), (strains 20)."
+  ([] (strains 10))
+  ([n] (life/strains (life/state (sys :world)) n)))
+
 (defn phylogeny
   "A family tree, in Newick, of up to `n` living :host or :virus organisms."
   ([kind] (phylogeny kind 20))
@@ -281,7 +287,7 @@
     set-program! page-eval! page-log! reports on-report! every! stop!
     stop-all! loops reset-page! nudge portal-list portal-kinds add-portal!
     remove-portal! connect! set-portal! throw! auto! census census-history
-    organisms organism phylogeny express release! cull! vaccinate! life-params
+    organisms organism strains phylogeny express release! cull! vaccinate! life-params
     set-life-params! reset-life!])
 
 (defn help

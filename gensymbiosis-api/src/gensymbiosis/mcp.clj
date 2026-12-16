@@ -18,7 +18,7 @@
   "Newest first. We answer with the client's version when we know it."
   ["2025-11-25" "2025-06-18" "2025-03-26"])
 
-(def server-info {:name "gensymbiosis" :version "0.5.0"})
+(def server-info {:name "gensymbiosis" :version "0.6.0"})
 
 (def instructions
   (str "gensymbiosis is a running Clojure service whose behaviour lives in named definitions. "
@@ -45,7 +45,9 @@
        "is expressed by composing them in order over a batch of numbers. Numbers in the food band feed a "
        "host, :divide makes it reproduce with mutation, and viral genes spliced into a host make :virion, "
        "new viruses. Hosts are S, I or R. Genomes travel as EDN text. `census` shows how it's going, "
-       "`sample` and `organism` let you look closely (with ancestry), `phylogeny` draws the family "
+       "`wait` lets some ticks pass and shows what changed (use it after an intervention), `strains` "
+       "lists the viral genomes going round, "
+       "`sample` and `organism` let you look closely (with ancestry; the recently dead too), `phylogeny` draws the family "
        "tree in Newick, `express` tries a genome on numbers "
        "without touching the world, and `release`, `vaccinate`, `cull` and `life_params` change it. "
        "Organisms also leave through portals onto open pages and come back."))
@@ -144,6 +146,22 @@
                                        :description "How many recent ticks of history (default 40)."}}}
     :annotations {:readOnlyHint true}}
 
+   {:name "wait"
+    :description (str "Let some ticks pass (the world ticks twice a second by default), then return the census "
+                      "before and after and every tick in between, as rows. Use it to watch what an intervention does.")
+    :inputSchema {:type "object"
+                  :properties {:ticks {:type "integer" :minimum 1 :maximum world/max-wait-ticks
+                                       :description "How many ticks to wait (default 20)."}}}
+    :annotations {:readOnlyHint true}}
+
+   {:name "strains"
+    :description (str "The viral genomes going round now, most common first: for each, how many free viruses "
+                      "carry it and how many hosts it's infecting, and its share of both. Also how many distinct "
+                      "genomes there are. Like sequencing every case.")
+    :inputSchema {:type "object"
+                  :properties {:n {:type "integer" :minimum 1 :maximum 100 :description "Default 10."}}}
+    :annotations {:readOnlyHint true}}
+
    {:name "sample"
     :description (str "Organisms picked at random, as data: id, kind, state, genome (EDN text), energy, "
                       "parent, and for an infected host the viral genes in it. Like taking swabs.")
@@ -154,7 +172,9 @@
     :annotations {:readOnlyHint true}}
 
    {:name "organism"
-    :description "One organism by id (like h12 or v40), with its line of ancestors back as far as the world remembers."
+    :description (str "One organism by id (like h12 or v40), with its line of ancestors back as far as the world "
+                      "remembers. Recently dead or departed organisms are kept too, with alive false, the tick they "
+                      "died and why (starved, old age, infected a host, expired, culled, left through a portal...).")
     :inputSchema {:type "object" :properties {:id {:type "string"}} :required ["id"]}
     :annotations {:readOnlyHint true}}
 
@@ -255,6 +275,9 @@
     (:kind o)      (update :kind name)
     (:state o)     (update :state name)))
 
+(def ^:private census-columns ["tick" "hosts" "S" "I" "R" "viruses" "genes" "energy"])
+(def ^:private census-row (juxt :tick :hosts :S :I :R :viruses :genes :energy))
+
 (defn- read-genome [text]
   (if-not (string? text)
     {:error "genome must be EDN text, like \"[(map inc) (tag odd? :divide)]\""}
@@ -343,9 +366,22 @@
               s (world/state w)]
           ;; History as rows, not maps: an agent reads every token.
           {:data {:census  (world/census-of s)
-                  :history {:columns ["tick" "hosts" "S" "I" "R" "viruses" "genes" "energy"]
-                            :rows    (mapv (juxt :tick :hosts :S :I :R :viruses :genes :energy)
-                                           (take-last (max 0 (min 240 n)) (:history s)))}}})
+                  :history {:columns census-columns
+                            :rows    (mapv census-row (take-last (max 0 (min 240 n)) (:history s)))}}})
+        {:data {:error "no world"} :error? true})
+
+      "wait"
+      (if-let [w (:world ctx)]
+        (let [{:keys [from to history]} (world/wait-ticks! w (or (:ticks args) 20))]
+          {:data {:from from :to to
+                  :history {:columns census-columns
+                            :rows (mapv census-row history)}}})
+        {:data {:error "no world"} :error? true})
+
+      "strains"
+      (if-let [w (:world ctx)]
+        {:data (update (world/strains (world/state w) (max 1 (min 100 (or (:n args) 10))))
+                       :strains (fn [rows] (mapv #(update % :genome pr-str) rows)))}
         {:data {:error "no world"} :error? true})
 
       "sample"
@@ -360,7 +396,7 @@
       (if-let [o (some-> (:world ctx) (world/organism (str (:id args))))]
         {:data (-> (life-data o)
                    (update :ancestors (fn [as] (mapv #(cond-> % (:kind %) (update :kind name)) as))))}
-        {:data {:error (str "no organism " (pr-str (:id args)) " (it may have died)")} :error? true})
+        {:data {:error (str "no organism " (pr-str (:id args)) " (not alive, and not among the recently dead)")} :error? true})
 
       "express"
       (let [{:keys [genome error]} (read-genome (:genome args))
