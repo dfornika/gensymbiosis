@@ -45,6 +45,7 @@
     ::organism [:map
                 [:id ::id]
                 [:kind [:enum :host :virus]]
+                [:name {:optional true} [:string {:min 1 :max 40}]]
                 [:genome ::genome]
                 [:parent {:optional true} [:maybe ::id]]
                 [:hue {:optional true} number?]

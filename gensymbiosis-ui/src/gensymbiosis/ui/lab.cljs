@@ -14,6 +14,7 @@
             [gensymbiosis.life.sprites :as sprites]
             [gensymbiosis.ui.api :as api]
             [gensymbiosis.ui.genome :as genome-ui]
+            [gensymbiosis.ui.names :as names]
             [gensymbiosis.ui.binding :as binding-ui]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.sound :as sound]
@@ -245,7 +246,7 @@
                             (let [sk (mapv (comp lab/sketch :genome) sample)]
                               (lab/tree-layout (lab/upgma (count sk) #(lab/distance (sk %1) (sk %2))))))
                           [sample])
-        row 14 tw 150 lw 110 w (+ tw lw) h (* row (max 1 (count (:leaves lay))))
+        row 14 tw 150 lw 150 w (+ tw lw) h (* row (max 1 (count (:leaves lay))))
         H   (max 1e-6 (:height lay 0))
         px  (fn [ht] (* tw (- 1 (/ ht H))))
         py  (fn [r] (+ (/ row 2) (* r row)))]
@@ -261,7 +262,8 @@
                        :style {:image-rendering "pixelated"}})
             ($ :text {:x (+ tw 16) :y (+ (py r) 4) :font-size 10
                       :fill (if sel? "#1e88e5" "currentColor") :font-weight (if sel? "bold" "normal")}
-               (str (:id o) " · " (count (:genome o)) "b")))))))
+               (str (:id o) (when (names/robot? o) (str " " (names/display-name o)))
+                    " · " (count (:genome o)) "b")))))))
 
 (defui sample-list [{:keys [sample selected on-select query]}]
   (let [qs (when (and query (not (:error query))) (lab/sketch query))]
@@ -273,6 +275,7 @@
                         :aria-label (str "Pick " id)}
                ($ thumb {:organism o :size 2})
                ($ :span {:class "lab-id"} id)
+               (when (names/robot? o) ($ :span {:class "lab-name"} (names/display-name o)))
                ($ :span {:class "muted"} (str (name kind) (when state (str " " (name state)))
                                               " · " (count genome) "b"))
                (when d ($ :span {:class "lab-dist" :title "Mash distance from the genome on the bench"}

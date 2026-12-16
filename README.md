@@ -417,6 +417,21 @@ simulation, nothing more.
   **life** cell can be rewritten like the rest. The canvas's Reset doesn't
   reset the server's world: `(reset-life!)` does.
 
+### Names and profiles
+
+Every robot is named at birth from its genome
+(`shared/gensymbiosis/life/names.cljc`): two syllables and an ending, each
+picked by one third of its bytes, so a mutation changes at most one part
+and relatives sound alike (Tavo, Tavek, Tamek). A virus written in later
+doesn't rename it, and the name travels with it through portals. The API
+and MCP show it as `name`; ids (serials) stay on tree labels and in logs.
+
+Click a robot on the canvas for its profile: a big portrait, its name,
+serial, parent and age, how it's doing (healthy, infected or recovered, and
+hungry or well fed), and up to three traits read from its genes, each with
+the reason (hover it). **Rename** gives it a name of your own; renames are
+kept in this browser, so each player has their own. Escape or × closes it.
+
 ## Environments
 
 The world of hosts and viruses is one of several **environments**, each a

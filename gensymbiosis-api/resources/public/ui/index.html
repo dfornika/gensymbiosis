@@ -65,6 +65,26 @@
     .night-veil.on { opacity: 1; }
     .pixi-host { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
     .pixi-host canvas { display: block; }
+    .profile-card { position: absolute; top: 3.1rem; left: .6rem; z-index: 3; width: 22rem; max-width: calc(100% - 1.2rem);
+      background: rgba(12,14,30,.94); color: #eef0ff; border: 1px solid rgba(255,255,255,.2); border-radius: 8px;
+      padding: .7rem .8rem; box-shadow: 0 6px 24px rgba(0,0,0,.5); font-size: .9rem; }
+    .profile-card .muted-light { color: #9aa0c0; }
+    .profile-card button.quiet { background: rgba(255,255,255,.08); color: #dfe3ff; border-color: rgba(255,255,255,.2); }
+    .profile-card button.small { padding: .1rem .45rem; font-size: .78rem; }
+    .profile-close { position: absolute; top: .4rem; right: .4rem; }
+    .profile-top { display: flex; gap: .8rem; align-items: flex-start; }
+    .profile-portrait { image-rendering: pixelated; background: radial-gradient(circle, rgba(255,255,255,.12), transparent 70%);
+      border-radius: 6px; flex: none; }
+    .profile-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; }
+    .profile-name h2 { margin: 0; font-size: 1.3rem; }
+    .profile-rename { display: flex; gap: .3rem; }
+    .profile-rename input { width: 9rem; }
+    .profile-facts { display: grid; grid-template-columns: auto 1fr; gap: .1rem .6rem; margin: .4rem 0 0; }
+    .profile-facts dt { color: #9aa0c0; }
+    .profile-facts dd { margin: 0; font-family: ui-monospace, monospace; }
+    .profile-mood { margin: .6rem 0 .3rem; }
+    .profile-traits { margin: 0; padding-left: 1.1rem; }
+    .lab-name { margin-left: .35rem; font-weight: 600; }
     .page-toolbar { position: absolute; top: .6rem; left: .6rem; z-index: 2; display: flex; gap: .4rem; align-items: center; }
     .page-toolbar button.quiet, .page-toolbar .fps { background: rgba(10,10,20,.55); color: #dfe3ff; border-color: rgba(255,255,255,.15); backdrop-filter: blur(4px); }
     .page-toolbar .fps { padding: .2rem .5rem; border-radius: 5px; font-size: .8rem; }
