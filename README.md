@@ -100,7 +100,8 @@ under an error. The same keys can go under `:telemetry` in `config.edn`.
 
 With `GENSYMBIOSIS_OTEL=true`, the standard OpenTelemetry variables apply:
 `OTEL_EXPORTER_OTLP_ENDPOINT` (default `http://localhost:4318`),
-`OTEL_SERVICE_NAME` (default `gensymbiosis`), `OTEL_METRIC_EXPORT_INTERVAL`
+`OTEL_SERVICE_NAME` (default `gensymbiosis`), `OTEL_EXPORTER_OTLP_PROTOCOL`
+(default `http/protobuf` here), `OTEL_METRIC_EXPORT_INTERVAL`
 (default 10000 ms here) and the rest. What goes out:
 
 - **Traces:** a span per HTTP request, named by route (`GET /api/life`).

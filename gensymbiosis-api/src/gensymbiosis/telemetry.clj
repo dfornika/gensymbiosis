@@ -171,7 +171,11 @@
     (System/setProperty "otel.service.name" "gensymbiosis"))
   ;; Metrics every 10 s rather than the SDK's 60, so a dashboard moves.
   (when-not (or (System/getenv "OTEL_METRIC_EXPORT_INTERVAL") (System/getProperty "otel.metric.export.interval"))
-    (System/setProperty "otel.metric.export.interval" "10000")))
+    (System/setProperty "otel.metric.export.interval" "10000"))
+  ;; OTLP over HTTP (port 4318) rather than the Java SDK's gRPC default
+  ;; (4317): one port for everything, and what the README and compose use.
+  (when-not (or (System/getenv "OTEL_EXPORTER_OTLP_PROTOCOL") (System/getProperty "otel.exporter.otlp.protocol"))
+    (System/setProperty "otel.exporter.otlp.protocol" "http/protobuf")))
 
 (defn- sdk
   "The OpenTelemetry SDK Telemere built, when OpenTelemetry is on."
