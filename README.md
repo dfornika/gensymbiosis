@@ -731,6 +731,24 @@ and the worlds held about 140 robots rather than 146-172. Locking worlds
 that weren't hurting cost robots and bought nothing. A world that keeps
 hurting probably needs a patch, not more lockdown.
 
+## Random audits
+
+Beer's System 3* is the sporadic audit: now and then the centre goes and
+looks for itself, so it can tell whether the reports it lives on are
+honest. Tick **Random audits** on the Monitor and every 10 rounds the
+centre pays 2 points to count every robot in one world picked at random,
+there and then, with no delay. The count is filed with the samples, so a
+stale or unlucky estimate there jumps towards the truth, and the log says
+what was reported and what was really there.
+
+In three paired runs of 500 rounds with the rules controller on, the
+audits found the reports 4 to 9 points off on average and brought the
+average error of the estimates from 4.5-6.9 points down to 4.5-5.7. They
+didn't clearly change how many robots were infected: one audit every 10
+rounds is a small share of what the controller sees. Over `set_watch`
+it's `{"audit": {"on": true, "every": 10, "cost": 2}}`, and the
+scoreboard races it as its own setup.
+
 ## The variety ledger
 
 Ashby's law of requisite variety says only variety in the responses can

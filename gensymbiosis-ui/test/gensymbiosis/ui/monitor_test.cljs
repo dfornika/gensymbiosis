@@ -29,3 +29,9 @@
   (is (= "rules + pain leads: 12% infected on average over 30 rounds, against 31% for off."
          (monitor/score-verdict [{:setup "rules + pain" :rounds 30 :infected 0.12}
                                  {:setup "off" :rounds 50 :infected 0.31}] "off"))))
+
+(deftest an-audit-says-what-was-reported-and-what-was-there
+  (is (= "round 20, audit: audit marsh: counted 64 robots, reported 12%, really 26%, cost 2.0"
+         (monitor/log-line {:round 20 :by :audit :do :audit :env "marsh" :counted 64 :estimate 0.12 :truth 0.26 :cost 2})))
+  (is (= "round 10, audit: audit home: counted 40 robots, no report yet, really 5%, cost 2.0"
+         (monitor/log-line {:round 10 :by :audit :do :audit :env "home" :counted 40 :estimate nil :truth 0.05 :cost 2}))))

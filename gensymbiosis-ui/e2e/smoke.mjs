@@ -321,6 +321,11 @@ try {
   await page.getByLabel('Pain signal').click();
   await page.waitForFunction(() => !document.querySelector('input[aria-label="Pain signal"]')?.checked, null, { timeout: 10000 });
   check(true, 'and the pain signal can be switched on and off');
+  await page.getByLabel('Random audits').click();
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Random audits"]')?.checked, null, { timeout: 10000 });
+  await page.getByLabel('Random audits').click();
+  await page.waitForFunction(() => !document.querySelector('input[aria-label="Random audits"]')?.checked, null, { timeout: 10000 });
+  check(true, 'and random audits can be switched on and off');
   await page.getByTestId('scoreboard').getByRole('cell', { name: 'off', exact: true }).waitFor({ timeout: 15000 });
   check(true, 'and the scoreboard keeps score for each setup');
   await page.getByLabel('Fog of war').click();
