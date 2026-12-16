@@ -294,6 +294,8 @@ try {
     await card.getByRole('heading', { name: 'Biscuit' }).waitFor({ timeout: 5000 });
     check((await page.evaluate(() => localStorage.getItem('gensymbiosis-robot-names'))).includes('Biscuit'),
           'renaming it keeps the new name in this browser');
+    await card.getByTestId('profile-poke').click();
+    check(await card.locator('img.squish').count() === 1, 'poking the portrait squishes it');
     await page.keyboard.press('Escape');
     await card.waitFor({ state: 'hidden', timeout: 5000 });
     check(true, 'Escape closes the profile');

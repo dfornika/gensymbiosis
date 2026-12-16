@@ -3,12 +3,14 @@
   portrait, its name (which you can change), its serial, parent and age,
   a few traits read from its genes, and how it's doing."
   (:require [clojure.string :as str]
+            [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.names :as names]
             [gensymbiosis.life.sprites :as sprites]
             [gensymbiosis.ui.lab :as lab]
             [gensymbiosis.ui.names :as player-names]
             [gensymbiosis.ui.page.code-view :as code-view]
             [gensymbiosis.ui.page.engine :as engine]
+            [gensymbiosis.ui.page.sound :as sound]
             [uix.core :as uix :refer [defui $]]))
 
 (def state-words {:S "healthy" :I "infected" :R "recovered"})
@@ -51,18 +53,71 @@
          (when (player-names/renamed? organism)
            ($ :span {:class "muted-light"} (str "born " (player-names/born-name organism))))))))
 
+(defn- glint
+  "The sprite with its eyes and lights flashed white, for a note."
+  [s]
+  (cond-> s (= 6 (count (:palette s))) (update :palette assoc 4 0xffffff 5 0xffffff)))
+
+(defui portrait
+  "The robot's portrait. Poke it and it squishes down, springs back up and
+  plays its genome: one note per instruction, as the ribosome reads it,
+  with a playhead along its bytes and its eyes flashing on the notes."
+  [{:keys [organism]}]
+  (let [[pokes set-pokes!] (uix/use-state 0)
+        [head set-head!]   (uix/use-state nil)
+        frame              (uix/use-ref nil)
+        genome             (vec (:genome organism))
+        own-macros         (:macros organism)
+        notes              (uix/use-memo #(when (dna/byte-genome? genome)
+                                            (lab/score genome (merge dna/default-macros own-macros)))
+                                         [genome own-macros])
+        stop!              (fn []
+                             (some-> @frame js/cancelAnimationFrame)
+                             (reset! frame nil)
+                             (set-head! nil))
+        follow!            (fn [t0]
+                             (let [end (+ 0.4 (reduce max 0 (map :t notes)))]
+                               ((fn tick []
+                                  (let [s (/ (- (js/performance.now) t0) 1000)]
+                                    (if (> s end)
+                                      (stop!)
+                                      (do (set-head! (max 0 (dec (count (take-while #(<= (:t %) s) notes)))))
+                                          (reset! frame (js/requestAnimationFrame tick)))))))))
+        poke!              (fn []
+                             (set-pokes! inc)
+                             (if @frame
+                               (do (sound/stop-score!) (stop!))
+                               (when (seq notes)
+                                 (set-head! 0)
+                                 (-> (sound/play-score! notes stop!)
+                                     (.then #(follow! (+ 50 (js/performance.now))))
+                                     (.catch (fn [_] (stop!)))))))
+        _                  (uix/use-effect (fn [] #(do (sound/stop-score!) (some-> @frame js/cancelAnimationFrame))) [])
+        s                  (sprites/of organism)
+        note               (when head (get notes head))
+        shown              (if (and note (odd? head)) (glint s) s)
+        n                  (max 1 (count genome))]
+    ($ :button {:class "profile-poke" :title "Poke it" :aria-label "Poke it: it plays its genome"
+                :data-testid "profile-poke" :on-click poke!}
+       ($ :img {:key pokes :class (str "profile-portrait" (when (pos? pokes) " squish")) :alt ""
+                :src (lab/sprite-url shown) :width (* 6 (:w s)) :height (* 6 (:h s))})
+       ($ :span {:class "profile-track" :aria-hidden true}
+          (when note
+            ($ :span {:style {:left (str (* 100 (/ (:at note 0) n)) "%")
+                              :width (str (max 2 (* 100 (/ (:n note 1) n))) "%")}})))
+       ($ :span {:class "profile-reading" :data-testid "profile-reading"}
+          (if note (str "byte " (:at note) " of " (count genome)) "")))))
+
 (defui card [{:keys [eid on-close]}]
   (let [o (use-live-organism eid)]
     (when o
-      (let [s      (sprites/of o)
-            st     (keyword (:state o))
+      (let [st     (keyword (:state o))
             traits (names/traits (vec (:genome o)))]
         ($ :section {:class "profile-card" :role "dialog" :aria-label (str "Profile of " (player-names/display-name o))
                      :data-testid "profile"}
            ($ :button {:class "quiet small profile-close" :aria-label "Close" :on-click on-close} "×")
            ($ :div {:class "profile-top"}
-              ($ :img {:class "profile-portrait" :alt "" :src (lab/sprite-url s)
-                       :width (* 6 (:w s)) :height (* 6 (:h s))})
+              ($ portrait {:organism o})
               ($ :div
                  ($ name-line {:organism o})
                  ($ :dl {:class "profile-facts"}

@@ -74,6 +74,10 @@ try {
     await card.getByRole('button', { name: 'Save' }).click();
     await card.getByRole('heading', { name: 'Biscuit' }).waitFor({ timeout: 5000 });
     await shot('12b-robot-renamed', 'the same robot renamed Biscuit, on the canvas');
+    await card.getByTestId('profile-poke').click();
+    await page.waitForTimeout(900);
+    await card.screenshot({ path: `${dir}/12c-robot-poked.png` });
+    console.log('shot - 12c-robot-poked: poked, it plays its genome with a playhead along its bytes');
     await page.keyboard.press('Escape');
     await card.waitFor({ state: 'hidden', timeout: 5000 });
   } catch (e) {
