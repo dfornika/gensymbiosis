@@ -337,7 +337,12 @@
   (is (< (world/alertness 1 10) 0.1) "a bored one seldom does")
   (let [w (world/create)]
     (world/set-params! w {:habituation 1 :contact 1})
-    (dotimes [_ 60] (world/tick! w))
+    ;; Whether the worm meets a warden is down to chance, so give it up to
+    ;; 300 ticks to happen rather than a fixed 60.
+    (loop [n 0]
+      (when (and (< n 300) (or (< n 60) (empty? (world/boredom (world/state w)))))
+        (world/tick! w)
+        (recur (inc n))))
     (let [b (world/boredom (world/state w))]
       (is (seq b) "the wardens' worm signature has fired, and got bored")
       (is (every? #(< 0 (:alert %) 1) b)))

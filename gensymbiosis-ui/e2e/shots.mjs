@@ -6,6 +6,26 @@
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
+// Click a robot on the canvas from inside the page, in one go: robots
+// walk, so read where they are and press at once, and only where the
+// canvas itself is on top (the panels cover parts of it). Returns how
+// many robots were in view and whether one could be pressed.
+const pressRobot = (page, i) => page.evaluate((i) => {
+  const canvas = document.querySelector('[data-testid="stage"] canvas');
+  if (!canvas) return { robots: 0, pressed: false };
+  const r = canvas.getBoundingClientRect();
+  const robots = gensymbiosis.ui.page.stage.debug().screen.robots;
+  const open = robots.map(([x, y]) => [r.left + x * r.width, r.top + y * r.height])
+    .filter(([cx, cy]) => document.elementFromPoint(cx, cy) === canvas);
+  if (open.length === 0) return { robots: robots.length, pressed: false };
+  const [cx, cy] = open[i % open.length];
+  const ev = (type, buttons) => new PointerEvent(type, { bubbles: true, cancelable: true, composed: true,
+    clientX: cx, clientY: cy, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons });
+  canvas.dispatchEvent(ev('pointerdown', 1));
+  canvas.dispatchEvent(ev('pointerup', 0));
+  return { robots: robots.length, pressed: true };
+}, i);
+
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:8080';
 const token = process.env.TOKEN ?? 'dev-token';
 const dir = process.env.SHOTS ?? 'shots';
@@ -41,13 +61,9 @@ try {
   try {
     const box = await page.getByTestId('stage').boundingBox();
     const card = page.getByTestId('profile');
-    for (let i = 0; i < 40 && !(await card.isVisible()); i++) {
-      const robots = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().screen.robots);
-      if (robots.length > 0) {
-        const [x, y] = robots[i % robots.length];
-        await page.mouse.click(box.x + x * box.width, box.y + y * box.height);
-      }
-      await page.waitForTimeout(robots.length > 0 ? 150 : 1000);
+    for (let i = 0; i < 60 && !(await card.isVisible()); i++) {
+      const { pressed } = await pressRobot(page, i);
+      await page.waitForTimeout(pressed ? 150 : 1000);
     }
     await card.waitFor({ timeout: 2000 });
     await page.waitForTimeout(600);
