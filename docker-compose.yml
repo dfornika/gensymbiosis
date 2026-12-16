@@ -58,7 +58,9 @@ services:
       - "4318:4318"   # OTLP over HTTP (what the app uses)
     volumes:
       - ./observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/gensymbiosis.yaml:ro
-      - ./observability/grafana/gensymbiosis.json:/otel-lgtm/grafana/conf/provisioning/dashboards/custom/gensymbiosis.json:ro
+      # A folder, not a file: Docker Desktop on WSL loses a single-file mount
+      # when git replaces the file, and the container then fails to start.
+      - ./observability/grafana/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/custom:ro
 
 volumes:
   xtdb-data:
