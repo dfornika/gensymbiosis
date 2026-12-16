@@ -53,12 +53,45 @@
 
 (def integrase '(gene (integrase)))
 
+(defn timed-replicate
+  "Like replicate-program, but only during a window every `period` x 16
+  ticks: a virus that mostly sleeps."
+  [period jitter at]
+  (list 'gene (list 'timer period jitter)
+        '(ld energy) (list 'cmpi at) '(blt 2) '(ldi 1) '(st shed)))
+
+(defn wake
+  "A gene that makes virions only during a window every `period` x 16
+  ticks: in a provirus, that's when it wakes up."
+  [period jitter]
+  (list 'gene (list 'timer period jitter) '(tag zero? :virion)))
+
+(defn hibernate
+  "During a window every `period` x 16 ticks, rest (eat nothing, burn
+  half) whenever the last meal was poor. With no jitter a whole lineage
+  keeps the same season."
+  [period jitter]
+  (list 'gene (list 'timer period jitter) '(ld food) '(cmpi 2) '(bge 2) '(ldi 1) '(st rest)))
+
+;; A virus's own macro: it brings it, so the ribosome of any host it gets
+;; into can read the one byte that stands for it.
+(def burst
+  {:name 'burst
+   :doc "a gene that tags every positive number a virion"
+   ;; start (tag pos? :virion) stop
+   :bytes [4 112 2 12]})
+
+(def virus-macros
+  "Macros each starter virus carries, by slot (byte - 240)."
+  {:phage {10 burst}})
+
 ;; ---------------------------------------------------------------------------
 ;; Starter genomes
 
 (def virus-asm
   {:worm    [(coat 3) replicate-tag]
-   :rootkit [(coat 5) integrase (replicate-program 12)]})
+   :rootkit [(coat 5) integrase (replicate-program 12) (wake 8 4)]
+   :phage   [(coat 1) '(bytes 250)]})
 
 (def virus-genomes
   (update-vals virus-asm dna/assemble))
@@ -71,7 +104,7 @@
 
 (def host-asm
   {:tinker  [(:plus-five eat) '(macro reproduce 22) move (chassis [3] :wheel :arm)]
-   :drifter [(:shift eat) (reproduce 22) (chassis [5] :legs :antenna)]
+   :drifter [(:shift eat) (reproduce 22) (chassis [5] :legs :antenna) (hibernate 24 0)]
    :warden  [(:fold eat) '(macro reproduce 24) (chassis [3 5] :tread :dish)
              (list 'gene (cons 'signature worm-signature))]})
 

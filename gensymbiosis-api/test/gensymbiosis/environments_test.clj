@@ -2,6 +2,7 @@
   "Several worlds side by side, each defined by a namespace, with links."
   (:require [clojure.test :refer [deftest is testing]]
             [gensymbiosis.environments :as envs]
+            [gensymbiosis.life.dna :as dna]
             [gensymbiosis.world :as world]))
 
 (defn- fresh []
@@ -155,3 +156,12 @@
       (envs/reset-environments! es)
       (is (= "home" (envs/canvas es)))
       (is (= #{(envs/world-of es "home")} @attached)))))
+
+(deftest an-environment-can-read-macros-its-own-way
+  (let [es (fresh)
+        r  (envs/define! es "dunes" "(def macros {0 {:name 'reproduce :bytes [4 40 :_ 12]}})")
+        w  (envs/world-of es "dunes")]
+    (is (nil? (:error r)) (pr-str r))
+    (is (= 'reproduce (get-in (world/state w) [:macros 0 :name])))
+    (is (= '[(map (+ 8))] (dna/proteins [240 7] (:macros (world/state w)))) "byte 240 means something else here")
+    (is (:error (envs/define! es "dunes" "(def macros {99 {:bytes [1]}})")))))

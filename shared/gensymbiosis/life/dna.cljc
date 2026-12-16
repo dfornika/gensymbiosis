@@ -52,7 +52,7 @@
   '[[nop      start    start      stop       stop       halt       skip      echo]
     [map-inc  map-dec  map-add    map-add    map-sub    map-sub    map-mul   map-mod]
     [map-quot filter   filter     remove     remove     take       drop      dedupe]
-    [repeat   sum      tag-divide tag-divide tag-virion tag-virion nop       nop]
+    [repeat   sum      tag-divide tag-divide tag-virion tag-virion timer     nop]
     [part     part     receptor   receptor   coat       coat       signature fidelity]
     [ld       ld       ldi        ldi        st         st         add       sub]
     [addi     subi     cmpi       cmpi       blt        bge        beq       jmp]
@@ -75,6 +75,7 @@
     take       [:count] drop [:count] repeat [:times] sum [:chunk]
     part       [:part] receptor [:site] coat [:site] fidelity [:level]
     signature  [:any :any :any]
+    timer      [:byte :byte]
     ld         [:addr] st [:addr] add [:addr] sub [:addr]
     ldi        [:byte] addi [:byte] subi [:byte] cmpi [:byte]
     blt        [:skip] bge [:skip] beq [:skip] jmp [:jump]})
@@ -83,7 +84,7 @@
                    take drop dedupe repeat sum tag-divide tag-virion})
 (def structural-ops '#{part receptor coat signature fidelity integrase})
 (def cpu-ops '#{ld ldi st add sub addi subi cmpi blt bge beq jmp rnd end})
-(def control-ops '#{nop start stop halt skip echo})
+(def control-ops '#{nop start stop halt skip echo timer})
 
 (def parts [:wheel :tread :legs :arm :antenna :dish :panel :tank])
 
@@ -289,30 +290,56 @@
   (apply list op args))
 
 (defn translate-xf
-  "A transducer from instructions to proteins: genes from start to stop."
+  "A transducer from instructions to proteins: genes from start to stop.
+  A gene with a `(timer period jitter)` in it comes out as one protein,
+  `(timed period jitter protein ...)`: its proteins only work part of the
+  time (see `window`)."
   []
   (fn [rf]
     (let [orf?    (volatile! false)
           program (volatile! [])
+          gene    (volatile! [])
+          timer   (volatile! nil)
           last-p  (volatile! nil)
           flush   (fn [acc]
-                    (let [p @program]
+                    (let [p @program
+                          g (cond-> @gene (seq p) (conj (apply list 'program p)))
+                          t @timer]
                       (vreset! program [])
-                      (if (seq p) (rf acc (apply list 'program p)) acc)))]
+                      (vreset! gene [])
+                      (vreset! timer nil)
+                      (cond
+                        (empty? g) acc
+                        t (rf acc (apply list 'timed (first t) (second t) g))
+                        :else (reduce (fn [acc p] (let [acc (rf acc p)] (if (reduced? acc) (reduced acc) acc)))
+                                      acc g))))]
       (fn
         ([] (rf))
         ([acc] (rf (unreduced (if @orf? (flush acc) acc))))
-        ([acc {:keys [op short?] :as ins}]
+        ([acc {:keys [op short? args] :as ins}]
          (cond
            short? acc
            (not @orf?) (do (when (= 'start op) (vreset! orf? true)) acc)
            (= 'stop op) (do (vreset! orf? false) (flush acc))
            (= 'halt op) (reduced (flush acc))
-           (= 'echo op) (if-let [p @last-p] (rf acc p) acc)
+           (= 'timer op) (do (vreset! timer (vec (:args ins))) acc)
+           (= 'echo op) (do (when-let [p @last-p] (vswap! gene conj p)) acc)
            (cpu-ops op) (do (vswap! program conj (instruction-form ins)) acc)
-           :else (if-let [p (protein-form ins)]
-                   (do (vreset! last-p p) (rf acc p))
-                   acc)))))))
+           :else (do (when-let [p (protein-form ins)]
+                       (vreset! last-p p)
+                       (vswap! gene conj p))
+                     acc)))))))
+
+(defn window
+  "When a timed gene works: every `period` x 16 ticks (at least 32), for a
+  sixth of that (at least 10 ticks), starting at an offset of up to
+  `jitter` x 16 ticks that each organism takes from its `phase`. With no
+  jitter a whole lineage keeps time together. -> true while it's on."
+  [period jitter phase tick]
+  (let [P   (max 32 (* 16 (long period)))
+        on  (max 10 (quot P 6))
+        off (mod (long phase) (max 1 (* 16 (long jitter))))]
+    (< (mod (+ (long tick) off) P) on)))
 
 (def default-budget
   "Bytes (expanded) the ribosome reads before it gives up."
@@ -354,9 +381,10 @@
                 signature (update t :signatures conj (vec (rest p)))
                 fidelity  (assoc t :fidelity (second p))
                 integrase (assoc t :integrase? true)
+                timed     (update t :timed conj {:period (nth p 1) :jitter (nth p 2) :proteins (vec (drop 3 p))})
                 (update t :enzymes conj p))))
           {:enzymes [] :programs [] :parts [] :receptors #{} :coats #{} :signatures []
-           :fidelity nil :integrase? false}
+           :fidelity nil :integrase? false :timed []}
           proteins))
 
 ;; ---------------------------------------------------------------------------
@@ -429,6 +457,8 @@
       (part receptor coat fidelity) (ins op a)
       signature (ins 'signature a b c)
       integrase (ins 'integrase)
+      timer     (ins 'timer a b)
+      timed     (assemble-item macros (list* 'gene (list 'timer a b) (drop 3 form)))
       skip      (ins 'skip (or a 0))
       (ld st add sub ldi addi subi cmpi blt bge beq jmp) (ins op a)
       (rnd end nop start stop halt echo) (ins op)
@@ -467,11 +497,16 @@
   code can say): each run of enzymes and structural proteins in one gene,
   each program in a gene of its own. For genomes from before bytes."
   [proteins]
-  (let [runs (partition-by #(and (seq? %) (= 'program (first %))) proteins)]
+  (let [timed? #(and (seq? %) (= 'timed (first %)))
+        runs (partition-by #(cond (timed? %) (gensym) (and (seq? %) (= 'program (first %))) :program :else :run) proteins)]
     (vec (mapcat (fn [run]
-                   (if (and (seq? (first run)) (= 'program (ffirst run)))
+                   (cond
+                     (timed? (first run))
+                     (let [[_ a b & inner] (first run)]
+                       (assemble [(list* 'gene (list 'timer a b) inner)]))
+                     (and (seq? (first run)) (= 'program (ffirst run)))
                      (mapcat #(assemble (list (cons 'gene (rest %)))) run)
-                     (assemble [(cons 'gene (filter seq? run))])))
+                     :else (assemble [(cons 'gene (filter seq? run))])))
                  runs))))
 
 ;; ---------------------------------------------------------------------------
@@ -498,7 +533,7 @@
   [{:keys [op args bytes name] :as i}]
   (cond
     (= 'macro op) (apply list 'macro (or name (:id i)) args)
-    (control-ops op) (if (= 'skip op) (list 'skip (first args)) op)
+    (control-ops op) (case op skip (list 'skip (first args)) timer (apply list 'timer args) op)
     (cpu-ops op) (instruction-form i)
     :else (or (protein-form i) op)))
 

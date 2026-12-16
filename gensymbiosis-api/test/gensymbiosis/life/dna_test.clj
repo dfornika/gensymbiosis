@@ -134,3 +134,17 @@
       (let [r (cpu/run [(prog '[(ld m0) (addi 1) (st m0) (jmp -4)])] {} 40)]
         (is (:spent? r))
         (is (= 40 (:steps r)))))))
+
+(deftest timed-genes
+  (let [g (dna/assemble '[(gene (map inc)) (gene (timer 8 2) (tag pos? :virion) (program (ldi 1) (st shed)))])
+        ps (dna/proteins g)]
+    (is (= '[(map inc) (timed 8 2 (tag pos? :virion) (program (ldi 1) (st shed)))] ps))
+    (is (= [{:period 8 :jitter 2 :proteins '[(tag pos? :virion) (program (ldi 1) (st shed))]}]
+           (:timed (dna/traits ps))))
+    (is (= '[(map inc)] (:enzymes (dna/traits ps))) "a timed gene's proteins aren't on all the time")
+    (is (= ps (dna/proteins (dna/encode-proteins ps))) "and they round-trip")
+    (testing "the window: a sixth of every period x 16 ticks, shifted by the phase"
+      (let [on (filter #(dna/window 8 0 0 %) (range 128))]
+        (is (= 21 (count on)))
+        (is (= 0 (first on))))
+      (is (not= (filter #(dna/window 8 2 0 %) (range 128)) (filter #(dna/window 8 2 7 %) (range 128)))))))
