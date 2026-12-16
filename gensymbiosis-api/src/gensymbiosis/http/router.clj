@@ -1,6 +1,7 @@
 (ns gensymbiosis.http.router
   "Assembles the Ring handler: routes, coercion, content negotiation, OpenAPI."
   (:require [gensymbiosis.http.evolve-api :as evolve-api]
+            [gensymbiosis.telemetry :as telemetry]
             [gensymbiosis.http.habitat-api :as habitat-api]
             [gensymbiosis.http.handlers :as handlers]
             [gensymbiosis.http.mcp-api :as mcp-api]
@@ -41,7 +42,8 @@
            (mcp-api/routes system))))
 
 (def base-middleware
-  [openapi/openapi-feature
+  [telemetry/wrap-telemetry
+   openapi/openapi-feature
    parameters/parameters-middleware
    muuntaja/format-negotiate-middleware
    muuntaja/format-response-middleware

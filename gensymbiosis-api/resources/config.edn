@@ -12,6 +12,17 @@
  ;; set; needs the :nrepl alias (clojure -M:nrepl:run). See the README.
  :nrepl {:port #env GENSYMBIOSIS_NREPL_PORT}
 
+ ;; Logs, traces and metrics (see gensymbiosis.telemetry and the README).
+ ;; GENSYMBIOSIS_LOG_FORMAT: pretty (readable, coloured in a terminal) or json
+ ;; (one object per line, for CloudWatch and other collectors).
+ ;; GENSYMBIOSIS_LOG_COLOR: auto, always or never. GENSYMBIOSIS_LOG_REQUESTS:
+ ;; true to print a line per API request. GENSYMBIOSIS_OTEL: true to send
+ ;; logs, traces and metrics over OpenTelemetry (OTEL_EXPORTER_OTLP_ENDPOINT).
+ :telemetry {:format #env GENSYMBIOSIS_LOG_FORMAT
+             :color #env GENSYMBIOSIS_LOG_COLOR
+             :requests #env GENSYMBIOSIS_LOG_REQUESTS
+             :otel #env GENSYMBIOSIS_OTEL}
+
  ;; nil path = state lives in memory only
  :store {:path #env GENSYMBIOSIS_STATE_FILE}
 
