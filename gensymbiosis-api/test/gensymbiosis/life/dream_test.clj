@@ -101,3 +101,20 @@
       (when (seq (world/words s))
         (is (some :copied (:dreams s)) "a word was copied")
         (is (some :drifted (:dreams s)) "and a copy drifted")))))
+
+(deftest fantasies-are-tried-and-the-best-may-walk-out
+  (let [s (world/state (world/create))
+        g (:genome (first (vals (:hosts s))))]
+    (is (vector? (world/fantasy s g)))
+    (is (= s (world/dream-world s)) "off by default")
+    (let [s' (world/dream-world (assoc-in s [:params :fantasies] 4))
+          d  (last (:dreams s'))]
+      (is (= 4 (:fantasies d)))
+      (is (number? (:best d)))
+      (is (= (some? (:walked-out d)) (boolean (:out d))))
+      (is (= (:viruses s) (:viruses s')) "the dream world leaves the real one's viruses alone")
+      (if (:out d)
+        (do (is (= (inc (count (:hosts s))) (count (:hosts s'))))
+            (is (= 1 (:dreamt (world/census-of s'))))
+            (is (some? (:dreamt (world/public (get-in s' [:hosts (:walked-out d)]))))))
+        (is (= (:hosts s) (:hosts s')) "nobody new")))))

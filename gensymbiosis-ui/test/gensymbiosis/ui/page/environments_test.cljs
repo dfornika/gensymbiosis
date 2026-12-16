@@ -28,6 +28,12 @@
                              :points [{:value 0.01 :spread 0.02} {:value 0.25 :spread 0.17}]})))
   (is (nil? (envs/sweep-summary {:param "contact" :points []}))))
 
+(deftest a-night-in-the-dream-world-reads-as-a-sentence
+  (is (= "Night 2: dreamt up 8 robots; the best scored 69 against the real robots' 40, and walked out as h120"
+         (envs/fantasy-line {:night 2 :fantasies 8 :best 69 :bar 40 :walked-out "h120"})))
+  (is (= "Night 3: dreamt up 8 robots; the best scored 35 against the real robots' 38, so it stayed a dream"
+         (envs/fantasy-line {:night 3 :fantasies 8 :best 35 :bar 38}))))
+
 (deftest paralogs-read-as-sentences
   (is (= "Night 3: copied dream661 as dream702, and 4 robots switched to the copy"
          (envs/paralog-line {:night 3 :copied "dream661" :as "dream702" :moved 4})))

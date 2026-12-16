@@ -127,6 +127,8 @@
    :day            192   ; ticks of day, then
    :night          64    ; ticks of night: a day is 256 ticks, so a robot's clock tells the hour
    :night-food     0.85  ; the share of nutrients that come out at night
+   :fantasies      0     ; robots dreamt up each nightfall and tried in a dream world (see `dream-world`)
+   :dream-ticks    60    ; how long the dream world runs
    :dream-sample   60    ; genomes looked over when a world dreams, at nightfall
    :dream-gain     12    ; bytes a new word must save, net, to be learnt
    :paralogs       0     ; chance each night that a learnt word is copied (see `paralogs`)
@@ -274,7 +276,8 @@
     (:macros o)    (assoc :macros (:macros o))
     (:provirus o)  (assoc :provirus (select-keys (:provirus o) [:virus :genes]))
     (seq (:expressing o)) (assoc :expressing (count (:expressing o)))
-    (seq (:solved o)) (assoc :solved (vec (sort (map name (:solved o)))))))
+    (seq (:solved o)) (assoc :solved (vec (sort (map name (:solved o)))))
+    (:dreamt o)    (assoc :dreamt (:dreamt o))))
 
 ;; ---------------------------------------------------------------------------
 ;; A tick
@@ -592,6 +595,65 @@
                              :genomes (:genomes found) :looked (count sample) :uses used}
                       forgot (assoc :forgot forgot)))))))))
 
+;; The dream world, after DreamCoder's fantasies: at nightfall the world
+;; dreams up a few robots of its own, each a real robot's genome with one
+;; of the world's words written in somewhere and a few mutations, and
+;; tries them in a world of their own for a while beside replays of the
+;; best real robots. The fantasy that does best walks out into the real
+;; world, if it did at least as well as the middle replay.
+
+(declare step)
+
+(defn fantasy
+  "A robot dreamt up from genome `g`: one of the world's learnt words
+  written in at a gene boundary (when it has any), then three times the
+  usual mutations."
+  [s g]
+  (let [ms (macros s)
+        ws (vec (keys (words s)))
+        g  (if (seq ws)
+             (dna/splice g [(+ dna/macro-base (rand-nth ws))] (rand-nth (dna/boundaries g ms)))
+             (vec g))]
+    (dna/mutate g (* 3 (get-in s [:params :mutation] 0.8)))))
+
+(defn- dream-score
+  "How well host `id` did in the dream world `s`: its energy if it's
+  alive, and 20 for each child still alive."
+  [s id]
+  (+ (get-in s [:hosts id :energy] 0)
+     (* 20 (count (filter #(= id (:parent %)) (vals (:hosts s)))))))
+
+(defn dream-world
+  "Dream up `:fantasies` robots and try them for `:dream-ticks` ticks with
+  as many replays of the best real robots, no viruses. Notes what
+  happened in :dreams, and lets the best fantasy out if it earned it."
+  [s]
+  (let [p (:params s)
+        n (long (:fantasies p 0))]
+    (if (or (zero? n) (< (count (:hosts s)) 2))
+      s
+      (let [night  (quot (:tick s) (+ (:day p) (:night p)))
+            real   (take n (sort-by (comp - :energy) (vals (:hosts s))))
+            fans   (vec (repeatedly n #(fantasy s (:genome (rand-nth real)))))
+            s0     (-> s
+                       (assoc :hosts {} :viruses {} :history [] :lineage {} :dead {} :dreams [] :quiet 0)
+                       (assoc :params (merge p {:min-hosts 0 :spillover 1000000000 :night 0 :fantasies 0
+                                                :paralogs 0})))
+            add    (fn [[s ids] g] (let [s (add-organism s (new-host g))] [s (conj ids (str "h" (dec (:next s))))]))
+            [s0 rids] (reduce add [s0 []] (map :genome real))
+            [s0 fids] (reduce add [s0 []] fans)
+            s1     (nth (iterate step s0) (:dream-ticks p 60))
+            rs     (sort (map #(dream-score s1 %) rids))
+            bar    (nth rs (quot (count rs) 2))
+            [best score] (last (sort-by second (map (fn [id g] [g (dream-score s1 id)]) fids fans)))
+            out?   (and best (pos? score) (>= score bar))
+            note   {:fantasies n :best (Math/round (double score)) :bar (Math/round (double bar)) :out out?}
+            [s note] (if out?
+                       (let [s (add-organism s (assoc (new-host best) :dreamt night))]
+                         [s (assoc note :walked-out (str "h" (dec (:next s))))])
+                       [s note])]
+        (update s :dreams #(vec (take-last 20 (conj (or % []) (assoc note :night night :tick (:tick s))))))))))
+
 ;; Paralogs: a gene duplicated is free to change, since its twin keeps the
 ;; old job. Here a word is copied under a fresh gensym into a free slot,
 ;; and half the robots that say it switch to the copy, which means the
@@ -839,6 +901,8 @@
      :parasites (count (remove (comp lab/replicator? :proteins) (vals viruses)))
      ;; Robots whose firmware did a sum this tick (see `tasks`).
      :solvers (count (filter (comp seq :solved) hs))
+     ;; Robots that walked out of a dream world (see `dream-world`).
+     :dreamt (count (filter :dreamt hs))
      ;; Robots under stress (see `stress-factor`), when it means anything.
      :stressed (count (filter #(> (:stress % 0) 0.5) hs))
      :genes (avg (comp count :proteins)) :bytes (avg (comp count :genome)) :energy (avg :energy)}
@@ -899,6 +963,7 @@
           s' (update s' :hosts update-vals #(express-timers s' %))
           s' (cond-> s' (nightfall? s') (-> dream paralogs))
           s' (grow s')
+          s' (cond-> s' (nightfall? s') dream-world)
           s' (-> s' step-hosts graze step-viruses spawn)
           s' (if (:boredom s')
                (update s' :boredom rest-signatures (get-in s' [:params :boredom-decay] 0.02))
