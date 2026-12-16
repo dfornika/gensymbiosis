@@ -106,6 +106,12 @@
         (is (= 0.3 (:contact (world/params (envs/world-of es2 "reef")))))
         (is (some? (world/food-palette (world/state (envs/world-of es2 "marsh")))) "food comes back from the source")
         (is (:restored? @(:state es2)))))
+    (testing "home keeps numbers changed since its definition"
+      (let [saved (read-string (pr-str (envs/saveable es)))
+            es2   (fresh)]
+        (world/set-params! (envs/world-of es2 "home") {:contact 0.123})
+        (envs/restore! es2 saved)
+        (is (= 0.123 (:contact (world/params (envs/world-of es2 "home")))))))
     (testing "reset goes back to the starters"
       (envs/reset-environments! es)
       (is (= #{"home" "marsh" "highlands"} (set (envs/ids es))))

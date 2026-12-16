@@ -14,7 +14,7 @@ jobs:
     env:
       XTDB_URL: jdbc:postgresql://127.0.0.1:5432/xtdb?user=xtdb&password=xtdb
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # A real XTDB for the journal test and the restart check below. Started
       # by hand rather than as a service container: the image's health check
       # never turns healthy on the runner, and Actions waits on it. The test
@@ -22,7 +22,7 @@ jobs:
       - name: Start XTDB
         working-directory: .
         run: docker run -d --name xtdb -p 5432:5432 ghcr.io/xtdb/xtdb
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -30,13 +30,13 @@ jobs:
         run: |
           curl -fsSL -o /tmp/linux-install.sh https://github.com/clojure/brew-install/releases/latest/download/linux-install.sh
           sudo bash /tmp/linux-install.sh
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.m2/repository
             ~/.gitlibs
           key: clj-${{ hashFiles('gensymbiosis-api/deps.edn', 'gensymbiosis-ui/shadow-cljs.edn') }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -164,7 +164,7 @@ jobs:
   compose:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: docker compose up (XTDB and the app, built from the Dockerfile)
         env:
           GENSYMBIOSIS_TOKEN: ci-token

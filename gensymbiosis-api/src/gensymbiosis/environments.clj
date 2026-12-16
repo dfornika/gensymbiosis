@@ -357,12 +357,16 @@
                         [id (world/saveable (world/state w))]))}))
 
 (defn restore!
-  "Put back environments saved earlier. Returns the ids that didn't load."
+  "Put back environments saved earlier. Returns the ids that didn't load.
+  Home's world is saved and restored on its own, so its numbers (which may
+  have been changed since its definition was applied) are kept."
   [es {:keys [defs links worlds]}]
-  (let [failed (vec (for [{:keys [id source]} defs
+  (let [home-params (:params (world/state (world-of es home)))
+        failed (vec (for [{:keys [id source]} defs
                           :let [r (define! es id source)]
                           :when (:error r)]
                       (do (log/warn "saved environment" id "didn't load:" (:error r)) id)))]
+    (swap! (:state (world-of es home)) assoc :params home-params)
     (doseq [[id saved] worlds]
       (when-let [w (world-of es id)]
         (world/restore! w saved)))
