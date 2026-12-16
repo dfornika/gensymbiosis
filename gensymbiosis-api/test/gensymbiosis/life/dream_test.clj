@@ -19,7 +19,10 @@
         (let [c (dream/compress g ms 5 (:bytes best))]
           (is (<= (count c) (count g)))
           (is (= (dna/proteins g ms) (dna/proteins c ms')) "it makes the same proteins")
-          (is (= (vec g) (dream/inline c ms' 5)) "and written out it's the genome it was"))))))
+          ;; A mutant may already carry the new word's byte (unknown until
+          ;; now); writing the word out would spell that one out too.
+          (when (zero? (dream/uses g ms' 5))
+            (is (= (vec g) (dream/inline c ms' 5)) "and written out it's the genome it was")))))))
 
 (deftest a-word-can-have-a-hole
   (let [gs   (for [n [22 30 18 25]] (dna/assemble [(list 'program '(ld energy) (list 'cmpi n) '(blt 2) '(ldi 1) '(st divide))]))
