@@ -718,6 +718,39 @@
                                     (add-organism s (assoc o :id i)))))
         (organism w @id)))))
 
+(def max-sandbox-ticks 400)
+
+(defn sandbox
+  "Try `genome` out on the bench, away from the world: a :host alone (with
+  the world's numbers, food and macros, no viruses), or a :virus let
+  loose among a copy of the world's hosts. Runs `ticks` (at most
+  `max-sandbox-ticks`) and returns what happened, a row every tick:
+  {:kind :ticks :columns [...] :rows [[tick hosts S I R latent viruses energy] ...]
+   :proteins [...]}, or {:error ...}."
+  [s kind genome ticks]
+  (let [g (read-genome s genome)
+        ticks (max 1 (min max-sandbox-ticks (long (or ticks 200))))]
+    (cond
+      (map? g) g
+      (not (#{:host :virus} kind)) {:error "kind is :host or :virus"}
+      :else
+      (let [p  (merge (:params s) {:min-hosts 0 :spillover 1000000000})
+            s0 (-> s
+                   (assoc :params p :viruses {} :history [] :lineage {} :dead {} :quiet 0)
+                   (cond-> (= kind :host) (assoc :hosts {})))
+            s0 (if (= kind :host)
+                 (add-organism s0 (new-host g))
+                 (reduce add-organism s0 (repeatedly 5 #(new-virus g :ttl (:virus-ttl p)))))
+            o  (read-organism s0 {:genome g})
+            rows (loop [s s0 t 0 acc []]
+                   (if (>= t ticks)
+                     acc
+                     (let [s (step s)
+                           c (census-of s)]
+                       (recur s (inc t) (conj acc [(:tick c) (:hosts c) (:S c) (:I c) (:R c) (:latent c) (:viruses c) (:energy c)])))))]
+        {:kind kind :ticks ticks :columns ["tick" "hosts" "S" "I" "R" "latent" "viruses" "energy"]
+         :rows rows :proteins (:proteins o)}))))
+
 (defn cull!
   "Take an organism out of the world. Returns true if it was there."
   [w id]

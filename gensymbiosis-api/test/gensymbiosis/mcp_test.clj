@@ -51,7 +51,7 @@
 (deftest tools-list
   (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"
            "list_starters" "load_starter" "habitat" "habitat_event" "set_world" "eval"
-           "census" "wait" "strains" "sample" "organism" "express" "disassemble" "phylogeny" "release" "vaccinate" "cull" "life_params"
+           "census" "wait" "strains" "sample" "organism" "express" "disassemble" "search" "sandbox" "phylogeny" "release" "vaccinate" "cull" "life_params"
            "environments" "environment" "define_environment" "link_environments" "remove_environment" "show_on_canvas"}
          (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
 
@@ -161,6 +161,17 @@
         (is (= ["(receptor 3)" "(part :dish)"] (:proteins r)))
         (is (= "[start (receptor 3) (part :dish) stop]" (:assembly r))))
       (is (true? (:isError (tool c "disassemble" {:id "h999999"})))))
+    (testing "the bench: search and sandbox"
+      (let [[o] (:organisms (:structuredContent (tool c "sample" {:kind "host" :n 1})))
+            r   (:structuredContent (tool c "search" {:id (:id o) :kind "host"}))]
+        (is (pos? (:sampled r)))
+        (is (every? #(and (:score %) (:alignment %) (<= 0 (:distance %) 1)) (:hits r)))
+        (is (not-any? #(= (:id o) (:id %)) (:hits r)) "not itself"))
+      (let [r (:structuredContent (tool c "sandbox" {:kind "host" :genome "[(gene (receptor 3) (part :dish))]" :ticks 40 :every 10}))]
+        (is (= 4 (count (:rows r))))
+        (is (= "host" (:kind r))))
+      (is (true? (:isError (tool c "sandbox" {:genome "[(gene (part :dish))]"}))))
+      (is (true? (:isError (tool c "search" {})))))
     (testing "interventions"
       (is (true? (:isError (tool c "release" {:kind "host" :genome "[(eval 1)]"}))))
       (is (false? (:isError (tool c "release" {:kind "virus" :genome "[(tag odd? :virion)]"}))))

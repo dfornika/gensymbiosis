@@ -448,6 +448,39 @@ and the `show_on_canvas` MCP tool do the same. The server sends the panel a
 view of every environment each second, and the page's program can read it
 too, as `(page/environments)`.
 
+## The lab
+
+The **Lab** tab is a repair bench. Pick an environment (and robots,
+viruses or both) and it pulls a random sample of up to 60 organisms out of
+the server's world, each with its sprite. Pick one and it's on the bench:
+
+- **Firmware:** its genome as assembly, one instruction a line, ready to
+  edit (hex or a vector of bytes work too). The sprite and everything below
+  follow your edits.
+- **Genes:** an ORF finder and annotator: each gene with its bytes, what it
+  makes and what that's for (digestion, reproduction, movement, body,
+  receptor, coat, integrase, a timed gene...).
+- **Distances:** each pulled organism shows its Mash distance from the
+  genome on the bench (MinHash bottom sketches of 4-byte k-mers), so near
+  relatives stand out.
+- **Search sample:** BLAST style. Seeds are shared runs of four opcodes (so
+  synonyms seed too); the 40 best-seeded genomes are lined up with
+  Smith-Waterman, scoring the same byte 3, a synonym 2, a byte of the same
+  opcode family 0 and anything else -2, with gaps -3. Each hit shows the
+  alignment: `|` same byte, `:` synonym, `.` same family.
+- **Try in sandbox:** the server runs it for 300 ticks away from the world,
+  a host alone, or five copies of a virus among a copy of the environment's
+  robots, and the page draws hosts, infected, latent, free viruses and
+  energy over time. Nothing leaves the sandbox.
+- **Release into ...:** with the token, put it into that environment.
+
+The analysis is `gensymbiosis.life.lab` (`annotate`, `sketch`, `distance`,
+`align`, `alignment-text`, `search`), shared by the page and the server. The
+server's side is `GET /api/lab/organisms`, `GET /api/lab/organism`, `POST
+/api/lab/sandbox` and `POST /api/lab/release` (token), and over MCP the
+`search` and `sandbox` tools, while `disassemble` now says what each gene is
+for. The Workbench tab, for the server's own definitions, is still there.
+
 ## The habitat
 
 A small world that lives on the server and is shaped by two definitions you

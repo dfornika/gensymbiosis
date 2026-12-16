@@ -137,6 +137,28 @@
     .console .entry.pushed .kind, .console .entry.sent .kind { color: var(--accent); }
     .boundary { padding: 2rem; }
     #app > main { flex: 1; overflow: auto; }
+    /* The lab: the repair bench */
+    main.lab { grid-template-columns: 19rem minmax(0, 1fr) 24rem; }
+    .lab select { padding: .3rem; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: var(--fg); }
+    .lab-sample { max-height: calc(100vh - 12rem); overflow: auto; margin-top: .6rem; }
+    .lab-sample li.selected .lab-pick { background: var(--bg); border-color: var(--accent); }
+    .lab-pick { display: flex; width: 100%; gap: .5rem; align-items: center; text-align: left; color: var(--fg); border-color: transparent; padding: .2rem .4rem; }
+    .lab-pick .lab-id { font-weight: 600; min-width: 3.5rem; }
+    .lab-pick .lab-dist { margin-left: auto; font: 12px ui-monospace, monospace; color: var(--accent); }
+    .lab-thumb { image-rendering: pixelated; background: #10121c; border-radius: 3px; flex: none; }
+    .lab-head { display: flex; gap: .8rem; align-items: center; }
+    .lab-text { min-height: 14rem; }
+    .lab .spacer { flex: 1; }
+    .lab-genes code { font-size: 11.5px; overflow-wrap: anywhere; }
+    .lab-genes td:first-child { white-space: nowrap; }
+    .lab-chart svg { display: block; background: var(--bg); border-radius: 5px; }
+    .lab-legend { display: flex; flex-wrap: wrap; gap: .2rem .8rem; font-size: .8rem; margin-top: .3rem; }
+    .lab-legend i { display: inline-block; width: .8rem; height: .2rem; margin-right: .3rem; vertical-align: middle; }
+    .lab-hit { border-top: 1px solid var(--line); padding: .3rem 0; }
+    .lab-hit .row { margin-top: 0; }
+    .lab-align { font-size: 11px; white-space: pre; max-height: 8rem; }
+    button.small { padding: .1rem .45rem; font-size: .8rem; }
+    @media (max-width: 1100px) { main.lab { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>

@@ -3,6 +3,7 @@
   (:require [clojure.string :as str]
             [gensymbiosis.ui.api :as api]
             [gensymbiosis.ui.habitat :as habitat]
+            [gensymbiosis.ui.lab :as lab]
             [gensymbiosis.ui.page :as page]
             [gensymbiosis.ui.util :refer [pretty parse-json on-text]]
             [uix.core :as uix :refer [defui $]]
@@ -132,7 +133,7 @@
   ($ :header
      ($ :h1 "gensymbiosis")
      ($ :nav {:class "views" :role "tablist"}
-        (for [[v label] [["canvas" "Canvas"] ["workbench" "Workbench"]]]
+        (for [[v label] [["canvas" "Canvas"] ["lab" "Lab"] ["workbench" "Workbench"]]]
           ($ :button {:key v :role "tab" :aria-selected (= v view)
                       :class (str "tab" (when (= v view) " selected"))
                       :on-click #(set-view! v)}
@@ -311,8 +312,9 @@
                                    (set-view-state! v))]
     ($ :<>
        ($ header-bar {:live? live? :token token :set-token! set-token! :view view :set-view! set-view!})
-       (if (= view "workbench")
-         ($ workbench {:defs defs :events events :seen-at-load seen-at-load :token token})
+       (case view
+         "workbench" ($ workbench {:defs defs :events events :seen-at-load seen-at-load :token token})
+         "lab"       ($ lab/lab-view {:token token})
          ($ page/page {:token token})))))
 
 ;; ---------------------------------------------------------------------------

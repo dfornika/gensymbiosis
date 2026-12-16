@@ -389,3 +389,32 @@
         (.join (.sendClose ws WebSocket/NORMAL_CLOSURE "bye"))
         (.join (.sendClose ws2 WebSocket/NORMAL_CLOSURE "bye")))
       (finally (system/stop sys)))))
+
+(deftest the-lab-over-http
+  (let [sys (test-system {})
+        pulled (request sys :get "/api/lab/organisms?env=marsh&kind=host&n=5")
+        {:keys [organisms macros]} (read-string (get-in pulled [:body :edn]))
+        g (:genome (first organisms))]
+    (is (= 200 (:status pulled)))
+    (is (= 5 (count organisms)))
+    (is (every? #(= :host (:kind %)) organisms))
+    (is (map? macros))
+    (testing "one organism by id"
+      (is (= (:id (first organisms))
+             (:id (read-string (get-in (request sys :get (str "/api/lab/organism?env=marsh&id=" (:id (first organisms))))
+                                       [:body :edn])))))
+      (is (= 404 (:status (request sys :get "/api/lab/organism?env=marsh&id=h999999")))))
+    (testing "a sandbox run"
+      (let [{:keys [status body]} (request sys :post "/api/lab/sandbox"
+                                           {:genome (pr-str g) :kind "host" :env "marsh" :ticks 30})]
+        (is (= 200 status))
+        (is (= 30 (count (:rows body))))
+        (is (seq (:proteins body))))
+      (is (= 400 (:status (request sys :post "/api/lab/sandbox" {:genome "(nonsense" :kind "host"})))))
+    (testing "release needs the token"
+      (is (= 401 (:status (request sys :post "/api/lab/release" {:genome (pr-str g) :kind "host"}))))
+      (let [{:keys [status body]} (request sys :post "/api/lab/release" {:genome (pr-str g) :kind "host"} auth)]
+        (is (= 200 status))
+        (is (= g (:genome body)))))
+    (is (= 404 (:status (request sys :get "/api/lab/organisms?env=nowhere"))))
+    (system/stop sys)))
