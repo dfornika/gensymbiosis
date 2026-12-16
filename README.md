@@ -146,7 +146,7 @@ hostname as the page.
 | GET | `/api/page` | the canvas page's shared program (cells as EDN text) |
 | PUT | `/api/page` | `{"cells": "<EDN>"}` → every open page runs it (token) |
 | POST | `/api/page/reset` | known-good program, server loops stopped (token) |
-| GET | `/api/environments` | every environment: about, params, census, links out |
+| GET | `/api/environments` | every environment: about, params, census, links out; and which one the canvas shows |
 | POST | `/api/eval` | `{"code": "..."}` → real `eval` on the server (token) |
 | GET | `/api/page/ws` | WebSocket: code both ways (see "Code both ways") |
 | GET/POST | `/x/{name}` | call a definition |
@@ -333,8 +333,9 @@ simulation, nothing more.
 
 The world of hosts and viruses is one of several **environments**, each a
 world of its own ticking on the server, with its own numbers and its own
-food. `home` is the one the canvas pages see through their portals. A fresh
-server also has:
+food. The canvas pages show one of them, `home` to start with: its census
+is the chart in the corner, and its organisms are the ones that come and go
+through the portals. A fresh server also has:
 
 - **marsh:** crowded and wet. Viruses meet hosts more than twice as often
   and last longer, and the food comes in small numbers (0 to 11), so hosts
@@ -374,8 +375,23 @@ From the server tab: `(environments)`, `(environment "marsh")`,
 `(census-everywhere)`, `(reset-environments!)`, and `(in-env! "marsh")` to
 point `(census)`, `(organisms)`, `(release! ...)` and the other life helpers
 at another environment. Over MCP: `environments`, `environment`,
-`define_environment`, `link_environments`, `remove_environment`, and an
-optional `env` on every life tool.
+`define_environment`, `link_environments`, `remove_environment`,
+`show_on_canvas`, and an optional `env` on every life tool.
+
+### The Environments panel
+
+The canvas page has an **Environments** panel (top right; the toolbar
+button hides it). It draws every environment as a circle sized by its hosts
+and coloured from green to red by how many are infected, with an arrow for
+each link, thicker the higher its rate, and a dot running along an arrow
+whenever an organism moves. The dashed ring marks the one the canvas shows.
+Pick one to see what it's like, its census and a chart of it lately
+(susceptible, infected, recovered, free viruses), its commonest strains,
+its food and overrides, and its links. With the token, **Show on canvas**
+points every open page at it; `(show-on-canvas! "marsh")` on the server tab
+and the `show_on_canvas` MCP tool do the same. The server sends the panel a
+view of every environment each second, and the page's program can read it
+too, as `(page/environments)`.
 
 ## The habitat
 
@@ -450,7 +466,10 @@ npx shadow-cljs watch app       # dev build with hot reload
 Tests: `npm test` runs the ClojureScript unit tests in Node. `npm run e2e`
 drives the UI in headless Chrome against a running server with evolution on
 (`BASE_URL` and `TOKEN` env vars, defaults `http://127.0.0.1:8080` and
-`dev-token`); CI runs both.
+`dev-token`); CI runs both. `node e2e/shots.mjs` (same variables, plus
+`SHOTS`, a folder) takes screenshots of the canvas, the Environments panel
+and the code view; CI keeps them as the `screenshots` artifact of each run,
+for a look without a browser.
 
 Then start the server (`(go)` in the REPL or `clojure -M:run`) and open
 http://127.0.0.1:8080/ui/. The build writes to
@@ -468,7 +487,7 @@ responses, no event stream). Its tools cover the genome of definitions
 viruses (`census`, `wait`, `strains`, `sample`, `organism`, `express`,
 `phylogeny`, `release`, `vaccinate`, `cull`, `life_params`, each with an
 optional `env`) and its environments (`environments`, `environment`,
-`define_environment`, `link_environments`, `remove_environment`), so an agent can
+`define_environment`, `link_environments`, `remove_environment`, `show_on_canvas`), so an agent can
 play epidemiologist: take swabs, sequence every case, read genomes, try one
 on the bench, draw the virus family tree, intervene, and wait to see what it
 did. `organism` also finds the recently dead (the last 500), with when and

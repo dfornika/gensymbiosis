@@ -1,0 +1,66 @@
+// Screenshots of the canvas page, for looking at it without a browser (CI
+// keeps them as an artifact). Needs a running server with evolution on and
+// a built UI. Usage:
+//   BASE_URL=http://127.0.0.1:8080 TOKEN=dev-token SHOTS=shots node e2e/shots.mjs
+// Leaves the canvas showing home, as it found it.
+import { mkdirSync } from 'node:fs';
+import { chromium } from 'playwright-core';
+
+const base = process.env.BASE_URL ?? 'http://127.0.0.1:8080';
+const token = process.env.TOKEN ?? 'dev-token';
+const dir = process.env.SHOTS ?? 'shots';
+mkdirSync(dir, { recursive: true });
+
+const browser = await chromium.launch({ channel: 'chrome' });
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const shot = async (name, what) => {
+    await page.screenshot({ path: `${dir}/${name}.png` });
+    console.log(`shot - ${name}: ${what}`);
+  };
+  const envMap = page.getByRole('group', { name: 'Environments map' });
+  const pick = (id) => envMap.getByRole('button', { name: new RegExp(`^${id}:`) }).click();
+
+  await page.goto(`${base}/ui/`);
+  await page.getByRole('tab', { name: 'Workbench' }).click();
+  await page.getByLabel('Token', { exact: true }).fill(token);
+  await page.getByRole('status', { name: 'Token status' }).getByText(/accepted/).waitFor({ timeout: 15000 });
+  await page.getByRole('tab', { name: 'Canvas' }).click();
+  await page.getByTestId('link').getByText(/linked/).waitFor({ timeout: 15000 });
+  await envMap.getByRole('button').nth(2).waitFor({ timeout: 15000 });
+
+  // Let the worlds run a while, so the charts and the canvas have something on them.
+  await page.waitForTimeout(25000);
+  await shot('01-canvas-home', 'the canvas on home, with the Environments panel');
+
+  await pick('marsh');
+  await page.waitForTimeout(1500);
+  await shot('02-panel-marsh', 'marsh picked in the panel');
+
+  await pick('highlands');
+  await page.waitForTimeout(1500);
+  await shot('03-panel-highlands', 'highlands picked in the panel');
+
+  await pick('marsh');
+  await page.getByRole('button', { name: 'Show on canvas' }).click();
+  await page.getByTestId('canvas-env').getByText('the canvas shows marsh').waitFor({ timeout: 10000 });
+  await page.waitForTimeout(15000);
+  await shot('04-canvas-marsh', 'the canvas pointed at marsh');
+
+  await pick('home');
+  await page.getByRole('button', { name: 'Show on canvas' }).click();
+  await page.getByTestId('canvas-env').getByText('the canvas shows home').waitFor({ timeout: 10000 });
+
+  await page.getByRole('button', { name: 'Code', exact: true }).click();
+  await page.getByRole('tab', { name: 'server', exact: true }).click();
+  const serverCode = page.locator('.server-pane .cm-content');
+  await serverCode.click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('(census-everywhere)');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await page.getByRole('log', { name: 'Console' }).locator('.entry.value').last().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(1000);
+  await shot('05-code-view-server', 'the code view, server tab, after (census-everywhere)');
+} finally {
+  await browser.close();
+}

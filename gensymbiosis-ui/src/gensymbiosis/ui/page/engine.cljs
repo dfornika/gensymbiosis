@@ -336,6 +336,14 @@
   [c]
   (reset! !census c))
 
+(defonce !environments (atom nil))
+
+(defn set-environments!
+  "The server's latest view of its environments: {:canvas id :links [...]
+  :envs [{:id :about :census :history :strains :top ...}]}."
+  [v]
+  (reset! !environments v))
+
 (defn counts
   "For the browser tests: how many motes, organisms and portals are in the
   world, where each portal's mouth is, the portal traffic, and the errors
@@ -502,7 +510,8 @@
    'stop-all!    stop-timers!
    'read         read-edn
    'compile      compile-source
-   'census       (fn [] @!census)})
+   'census       (fn [] @!census)
+   'environments (fn [] @!environments)})
 
 (defn eval-pushed!
   "Evaluate code (text) in the running program's context, as the server

@@ -114,10 +114,28 @@ jobs:
             | jq -e '.result.isError == false and .result.structuredContent.food == true'
           mcp '{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"census","arguments":{"env":"reef"}}}' \
             | jq -e '.result.structuredContent.census.hosts > 0'
+          mcp '{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"show_on_canvas","arguments":{"env":"reef"}}}' \
+            | jq -e '.result.structuredContent.canvas == "reef"'
+          curl -fsS http://127.0.0.1:8080/api/environments | jq -e '.canvas == "reef"'
+          mcp '{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"remove_environment","arguments":{"id":"reef"}}}' \
+            | jq -e '.result.isError == false'
+          curl -fsS http://127.0.0.1:8080/api/environments | jq -e '.canvas == "home"'
           bash -n ../scripts/session-start.sh
           jq -e '.mcpServers.gensymbiosis.url == "http://127.0.0.1:8080/mcp"' ../.mcp.json
           # Drive the UI in headless Chrome: type, define, call, watch the log.
           (cd ../gensymbiosis-ui && BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN npm run e2e)
+          # Screenshots to look at without a browser (kept as the "screenshots"
+          # artifact). Not a check: a failure here doesn't fail the build.
+          (cd ../gensymbiosis-ui && BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN SHOTS=/tmp/shots node e2e/shots.mjs) \
+            || echo "::warning::the screenshots didn't all get taken"
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: /tmp/shots/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: A restart against XTDB keeps the genome, the world, the page, the portals and life
         env:

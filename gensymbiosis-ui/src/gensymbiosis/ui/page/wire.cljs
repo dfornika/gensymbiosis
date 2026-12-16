@@ -81,6 +81,9 @@
                   (engine/set-census! {:census  (cljs.reader/read-string (get m "census"))
                                        :history (cljs.reader/read-string (get m "history"))})
                   (catch :default _ nil))
+      "environments" (try
+                       (engine/set-environments! (cljs.reader/read-string (get m "view")))
+                       (catch :default _ nil))
       "reset"   (do (engine/reset-here!)
                     (console/add! :note "the server reset every page"))
       "result"  (do (when (seq (get m "out")) (console/add! :out (get m "out")))
@@ -163,6 +166,13 @@
 (defn remove-portal! [id] (with-token {:type "portal-remove" :id id}))
 
 (defn set-auto! [on?] (with-token {:type "portals-auto" :on (boolean on?)}))
+
+(defn show-on-canvas!
+  "Ask the server to show environment `id` on every canvas (token only)."
+  [id]
+  (if (authed?)
+    (send-json! {:type "canvas" :env id})
+    (do (console/add! :error "Enter the token at the top to change what the canvas shows.") nil)))
 
 (defn install!
   "Let the engine (and so the program) reach the server through this socket."

@@ -52,7 +52,7 @@
   (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"
            "list_starters" "load_starter" "habitat" "habitat_event" "set_world" "eval"
            "census" "wait" "strains" "sample" "organism" "express" "phylogeny" "release" "vaccinate" "cull" "life_params"
-           "environments" "environment" "define_environment" "link_environments" "remove_environment"}
+           "environments" "environment" "define_environment" "link_environments" "remove_environment" "show_on_canvas"}
          (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
 
 (deftest driving-the-genome
@@ -185,4 +185,8 @@
              (:links (ok "link_environments" {:from "home" :to "reef" :rate 0.5}))))
       (is (true? (:isError (tool c "link_environments" {:from "home" :to "atlantis" :rate 0.5}))))
       (is (true? (:isError (tool c "remove_environment" {:id "home"}))))
-      (is (true? (:removed (ok "remove_environment" {:id "reef"})))))))
+      (is (= {:canvas "reef"} (ok "show_on_canvas" {:env "reef"})))
+      (is (= "reef" (:canvas (ok "environments" {}))))
+      (is (true? (:isError (tool c "show_on_canvas" {:env "atlantis"}))))
+      (is (true? (:removed (ok "remove_environment" {:id "reef"}))))
+      (is (= "home" (:canvas (ok "environments" {}))) "removing it puts the canvas back on home"))))

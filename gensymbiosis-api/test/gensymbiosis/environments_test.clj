@@ -116,3 +116,42 @@
       (envs/reset-environments! es)
       (is (= #{"home" "marsh" "highlands"} (set (envs/ids es))))
       (is (zero? (:tick (world/census (envs/world-of es "marsh"))))))))
+
+(deftest the-canvas-and-the-view
+  (let [es       (envs/install-starters! (fresh))
+        attached (atom #{})
+        views    (atom [])]
+    (envs/on-canvas! es (fn [w on?] (swap! attached (if on? conj disj) w)))
+    (envs/on-view! es #(swap! views conj %))
+    (is (= "home" (envs/canvas es)))
+    (is (= #{(envs/world-of es "home")} @attached) "home is wired to the pages at the start")
+    (testing "pointing the canvas at another environment rewires it"
+      (is (= {:canvas "marsh"} (envs/set-canvas! es "marsh")))
+      (is (= #{(envs/world-of es "marsh")} @attached))
+      (is (= "marsh" (:canvas (last @views))) "and the pages hear about it")
+      (is (:error (envs/set-canvas! es "atlantis")))
+      (is (= "marsh" (envs/canvas es))))
+    (testing "the view has every environment, with its history and strains"
+      (dotimes [_ 5] (world/tick! (envs/world-of es "marsh")))
+      (let [{:keys [canvas envs links]} (envs/view es)
+            marsh (some #(when (= "marsh" (:id %)) %) envs)]
+        (is (= "marsh" canvas))
+        (is (= ["home" "highlands" "marsh"] (map :id envs)))
+        (is (= 4 (count links)))
+        (is (= 5 (count (:history marsh))))
+        (is (every? #(= 4 (count %)) (:history marsh)))
+        (is (nat-int? (:strains marsh)))
+        (is (every? (comp string? :genome) (:top marsh)))
+        (is (= (pr-str (envs/view es)) (pr-str (read-string (pr-str (envs/view es))))) "it survives EDN")))
+    (testing "it's saved"
+      (let [es2 (fresh)]
+        (envs/restore! es2 (read-string (pr-str (envs/saveable es))))
+        (is (= "marsh" (envs/canvas es2)))))
+    (testing "removing the canvas environment, or a reset, puts it back on home"
+      (envs/remove! es "marsh")
+      (is (= "home" (envs/canvas es)))
+      (is (= #{(envs/world-of es "home")} @attached))
+      (envs/set-canvas! es "highlands")
+      (envs/reset-environments! es)
+      (is (= "home" (envs/canvas es)))
+      (is (= #{(envs/world-of es "home")} @attached)))))

@@ -182,6 +182,13 @@
   []
   (envs/reset-environments! (sys :environments)))
 
+(defn show-on-canvas!
+  "Show environment `id` on the canvas pages: its census chart, and its
+  organisms coming and going through the portals. (show-on-canvas!
+  \"home\") goes back."
+  [id]
+  (envs/set-canvas! (sys :environments) id))
+
 (defn census-everywhere "The census of every environment, by id." []
   (into (sorted-map) (map (juxt :id :census)) (envs/describe (sys :environments))))
 
@@ -346,7 +353,7 @@
     remove-portal! connect! set-portal! throw! auto! census census-history
     organisms organism strains phylogeny express release! cull! vaccinate! life-params
     set-life-params! reset-life! environments environment in-env! census-everywhere
-    define-environment! link-environments! remove-environment! reset-environments!])
+    define-environment! link-environments! remove-environment! reset-environments! show-on-canvas!])
 
 (defn help
   "What you can call here, with what each does."

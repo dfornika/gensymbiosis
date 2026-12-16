@@ -101,6 +101,7 @@
     ;; EDN, not JSON objects: keys like "S" and "I" can look, to compiled
     ;; ClojureScript, like the hidden fields it marks its own types with.
     :census  {:type "census" :census (pr-str (:census msg)) :history (pr-str (:history msg))}
+    :environments {:type "environments" :view (pr-str (:view msg))}
     nil))
 
 (defn- over-rate? [rate]
@@ -111,7 +112,7 @@
 
 (defn ws-listener
   "A Ring WebSocket listener for one page."
-  [pg ps {:keys [enabled? token]}]
+  [pg ps es {:keys [enabled? token]}]
   (let [authed?  (atom false)
         watching (atom nil)
         rate     (atom {:second 0 :n 0})
@@ -122,6 +123,7 @@
          (reset! watching ch)
          (send-json! socket (program-message (page/program pg)))
          (when ps (send-json! socket (portals-message ps)))
+         (when es (send-json! socket (outgoing {:kind :environments :view (envs/view es)})))
          (a/go-loop []
            (let [[msg port] (a/alts! [ch (a/timeout ping-ms)])]
              (if (= port ch)
@@ -222,7 +224,13 @@
            "portals-auto"
            (gated (fn [] (portals/set-auto! ps (boolean (:on msg)))))
 
-           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, portal-add, portal-remove, portal-update or portals-auto"))))
+           "canvas"
+           (gated (fn []
+                    (if-not es
+                      (refuse "no environments on this server")
+                      (answer (envs/set-canvas! es (:env msg))))))
+
+           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
 
      :on-close
      (fn [_ _ _]
@@ -268,10 +276,11 @@
                                   :organisms (pr-str (world/organisms w :n 12))}}
                           {:status 404 :body {:error "no world"}}))}}]
      ["/api/environments"
-      {:get {:summary "Every environment, home first: about, params, census, links out"
+      {:get {:summary "Every environment, home first: about, params, census, links out; and which one the canvas shows"
              :handler (fn [_]
                         (if environments
-                          {:status 200 :body {:environments (envs/describe environments)}}
+                          {:status 200 :body {:environments (envs/describe environments)
+                                              :canvas       (envs/canvas environments)}}
                           {:status 404 :body {:error "no environments"}}))}}]
      ["/api/eval"
       {:post {:summary "Evaluate Clojure on the server (real eval: token only): {\"code\": \"...\"}"
@@ -285,5 +294,5 @@
        :middleware [[mcp-api/wrap-local-origin allowed-origins]]
        :get {:handler (fn [request]
                         (if (ws/upgrade-request? request)
-                          {::ws/listener (ws-listener page portals (:evolve config))}
+                          {::ws/listener (ws-listener page portals environments (:evolve config))}
                           {:status 400 :body {:error "expected a WebSocket upgrade"}}))}}]]))

@@ -1,0 +1,211 @@
+(ns gensymbiosis.ui.page.environments
+  "The Environments panel: every world on the server as a map, with the
+  links between them and organisms moving along them, and the one you pick
+  in detail. The server sends a view of them every second (see
+  gensymbiosis.environments/view); the canvas itself shows one of them,
+  home unless someone with the token points it at another."
+  (:require [clojure.string :as str]
+            [gensymbiosis.ui.page.code-view :as code-view]
+            [gensymbiosis.ui.page.engine :as engine]
+            [gensymbiosis.ui.page.wire :as wire]
+            [uix.core :as uix :refer [defui $]]))
+
+(def width 320)
+(def height 200)
+
+(def series
+  "The census lines: which column of a history row, its colour, its name."
+  [[0 "#66bb6a" "susceptible"] [1 "#ef5350" "infected"] [2 "#64b5f6" "recovered"] [3 "#ce93d8" "free viruses"]])
+
+(defn layout
+  "Where each environment sits on the map: home on the left, the rest
+  round it on an arc, in the order the server lists them."
+  [ids]
+  (let [others (vec (rest ids))
+        n      (count others)
+        cx 60 cy (/ height 2)]
+    (into {(first ids) [cx cy]}
+          (map-indexed
+           (fn [i id]
+             (let [spread (min (/ js/Math.PI 2.6) (* 0.35 n))
+                   a      (if (= 1 n) 0 (+ (- spread) (* i (/ (* 2 spread) (dec n)))))]
+               [id [(+ cx (* 190 (js/Math.cos a))) (+ cy (* 80 (js/Math.sin a)))]])))
+          others)))
+
+(defn radius [hosts] (+ 12 (* 2.2 (js/Math.sqrt (max 0 (or hosts 0))))))
+
+(defn infected-hue
+  "Green when nobody is infected, through amber to red when everyone is."
+  [{:keys [hosts I]}]
+  (let [f (if (pos? hosts) (/ I hosts) 0)]
+    (- 130 (* 130 (min 1 (* 1.6 f))))))
+
+(defn edge-path
+  "A gentle curve from one environment to another, bowed to one side so a
+  link back doesn't sit on top of it."
+  [[x1 y1] [x2 y2] r1 r2]
+  (let [dx (- x2 x1) dy (- y2 y1)
+        d  (max 1 (js/Math.hypot dx dy))
+        ux (/ dx d) uy (/ dy d)
+        sx (+ x1 (* ux r1)) sy (+ y1 (* uy r1))
+        ex (- x2 (* ux (+ r2 4))) ey (- y2 (* uy (+ r2 4)))
+        bow 18
+        mx (+ (/ (+ sx ex) 2) (* bow (- uy))) my (+ (/ (+ sy ey) 2) (* bow ux))]
+    (str "M" sx "," sy " Q" mx "," my " " ex "," ey)))
+
+(defn use-moves
+  "Pulses for the organisms that moved since the last view: each link whose
+  count went up gets one (up to three) for a moment."
+  [view]
+  (let [[pulses set-pulses!] (uix/use-state [])
+        last-moved (uix/use-ref nil)]
+    (uix/use-effect
+     (fn []
+       (let [now   (into {} (for [{:keys [from to moved]} (:links view)] [[from to] moved]))
+             prev  @last-moved
+             fresh (when prev
+                     (vec (for [[k n] now
+                                :let [d (- n (get prev k n))]
+                                :when (pos? d)
+                                i (range (min 3 d))]
+                            {:link k :key (str (random-uuid)) :delay (* i 0.25)})))]
+         (reset! last-moved now)
+         (when (seq fresh)
+           (set-pulses! fresh))
+         js/undefined))
+     [view])
+    pulses))
+
+(defui pulse
+  "An organism on its way along a link: a dot that runs the curve once.
+  The animations wait (begin indefinite) until it's on the page, since an
+  SVG animation's clock starts with the page, not with the element."
+  [{:keys [path delay]}]
+  (let [ref (uix/use-ref nil)]
+    (uix/use-effect
+     (fn []
+       (let [t (js/setTimeout
+                (fn []
+                  (when-let [^js el @ref]
+                    (doseq [^js a (array-seq (.querySelectorAll el "animate, animateMotion"))]
+                      (try (.beginElement a) (catch :default _ nil)))))
+                (* 1000 delay))]
+         #(js/clearTimeout t)))
+     [delay])
+    ($ :circle {:ref ref :r 3.5 :fill "#fff59d" :opacity 0 :class "env-pulse"}
+       ($ :animate {:attribute-name "opacity" :values "0;1;1;0" :dur "1s" :begin "indefinite" :fill "freeze"})
+       ($ :animateMotion {:dur "1s" :begin "indefinite" :fill "freeze" :path path}))))
+
+(defui sparkline [{:keys [history w h]}]
+  (let [rows (vec history)
+        top  (max 1 (reduce max 1 (map #(reduce max 1 %) rows)))
+        n    (count rows)
+        px   (fn [i] (* w (/ i (max 1 (dec n)))))
+        py   (fn [v] (- h (* (- h 2) (/ v top))))]
+    ($ :svg {:class "spark" :width w :height h :view-box (str "0 0 " w " " h) :aria-hidden true}
+       (when (> n 1)
+         (for [[k colour] series]
+           ($ :polyline {:key k :fill "none" :stroke colour :stroke-width 1.5
+                         :points (str/join " " (map-indexed (fn [i r] (str (px i) "," (py (nth r k)))) rows))}))))))
+
+(defui env-map [{:keys [view selected on-select]}]
+  (let [{:keys [envs links canvas]} view
+        ids    (mapv :id envs)
+        at     (layout ids)
+        by-id  (into {} (map (juxt :id identity)) envs)
+        r-of   #(radius (get-in by-id [% :census :hosts]))
+        pulses (use-moves view)]
+    ($ :svg {:class "env-map" :width "100%" :view-box (str "0 0 " width " " height)
+             :role "group" :aria-label "Environments map"}
+       ($ :defs
+          ($ :marker {:id "env-arrow" :view-box "0 0 10 10" :ref-x 8 :ref-y 5
+                      :marker-width 6 :marker-height 6 :orient "auto-start-reverse"}
+             ($ :path {:d "M0,0 L10,5 L0,10 z" :fill "#9aa4d6"})))
+       (for [{:keys [from to rate]} links
+             :when (and (at from) (at to))]
+         ($ :path {:key (str from ">" to) :id (str "env-link-" from "-" to)
+                   :d (edge-path (at from) (at to) (r-of from) (r-of to))
+                   :fill "none" :stroke "#9aa4d6" :stroke-opacity (+ 0.3 (* 0.7 (min 1 (* 8 rate))))
+                   :stroke-width (+ 1 (* 20 rate)) :marker-end "url(#env-arrow)"}))
+       (for [{[from to] :link :keys [key delay]} pulses
+             :when (and (at from) (at to))]
+         ($ pulse {:key key :delay delay :path (edge-path (at from) (at to) (r-of from) (r-of to))}))
+       (for [{:keys [id census]} envs
+             :let [[x y] (at id)
+                   r    (r-of id)
+                   sel? (= id selected)
+                   cv?  (= id canvas)]]
+         ($ :g {:key id :class (str "env-node" (when sel? " selected"))
+                :role "button" :tab-index 0 :aria-pressed sel?
+                :aria-label (str id ": " (:hosts census) " hosts, " (:I census) " infected"
+                                 (when cv? ", on the canvas"))
+                :on-click #(on-select id)
+                :on-key-down (fn [^js e] (when (#{"Enter" " "} (.-key e)) (.preventDefault e) (on-select id)))}
+            (when cv?
+              ($ :circle {:cx x :cy y :r (+ r 6) :fill "none" :stroke "#fff" :stroke-width 1.5 :stroke-dasharray "3 3"}))
+            ($ :circle {:cx x :cy y :r r
+                        :fill (str "hsl(" (infected-hue census) ", 70%, 45%)")
+                        :stroke (if sel? "#fff" "rgba(255,255,255,.35)") :stroke-width (if sel? 2.5 1)})
+            ($ :text {:x x :y (+ y 4) :text-anchor "middle" :class "env-count"} (:hosts census))
+            ($ :text {:x x :y (+ y r 13) :text-anchor "middle" :class "env-name"} id))))))
+
+(defn- pct [x] (str (js/Math.round (* 100 x)) "%"))
+
+(defui env-detail [{:keys [env view authed?]}]
+  (let [{:keys [id about census history strains top params food running]} env
+        {:keys [S I R viruses genes energy tick]} census
+        canvas (:canvas view)
+        outs   (filter #(= id (:from %)) (:links view))
+        ins    (filter #(= id (:to %)) (:links view))]
+    ($ :div {:class "env-detail" :data-testid "environment-detail"}
+       ($ :div {:class "env-head"}
+          ($ :strong id)
+          (when-not running ($ :span {:class "env-tag"} "paused"))
+          (if (= id canvas)
+            ($ :span {:class "env-tag" :data-testid "on-canvas"} "on the canvas")
+            ($ :button {:class "quiet small" :disabled (not authed?)
+                        :title (if authed? (str "Show " id " on every canvas")
+                                   "Enter the token at the top to change what the canvas shows")
+                        :on-click #(wire/show-on-canvas! id)}
+               "Show on canvas")))
+       (when about ($ :p {:class "env-about"} about))
+       ($ :div {:class "env-numbers"}
+          (for [[label v colour] [["S" S "#66bb6a"] ["I" I "#ef5350"] ["R" R "#64b5f6"] ["viruses" viruses "#ce93d8"]
+                                  ["strains" strains nil] ["genes" genes nil] ["energy" energy nil] ["tick" tick nil]]]
+            ($ :span {:key label}
+               ($ :b {:style (when colour {:color colour})} (str v))
+               " " label)))
+       ($ sparkline {:history history :w 290 :h 40})
+       (when (seq top)
+         ($ :div {:class "env-strains"}
+            ($ :div {:class "env-sub"} "Commonest strains")
+            (for [{:keys [genome share]} top]
+              ($ :div {:key genome :class "env-strain" :title genome}
+                 ($ :span {:class "share"} (pct share)) " " ($ :code genome)))))
+       ($ :div {:class "env-sub"}
+          (str (if food "Own food" "Default food (0 to 19)")
+               (when (seq params) (str "; overrides " (pr-str params)))))
+       (when (or (seq outs) (seq ins))
+         ($ :div {:class "env-links"}
+            (for [{:keys [from to rate moved]} (concat outs ins)]
+              ($ :div {:key (str from ">" to)}
+                 (str from " → " to ": " (pct rate) " a round, " moved " moved"))))))))
+
+(defui panel []
+  (let [view    (code-view/use-atom engine/!environments)
+        authed? (:authed? (code-view/use-atom wire/!wire))
+        [picked set-picked!] (uix/use-state nil)
+        ids      (set (map :id (:envs view)))
+        selected (if (ids picked) picked (:canvas view))
+        env      (some #(when (= selected (:id %)) %) (:envs view))]
+    ($ :section {:class "env-panel" :aria-label "Environments"}
+       ($ :div {:class "env-title"}
+          ($ :span "Environments")
+          (when view
+            ($ :span {:class "muted-light" :data-testid "canvas-env"}
+               (str "the canvas shows " (:canvas view)))))
+       (if-not view
+         ($ :p {:class "muted-light"} "Waiting for the server…")
+         ($ :<>
+            ($ env-map {:view view :selected selected :on-select set-picked!})
+            (when env ($ env-detail {:env env :view view :authed? authed?})))))))

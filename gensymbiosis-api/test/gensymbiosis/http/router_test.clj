@@ -56,6 +56,7 @@
     (is (= 200 status))
     (is (= ["home" "highlands" "marsh"] (map :id (:environments body))) "home and the starters")
     (is (every? (comp :hosts :census) (:environments body)))
+    (is (= "home" (:canvas body)) "the canvas shows home to start")
     (system/stop sys)))
 
 (deftest checking-the-token

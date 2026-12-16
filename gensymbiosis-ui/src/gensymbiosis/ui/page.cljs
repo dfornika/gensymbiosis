@@ -3,12 +3,14 @@
   the code view that shows (and changes) the program itself."
   (:require [gensymbiosis.ui.page.code-view :as code-view]
             [gensymbiosis.ui.page.engine :as engine]
+            [gensymbiosis.ui.page.environments :as environments]
             [gensymbiosis.ui.page.sound :as sound]
             [gensymbiosis.ui.page.stage :as stage]
             [gensymbiosis.ui.page.wire :as wire]
             [uix.core :as uix :refer [defui $]]))
 
 (def open-key "gensymbiosis-code-open")
+(def envs-key "gensymbiosis-environments-open")
 
 (def error-boundary
   "Catches a render error below it (say, a control the program made that
@@ -60,11 +62,13 @@
          message "● watching: the server didn't take the token"
          :else "● watching: enter the token to share edits"))))
 
-(defui toolbar [{:keys [code-open? set-code-open!]}]
+(defui toolbar [{:keys [code-open? set-code-open! envs-open? set-envs-open!]}]
   (let [[sound? set-sound!] (uix/use-state (sound/on?))]
     ($ :div {:class "page-toolbar"}
        ($ :button {:on-click #(set-code-open! (not code-open?)) :aria-pressed code-open?}
           (if code-open? "Hide code" "Code"))
+       ($ :button {:class "quiet" :on-click #(set-envs-open! (not envs-open?)) :aria-pressed envs-open?}
+          "Environments")
        ($ :button {:class "quiet"
                    :on-click (fn []
                                (if sound?
@@ -88,11 +92,18 @@
   (let [[code-open? set-open!] (uix/use-state #(= "true" (.getItem js/localStorage open-key)))
         set-code-open! (fn [v]
                          (.setItem js/localStorage open-key (str v))
-                         (set-open! v))]
+                         (set-open! v))
+        ;; Open unless someone closed it here.
+        [envs-open? set-envs!] (uix/use-state #(not= "false" (.getItem js/localStorage envs-key)))
+        set-envs-open! (fn [v]
+                         (.setItem js/localStorage envs-key (str v))
+                         (set-envs! v))]
     ($ error-boundary
        ($ :div {:class "page"}
           ($ :div {:class "page-main"}
-             ($ toolbar {:code-open? code-open? :set-code-open! set-code-open!})
+             ($ toolbar {:code-open? code-open? :set-code-open! set-code-open!
+                         :envs-open? envs-open? :set-envs-open! set-envs-open!})
              ($ stage/stage)
+             (when envs-open? ($ environments/panel))
              ($ controls-panel))
           ($ code-view/code-view {:open? code-open? :on-close #(set-code-open! false)})))))
