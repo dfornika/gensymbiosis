@@ -115,6 +115,16 @@
     (some-> (.getItem js/localStorage storage-key) cljs.reader/read-string vec not-empty)
     (catch :default _ nil)))
 
+(defn- realized
+  "A hook's result with its lazy parts (a lazy seq of shapes, or the :tx,
+  :notes and :throw of a map) made real, so an error in them is caught
+  here and lands on the cell, not in the browser console."
+  [r]
+  (cond
+    (map? r) (reduce-kv (fn [m k v] (if (seq? v) (assoc m k (vec v)) m)) r r)
+    (seq? r) (vec r)
+    :else    r))
+
 (defn- guarded
   "Call hook `k` with `args`. On an exception: put the error on the cell that
   owns `k`, fall back to the last good version, and return ::failed."
@@ -122,7 +132,7 @@
   (let [{:keys [live]} @!run]
     (if-let [f (get live k)]
       (try
-        (apply f args)
+        (realized (apply f args))
         (catch :default e
           (set-error! (get-in @!ui [:owners k] "?") (str (name k) " threw: " (program/describe-error e)))
           (swap! !run (fn [r] (assoc-in r [:live k] (get-in r [:good k]))))
@@ -328,7 +338,8 @@
 
 (defn counts
   "For the browser tests: how many motes, organisms and portals are in the
-  world, where each portal's mouth is, and the portal traffic."
+  world, where each portal's mouth is, the portal traffic, and the errors
+  showing on cells."
   []
   (merge
    @!traffic
@@ -339,7 +350,8 @@
       :where   (into {} (for [[id x y] (d/q '[:find ?id ?x ?y :where [?e :portal/id ?id]
                                               [?e :portal/x ?x] [?e :portal/y ?y]] @conn)]
                           [id [x y]]))}
-     {:motes 0 :organisms 0 :portals 0 :where {}})))
+     {:motes 0 :organisms 0 :portals 0 :where {}})
+   {:errors (vec (vals (:errors @!ui)))}))
 
 (defn frame!
   "One frame: step, then draw. Returns {:shapes [...] :notes [...]

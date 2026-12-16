@@ -164,6 +164,11 @@ try {
   await worldIn(watcher, (w) => w.emerged > 0, 'in every open page');
   // Hosts and viruses from the server's world come out of portals too.
   await worldIn(page, (w) => w.organisms > 0, "hosts and viruses come out of portals from the server's world", 45000);
+  await page.waitForTimeout(3000);
+  for (const [name, p] of [['this page', page], ['the other page', watcher]]) {
+    const cellErrors = await p.evaluate(() => Array.from(gensymbiosis.ui.page.stage.debug().errors));
+    check(cellErrors.length === 0, `and run there without errors on ${name}${cellErrors.length ? ': ' + cellErrors.join(' | ') : ''}`);
+  }
 
   await page.getByRole('tab', { name: 'portal list', exact: true }).click();
   await page.getByLabel('Portal kind').selectOption('split');
