@@ -143,6 +143,11 @@ try {
     await page.getByRole('group', { name: 'Family tree' }).waitFor({ timeout: 10000 });
     await page.waitForTimeout(300);
     await shot('08b-lab-tree', 'the marsh sample as a family tree');
+    await page.getByRole('button', { name: 'Run a tournament in marsh' }).click();
+    await page.getByTestId('tournament').waitFor({ timeout: 90000 });
+    await page.getByTestId('tournament').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await shot('08c-lab-tournament', 'the classic viruses and the worm duelling in a copy of the marsh');
   } catch (e) {
     console.log(`lab shots failed: ${e.message.split('\n')[0]}`);
   }
