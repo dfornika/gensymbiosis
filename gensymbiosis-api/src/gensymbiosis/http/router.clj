@@ -5,6 +5,7 @@
             [gensymbiosis.http.handlers :as handlers]
             [gensymbiosis.http.mcp-api :as mcp-api]
             [gensymbiosis.http.page-api :as page-api]
+            [gensymbiosis.http.lab-api :as lab-api]
             [muuntaja.core :as m]
             [reitit.coercion.malli :as malli]
             [reitit.openapi :as openapi]
@@ -34,6 +35,7 @@
    (concat (evolve-api/routes system)
            (habitat-api/routes system)
            (page-api/routes system)
+           (lab-api/routes system)
            (mcp-api/routes system))))
 
 (def base-middleware

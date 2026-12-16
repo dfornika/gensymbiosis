@@ -248,6 +248,19 @@ try {
   await page.waitForTimeout(2500);
   await sliderIs(page, 'Motes', (v) => v === '90', 'and stays stopped');
 
+  // The lab: pull organisms, put one on the bench, run the sandbox.
+  await page.getByRole('tab', { name: 'Lab' }).click();
+  const sample = page.getByRole('list', { name: 'Organisms pulled' });
+  await sample.getByRole('button').first().waitFor({ timeout: 15000 });
+  check(true, 'the lab pulls organisms from home');
+  await sample.getByRole('button').first().click();
+  await page.getByRole('table', { name: 'Genes' }).waitFor({ timeout: 10000 });
+  check(true, 'and takes one apart into genes');
+  await page.getByRole('button', { name: 'Try in sandbox' }).click();
+  await page.locator('.lab-chart svg').waitFor({ timeout: 20000 });
+  check(true, 'and runs it in the sandbox');
+  await page.getByRole('tab', { name: 'Canvas' }).click();
+
   check(errors.length === 0, `no errors in the browser console${errors.length ? ': ' + errors.join(' | ') : ''}`);
 } finally {
   await browser.close();

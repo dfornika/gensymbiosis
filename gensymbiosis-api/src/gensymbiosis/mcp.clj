@@ -12,6 +12,7 @@
             [gensymbiosis.life.cpu :as cpu]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.genes :as genes]
+            [gensymbiosis.life.lab :as lab]
             [gensymbiosis.playground :as playground]
             [gensymbiosis.starters :as starters]
             [gensymbiosis.store :as store]
@@ -217,6 +218,33 @@
                                :genome {:type "string" :description "Hex bytes, or EDN assembly or enzymes."}}}
     :annotations {:readOnlyHint true}}
 
+   {:name "search"
+    :description (str "Find organisms in the world like a genome, BLAST style: a random sample (up to n) is "
+                      "seeded on shared runs of four opcodes, then the best are lined up with Smith-Waterman "
+                      "(same byte 3, a synonym 2, same opcode family 0, else -2; gaps -3). Each hit has its "
+                      "score, the share of aligned bytes that are the same opcode, the Mash distance from the "
+                      "query's sketch, and the alignment (| same byte, : synonym, . same family).")
+    :inputSchema {:type "object"
+                  :properties {:id {:type "string" :description "Search with this organism's genome."}
+                               :genome {:type "string" :description "Or with this genome (hex, or EDN assembly)."}
+                               :kind {:type "string" :enum ["host" "virus"] :description "Default both."}
+                               :n {:type "integer" :minimum 1 :maximum 400 :description "How many to sample (default 200)."}
+                               :hits {:type "integer" :minimum 1 :maximum 20 :description "Default 5."}}}
+    :annotations {:readOnlyHint true}}
+
+   {:name "sandbox"
+    :description (str "Try a genome on the bench without touching the world: a host alone (the world's "
+                      "numbers, food and macros, no viruses), or five copies of a virus among a copy of the "
+                      "world's hosts. Runs up to 400 ticks and returns a census row every `every` ticks.")
+    :inputSchema {:type "object"
+                  :properties {:kind {:type "string" :enum ["host" "virus"]}
+                               :id {:type "string" :description "Use this organism's genome."}
+                               :genome {:type "string" :description "Or this genome (hex, or EDN assembly)."}
+                               :ticks {:type "integer" :minimum 1 :maximum 400 :description "Default 200."}
+                               :every {:type "integer" :minimum 1 :description "Default 20."}}
+                  :required ["kind"]}
+    :annotations {:readOnlyHint true}}
+
    {:name "phylogeny"
     :description (str "A family tree of living organisms in Newick: up to n hosts or viruses picked at "
                       "random, joined through their remembered ancestors. Branch lengths are in ticks; "
@@ -310,8 +338,8 @@
     :annotations {:destructiveHint true}}])
 
 (def ^:private life-tools
-  #{"census" "wait" "strains" "sample" "organism" "disassemble" "phylogeny" "release" "vaccinate" "cull"
-    "life_params"})
+  #{"census" "wait" "strains" "sample" "organism" "disassemble" "search" "sandbox" "phylogeny" "release"
+    "vaccinate" "cull" "life_params"})
 
 (def tools
   "The tools, with an optional `env` on every one that looks at or changes
@@ -391,7 +419,9 @@
     {:bytes    (dna/hex g)
      :length   (count g)
      :listing  (dna/listing g macros)
-     :genes    (mapv (fn [[a b]] {:from a :to b}) (dna/orfs g macros))
+     :genes    (mapv (fn [{:keys [from to function macro]}]
+                       (cond-> {:from from :to to :function function} macro (assoc :macro (str macro))))
+                     (lab/annotate g macros))
      :proteins (mapv pr-str proteins)
      :translation {:steps steps :spent spent?}
      :assembly (pr-str (dna/disassemble-asm g macros))}))
@@ -575,6 +605,50 @@
                                         {:byte (+ dna/macro-base id) :name (str name) :doc doc
                                          :holes (count (filter #{:_} (:bytes m)))})
                                       (sort-by key macros)))}))
+
+      ("search" "sandbox")
+      (if-let [w (:world ctx)]
+        (let [s       (world/state w)
+              macros  (world/macros s)
+              from-id (when-let [id (:id args)] (some-> (world/organism w (str id)) :genome vec))
+              {:keys [genome error]} (cond
+                                       from-id {:genome from-id}
+                                       (:id args) {:error (str "no organism " (pr-str (:id args)))}
+                                       (:genome args) (read-genome (:genome args) macros)
+                                       :else {:error "give an organism's id or a genome"})
+              kind    (case (:kind args) "host" :host "virus" :virus nil)]
+          (cond
+            error {:data {:error error} :error? true}
+
+            (= "search" tool-name)
+            (let [db   (world/organisms w :kind kind :n (max 1 (min 400 (or (:n args) 200))))
+                  qs   (lab/sketch genome)
+                  hits (lab/search genome (remove #(= (str (:id args)) (:id %)) db)
+                                   {:n (max 1 (min 20 (or (:hits args) 5)))})
+                  by-id (into {} (map (juxt :id identity)) db)]
+              {:data {:query {:length (count genome) :genes (count (dna/orfs genome macros))}
+                      :sampled (count db)
+                      :hits (mapv (fn [{:keys [id] :as h}]
+                                    (-> h
+                                        (update :kind #(some-> % name))
+                                        (update :state #(some-> % name))
+                                        (dissoc :hue)
+                                        (assoc :distance (lab/distance qs (lab/sketch (:genome (by-id id)))))))
+                                  hits)}})
+
+            (nil? kind) {:data {:error "kind is host or virus"} :error? true}
+
+            :else
+            (let [r     (world/sandbox s kind genome (:ticks args))
+                  every (max 1 (or (:every args) 20))
+                  rows  (:rows r)]
+              (if (:error r)
+                {:data r :error? true}
+                {:data (assoc r :kind (name kind)
+                              :rows (cond-> (vec (keep-indexed (fn [i r] (when (zero? (mod (inc i) every)) r)) rows))
+                                      (pos? (mod (count rows) every)) (conj (peek rows)))
+                              :proteins (mapv pr-str (:proteins r)))}))))
+        {:data {:error "no world"} :error? true})
 
       "phylogeny"
       (if-let [w (:world ctx)]

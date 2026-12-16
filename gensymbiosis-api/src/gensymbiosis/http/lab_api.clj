@@ -1,0 +1,62 @@
+(ns gensymbiosis.http.lab-api
+  "The repair bench's view of the worlds: pull organisms out, try a
+  genome in a sandbox, put one back. The analysis itself (annotation,
+  sketches, alignment, search) runs on the page, in
+  gensymbiosis.life.lab."
+  (:require [gensymbiosis.environments :as envs]
+            [gensymbiosis.http.evolve-api :as evolve-api]
+            [gensymbiosis.world :as world]))
+
+(defn- world-for [{:keys [environments] w :world} env]
+  (or (when environments (envs/world-of environments (when (seq env) env)))
+      (when (or (nil? env) (= "home" env)) w)))
+
+(defn- kind-of [k] (case (some-> k name) "host" :host "virus" :virus nil))
+
+(defn routes [{:keys [config] :as system}]
+  (let [gate (evolve-api/wrap-writes (:evolve config))
+        no-world {:status 404 :body {:error "no such environment"}}]
+    [["/api/lab/organisms"
+      {:get {:summary "A random sample of organisms from an environment (env, kind, n up to 200), with its macros, as EDN text in :edn"
+             :parameters {:query [:map [:env {:optional true} :string] [:kind {:optional true} :string]
+                                  [:n {:optional true} :int]]}
+             :handler (fn [req]
+                        (let [{:keys [env kind n]} (-> req :parameters :query)]
+                          (if-let [w (world-for system env)]
+                            {:status 200
+                             :body {:edn (pr-str {:organisms (world/organisms w :kind (kind-of kind)
+                                                                              :n (max 1 (min 200 (or n 40))))
+                                                  :macros (world/macros (world/state w))})}}
+                            no-world)))}}]
+     ["/api/lab/organism"
+      {:get {:summary "One organism by id, alive or lately dead, with its ancestors, as EDN text in :edn"
+             :parameters {:query [:map [:id :string] [:env {:optional true} :string]]}
+             :handler (fn [req]
+                        (let [{:keys [env id]} (-> req :parameters :query)]
+                          (if-let [w (world-for system env)]
+                            (if-let [o (world/organism w id)]
+                              {:status 200 :body {:edn (pr-str o)}}
+                              {:status 404 :body {:error (str "no organism " id)}})
+                            no-world)))}}]
+     ["/api/lab/sandbox"
+      {:post {:summary "Try a genome in a sandbox: a host alone, or a virus among a copy of the hosts"
+              :parameters {:body [:map [:genome :string] [:kind :string] [:env {:optional true} :string]
+                                  [:ticks {:optional true} :int]]}
+              :handler (fn [req]
+                         (let [{:keys [genome kind env ticks]} (-> req :parameters :body)]
+                           (if-let [w (world-for system env)]
+                             (let [r (world/sandbox (world/state w) (kind-of kind) genome ticks)]
+                               {:status (if (:error r) 400 200)
+                                :body (update r :proteins #(mapv pr-str %))})
+                             no-world)))}}]
+     ["/api/lab/release"
+      {:post {:summary "Put an organism made on the bench into an environment (token)"
+              :middleware [gate]
+              :parameters {:body [:map [:genome :string] [:kind :string] [:env {:optional true} :string]]}
+              :handler (fn [req]
+                         (let [{:keys [genome kind env]} (-> req :parameters :body)]
+                           (if-let [w (world-for system env)]
+                             (let [k (kind-of kind)
+                                   r (if k (world/release! w k genome) {:error "kind is host or virus"})]
+                               {:status (if (:error r) 400 200) :body r})
+                             no-world)))}}]]))

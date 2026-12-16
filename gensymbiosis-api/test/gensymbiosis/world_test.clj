@@ -121,9 +121,11 @@
       (is (every? (comp dna/byte-genome? :genome) (concat (vals (:hosts s)) (vals (:viruses s)))))
       (is (every? #(= (:proteins %) (dna/proteins (:genome %))) (vals (:hosts s)))))
     (testing "the starters have programs, receptors and bodies"
-      (let [h (some #(when (seq (get-in % [:traits :programs])) %) (vals (:hosts s)))]
-        (is (seq (get-in h [:traits :receptors])))
-        (is (seq (get-in h [:traits :parts])))))
+      ;; Seeds are mutated, so one host may have lost a gene: most keep them all.
+      (is (some #(and (seq (get-in % [:traits :programs]))
+                      (seq (get-in % [:traits :receptors]))
+                      (seq (get-in % [:traits :parts])))
+                (vals (:hosts s)))))
     (testing "saves keep the bytes, not the proteins"
       (let [saved (world/saveable s)]
         (is (not-any? :proteins (vals (:hosts saved))))
@@ -237,3 +239,17 @@
         (is (= :I (:state host)))
         (is (some #(= '(tag pos? :virion) %) (:proteins host))
             "the host's ribosome reads the virus's byte with the virus's macro")))))
+
+(deftest the-sandbox-leaves-the-world-alone
+  (let [w (world/create)
+        s (world/state w)
+        before (world/census w)
+        host (world/sandbox s :host (:tinker modules/host-genomes) 50)
+        virus (world/sandbox s :virus (:phage modules/virus-genomes) 50)]
+    (is (= 50 (count (:rows host))))
+    (is (seq (:proteins host)))
+    (is (zero? (nth (first (:rows host)) 6)) "no viruses with a host alone")
+    (is (= 50 (count (:rows virus))))
+    (is (= before (world/census w)) "the world didn't move")
+    (is (:error (world/sandbox s :host "(bogus" 10)))
+    (is (= world/max-sandbox-ticks (count (:rows (world/sandbox s :host (:tinker modules/host-genomes) 99999)))))))

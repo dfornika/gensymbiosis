@@ -72,6 +72,27 @@ try {
   await page.getByRole('log', { name: 'Console' }).locator('.entry.value').last().waitFor({ timeout: 15000 });
   await page.waitForTimeout(1000);
   await shot('05-code-view-server', 'the code view, server tab, after (census-everywhere)');
+
+  // The lab: pull from marsh, take the first robot apart, try it, search.
+  await page.getByRole('tab', { name: 'Lab' }).click();
+  await page.getByLabel('Environment', { exact: true }).selectOption('marsh');
+  const sample = page.getByRole('list', { name: 'Organisms pulled' });
+  await sample.getByRole('button').first().waitFor({ timeout: 15000 });
+  await sample.getByRole('button').first().click();
+  await page.getByRole('table', { name: 'Genes' }).waitFor({ timeout: 10000 });
+  await shot('06-lab-bench', 'the lab: a marsh organism on the bench, its genes annotated');
+  await page.getByRole('button', { name: 'Try in sandbox' }).click();
+  await page.locator('.lab-chart svg').waitFor({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Search sample' }).click();
+  await page.waitForTimeout(500);
+  await shot('07-lab-sandbox-search', 'the lab after a sandbox run and a search of the sample');
+  await page.getByLabel('Kind', { exact: true }).selectOption('virus');
+  await sample.getByRole('button').first().waitFor({ timeout: 15000 });
+  await sample.getByRole('button').first().click();
+  await page.getByRole('button', { name: 'Try in sandbox' }).click();
+  await page.waitForTimeout(3000);
+  await shot('08-lab-virus', 'a marsh virus on the bench, let loose in the sandbox');
+  await page.getByRole('tab', { name: 'Canvas' }).click();
 } finally {
   await browser.close();
 }

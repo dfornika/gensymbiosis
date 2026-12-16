@@ -1,0 +1,295 @@
+(ns gensymbiosis.ui.lab
+  "The repair bench: pull robots and viruses out of an environment, look
+  inside them (genes, what each is for, how close they are to each
+  other), change one, try it in a sandbox, and put it back.
+
+  The analysis runs here in the page with gensymbiosis.life.lab, the same
+  code the server has; the server lends the organisms, runs the sandbox
+  and does the release (which needs the token)."
+  (:require [cljs.reader :as reader]
+            [clojure.string :as str]
+            [gensymbiosis.life.dna :as dna]
+            [gensymbiosis.life.lab :as lab]
+            [gensymbiosis.life.sprites :as sprites]
+            [gensymbiosis.ui.api :as api]
+            [uix.core :as uix :refer [defui $]]))
+
+;; ---------------------------------------------------------------------------
+;; Talking to the server
+
+(defn- read-edn [{:keys [status body]}]
+  (if (= 200 status)
+    (reader/read-string (:edn body))
+    (throw (js/Error. (or (:error body) (str "status " status))))))
+
+(defn pull [env kind n]
+  (-> (api/request "GET" (str "/api/lab/organisms?env=" (js/encodeURIComponent env)
+                              (when (seq kind) (str "&kind=" kind)) "&n=" n))
+      (.then read-edn)))
+
+(defn run-sandbox [env kind genome ticks]
+  (api/request "POST" "/api/lab/sandbox"
+               {:body {:env env :kind kind :genome (pr-str genome) :ticks ticks}}))
+
+(defn release! [token env kind genome]
+  (api/request "POST" "/api/lab/release"
+               {:token token :body {:env env :kind kind :genome (pr-str genome)}}))
+
+;; ---------------------------------------------------------------------------
+;; Sprites as little pictures
+
+(def ^:private !thumbs (atom {}))
+
+(defn sprite-url
+  "A data URL for `sprite` ({:w :h :data :palette}), drawn one pixel per
+  cell; the img scales it up with nearest-neighbour."
+  [{:keys [w h data palette] :as sprite}]
+  (or (get @!thumbs sprite)
+      (let [canvas (js/document.createElement "canvas")
+            _      (set! (.-width canvas) w)
+            _      (set! (.-height canvas) h)
+            ctx    (.getContext canvas "2d")
+            img    (.createImageData ctx w h)
+            px     (.-data img)
+            pal    (vec palette)]
+        (dotimes [i (min (* w h) (count data))]
+          (let [k (nth data i)]
+            (when (pos? k)
+              (let [c (get pal (dec k) 0xff00ff) o (* 4 i)]
+                (aset px o (bit-and (bit-shift-right c 16) 255))
+                (aset px (+ o 1) (bit-and (bit-shift-right c 8) 255))
+                (aset px (+ o 2) (bit-and c 255))
+                (aset px (+ o 3) 255)))))
+        (.putImageData ctx img 0 0)
+        (let [url (.toDataURL canvas)]
+          (when (> (count @!thumbs) 600) (reset! !thumbs {}))
+          (swap! !thumbs assoc sprite url)
+          url))))
+
+(defui thumb [{:keys [organism size]}]
+  (let [s (sprites/of organism)]
+    ($ :img {:class "lab-thumb" :alt "" :src (sprite-url s)
+             :width (* size (:w s)) :height (* size (:h s))})))
+
+;; ---------------------------------------------------------------------------
+;; Genomes as text you can edit
+
+(defn genome-text
+  "Assembly, one instruction a line, that assembles back to `genome`."
+  [genome macros]
+  (str "[" (str/join "\n " (map pr-str (dna/disassemble-asm genome macros))) "]"))
+
+(defn read-text
+  "Bytes from the bench's text (assembly, hex, or bytes), or {:error ...}."
+  [text macros]
+  (let [g (dna/as-bytes text macros)]
+    (cond
+      (:error g) g
+      (> (count g) dna/max-bytes) {:error (str "a genome is at most " dna/max-bytes " bytes")}
+      :else g)))
+
+;; ---------------------------------------------------------------------------
+;; The sandbox as a chart
+
+(def chart-series
+  "Sandbox columns to draw: [column colour name]."
+  [["hosts" "#9e9e9e" "hosts"] ["I" "#ef5350" "infected"] ["latent" "#b066ff" "latent"]
+   ["viruses" "#ce93d8" "free viruses"] ["energy" "#ffb74d" "energy (avg)"]])
+
+(defui sandbox-chart [{:keys [result]}]
+  (let [{:keys [columns rows kind ticks]} result
+        idx   (into {} (map-indexed (fn [i c] [c i]) columns))
+        w 340 h 150 pad 4
+        top   (max 1 (apply max 1 (for [r rows [c] chart-series :let [i (idx c)] :when i] (nth r i 0))))
+        n     (max 1 (dec (count rows)))
+        pt    (fn [t v] (str (+ pad (* (- w (* 2 pad)) (/ t n))) "," (- h pad (* (- h (* 2 pad)) (/ v top)))))]
+    ($ :div {:class "lab-chart"}
+       ($ :svg {:width "100%" :viewBox (str "0 0 " w " " h) :role "img"
+                :aria-label (str "Sandbox run of a " (name kind) " for " ticks " ticks")}
+          ($ :rect {:x 0 :y 0 :width w :height h :fill "none" :stroke "var(--line)"})
+          (for [[c colour] chart-series
+                :let [i (idx c)]
+                :when i]
+            ($ :polyline {:key c :fill "none" :stroke colour :stroke-width 1.6
+                          :points (str/join " " (map-indexed (fn [t r] (pt t (nth r i 0))) rows))})))
+       ($ :div {:class "lab-legend"}
+          (for [[c colour label] chart-series :when (idx c)]
+            ($ :span {:key c} ($ :i {:style {:background colour}}) label))
+          ($ :span {:class "muted"} (str "top " (js/Math.round top)))))))
+
+(defn summary [{:keys [rows columns]}]
+  (let [idx  (into {} (map-indexed (fn [i c] [c i]) columns))
+        end  (peek rows)
+        at   (fn [c] (some-> (idx c) (#(nth end %))))
+        peak (fn [c] (apply max 0 (map #(nth % (idx c)) rows)))]
+    (when end
+      (str "after " (at "tick") " ticks: " (at "hosts") " hosts, " (at "I") " infected (most " (peak "I") "), "
+           (at "latent") " latent, " (at "viruses") " free viruses"))))
+
+;; ---------------------------------------------------------------------------
+;; The bench
+
+(defn- load-sample!
+  "Pull a sample into the bench's state."
+  [{:keys [env kind set-busy! set-sample! set-macros! set-status!]}]
+  (set-busy! true)
+  (-> (pull env kind 60)
+      (.then (fn [{:keys [organisms macros]}]
+               (set-sample! (vec (sort-by (comp - count :genome) organisms)))
+               (set-macros! macros)
+               (set-status! [:ok (str "Pulled " (count organisms) " from " env ".")])))
+      (.catch (fn [e] (set-status! [:bad (str "Couldn't pull: " (.-message e))])))
+      (.finally #(set-busy! false))))
+
+(defui sample-list [{:keys [sample selected on-select query]}]
+  (let [qs (when (and query (not (:error query))) (lab/sketch query))]
+    ($ :ul {:class "plain lab-sample" :aria-label "Organisms pulled"}
+       (for [{:keys [id kind state genome] :as o} sample
+             :let [d (when qs (lab/distance qs (lab/sketch genome)))]]
+         ($ :li {:key id :class (when (= id (:id selected)) "selected")}
+            ($ :button {:class "quiet lab-pick" :on-click #(on-select o)
+                        :aria-label (str "Pick " id)}
+               ($ thumb {:organism o :size 2})
+               ($ :span {:class "lab-id"} id)
+               ($ :span {:class "muted"} (str (name kind) (when state (str " " (name state)))
+                                              " · " (count genome) "b"))
+               (when d ($ :span {:class "lab-dist" :title "Mash distance from the genome on the bench"}
+                          (.toFixed d 2)))))))))
+
+(defui annotation [{:keys [genome macros]}]
+  (let [fs (uix/use-memo #(lab/annotate genome macros) [genome macros])]
+    ($ :table {:class "lab-genes" :aria-label "Genes"}
+       ($ :thead ($ :tr ($ :th "bytes") ($ :th "gene") ($ :th "what it makes")))
+       ($ :tbody
+          (if (empty? fs)
+            ($ :tr ($ :td {:col-span 3 :class "muted"} "No genes: these bytes make nothing."))
+            (for [{:keys [from to function proteins macro]} fs]
+              ($ :tr {:key from}
+                 ($ :td (str from "-" (dec to)))
+                 ($ :td (if macro (str "macro " macro) function))
+                 ($ :td ($ :code (str/join " " (map pr-str proteins)))))))))))
+
+(defui hits-view [{:keys [hits on-select sample]}]
+  ($ :div {:class "lab-hits"}
+     (if (empty? hits)
+       ($ :p {:class "muted"} "Nothing in the sample lines up with it.")
+       (for [{:keys [id score identity seeds alignment]} (take 6 hits)
+             :let [o (some #(when (= id (:id %)) %) sample)]]
+         ($ :div {:key id :class "lab-hit"}
+            ($ :div {:class "row"}
+               (when o ($ thumb {:organism o :size 2}))
+               ($ :button {:class "quiet small" :on-click #(when o (on-select o))} id)
+               ($ :span (str "score " score))
+               ($ :span {:class "muted"} (str (js/Math.round (* 100 identity)) "% same opcode · " seeds " seeds")))
+            ($ :pre {:class "lab-align"} alignment))))))
+
+(defui lab-view [{:keys [token]}]
+  (let [[envs set-envs!]       (uix/use-state ["home"])
+        [env set-env!]         (uix/use-state "home")
+        [kind set-kind!]       (uix/use-state "")
+        [sample set-sample!]   (uix/use-state [])
+        [macros set-macros!]   (uix/use-state dna/default-macros)
+        [selected set-sel!]    (uix/use-state nil)
+        [text set-text!]       (uix/use-state "")
+        [status set-status!]   (uix/use-state nil)
+        [result set-result!]   (uix/use-state nil)
+        [hits set-hits!]       (uix/use-state nil)
+        [busy? set-busy!]      (uix/use-state false)
+        my-macros              (merge macros (:macros selected))
+        genome                 (uix/use-memo #(when (seq text) (read-text text my-macros)) [text my-macros])
+        ok?                    (and genome (not (:error genome)))
+        edited?                (and ok? selected (not= genome (:genome selected)))
+        bench-kind             (name (or (:kind selected) :host))
+        pull!                  #(load-sample! {:env env :kind kind :set-busy! set-busy! :set-sample! set-sample!
+                                               :set-macros! set-macros! :set-status! set-status!})
+        pick!                  (fn [o]
+                                 (set-sel! o)
+                                 (set-text! (genome-text (:genome o) (merge macros (:macros o))))
+                                 (set-result! nil)
+                                 (set-hits! nil)
+                                 (set-status! nil))]
+    (uix/use-effect
+     (fn []
+       (-> (api/request "GET" "/api/environments")
+           (.then (fn [{:keys [status body]}]
+                    (when (= 200 status) (set-envs! (mapv :id (:environments body)))))))
+       js/undefined)
+     [])
+    (uix/use-effect
+     (fn []
+       (load-sample! {:env env :kind kind :set-busy! set-busy! :set-sample! set-sample!
+                      :set-macros! set-macros! :set-status! set-status!})
+       js/undefined)
+     [env kind])
+    ($ :main {:class "lab"}
+       ($ :section {:class "lab-left"}
+          ($ :h2 "Pull from")
+          ($ :div {:class "row"}
+             ($ :select {:aria-label "Environment" :value env :on-change #(set-env! (.. % -target -value))}
+                (for [e envs] ($ :option {:key e :value e} e)))
+             ($ :select {:aria-label "Kind" :value kind :on-change #(set-kind! (.. % -target -value))}
+                ($ :option {:value ""} "all")
+                ($ :option {:value "host"} "robots")
+                ($ :option {:value "virus"} "viruses"))
+             ($ :button {:class "quiet" :disabled busy? :on-click pull!} "Pull"))
+          ($ sample-list {:sample sample :selected selected :on-select pick! :query (when ok? genome)}))
+       ($ :section {:class "lab-bench"}
+          ($ :h2 "Bench")
+          (if-not selected
+            ($ :p {:class "muted"} "Pick a robot or a virus on the left to take it apart.")
+            ($ :<>
+               ($ :div {:class "lab-head"}
+                  ($ thumb {:organism (cond-> selected ok? (assoc :genome genome)) :size 5})
+                  ($ :div
+                     ($ :strong (:id selected))
+                     ($ :div {:class "muted"}
+                        (str (name (:kind selected)) " from " env
+                             (when (:parent selected) (str ", child of " (:parent selected)))
+                             (when (:provirus selected) ", carrying a provirus")))
+                     ($ :div (if ok?
+                               (str (count genome) " bytes" (when edited? " (edited)"))
+                               ($ :span {:class "bad"} (:error genome))))))
+               ($ :label {:for "lab-text"} "Firmware (assembly; hex or bytes work too)")
+               ($ :textarea {:id "lab-text" :class "lab-text" :value text :spell-check false
+                             :on-change #(set-text! (.. % -target -value))})
+               ($ :div {:class "row"}
+                  ($ :button {:disabled (or busy? (not ok?))
+                              :on-click (fn []
+                                          (set-busy! true)
+                                          (-> (run-sandbox env bench-kind genome 300)
+                                              (.then (fn [{:keys [status body]}]
+                                                       (if (= 200 status)
+                                                         (do (set-result! body) (set-status! nil))
+                                                         (set-status! [:bad (:error body)]))))
+                                              (.finally #(set-busy! false))))}
+                     "Try in sandbox")
+                  ($ :button {:class "quiet" :disabled (not ok?)
+                              :on-click #(set-hits! (lab/search genome sample {:n 8}))}
+                     "Search sample")
+                  ($ :button {:class "quiet" :disabled (not edited?)
+                              :on-click #(set-text! (genome-text (:genome selected) my-macros))}
+                     "Undo edits")
+                  ($ :span {:class "spacer"})
+                  ($ :button {:class "quiet" :disabled (or busy? (not ok?) (empty? token))
+                              :title (if (empty? token) "Needs the token" (str "Put this " bench-kind " into " env))
+                              :on-click (fn []
+                                          (-> (release! token env bench-kind genome)
+                                              (.then (fn [{:keys [status body]}]
+                                                       (set-status! (if (= 200 status)
+                                                                      [:ok (str "Released " (:id body) " into " env ".")]
+                                                                      [:bad (or (:error body) (str "status " status))]))))))}
+                     (str "Release into " env)))
+               (when status
+                 ($ :p {:class (name (first status)) :role "status"} (second status)))
+               (when ok? ($ annotation {:genome genome :macros my-macros})))))
+       ($ :section {:class "lab-right"}
+          ($ :h2 "Sandbox")
+          (if result
+            ($ :<>
+               ($ sandbox-chart {:result result})
+               ($ :p {:class "muted"} (summary result)))
+            ($ :p {:class "muted"} "A host goes in alone; a virus goes in among a copy of the environment's robots. Nothing leaves the sandbox."))
+          ($ :h2 {:style {:margin-top "1rem"}} "Search")
+          (if hits
+            ($ hits-view {:hits hits :on-select pick! :sample sample})
+            ($ :p {:class "muted"} "Search lines the bench's genome up against everything pulled, BLAST style: shared runs of four opcodes, then Smith-Waterman."))))))
