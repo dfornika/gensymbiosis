@@ -349,3 +349,19 @@
           (is (= ["sum"] (:solved (world/public p))))
           (is (pos? (:solvers (world/census paid))))
           (is (< 4.9 (- (:energy p) (:energy u)) 5.1) "the reward, and nothing else"))))))
+
+(deftest hungry-robots-can-have-wilder-children
+  (testing "no stress, no change"
+    (is (= 1.0 (world/stress-factor {:stress-mutation 4} {})))
+    (is (= 1.0 (world/stress-factor {:stress-mutation 0} {:stress 1.0}))))
+  (testing "stress multiplies the mutation rate, up to 1 + stress-mutation"
+    (is (= 3.0 (world/stress-factor {:stress-mutation 4} {:stress 0.5})))
+    (is (= 5.0 (world/stress-factor {:stress-mutation 4} {:stress 3.0}))))
+  (testing "stress builds in robots that go hungry"
+    (let [w (world/create)]
+      (world/set-params! w {:nutrients 0 :metabolism 0 :min-hosts 0})
+      (dotimes [_ 30] (world/tick! w))
+      (let [hs (vals (:hosts (world/state w)))]
+        (is (seq hs))
+        (is (every? #(> (:stress %) 0.5) hs) "after 30 ticks with no food")
+        (is (= (count hs) (:stressed (world/census w))))))))

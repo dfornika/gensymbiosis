@@ -107,6 +107,10 @@
                          ; Avida rewards logic tasks; 0 is no reward
    :reward-double  0     ; ... for m0 = twice the random byte (wrapping)
    :reward-sum     0     ; ... for m0 = food + clock (wrapping)
+   :stress-at      0.5   ; share of the numbers a robot takes that must be food, below which it's
+                         ; under stress (its essential variable out of bounds, as Ashby put it)
+   :stress-mutation 0    ; how much more a stressed robot's children mutate: up to 1 + this times
+                         ; as much, after a few dozen hungry ticks; 0 is no ultrastability
    :fit-bits       1     ; bits a coat may differ from a receptor and still fit: 0 is a lock and
                          ; key (endless cycling, the Red Queen), 4 any coat fits any receptor
    :pickup         0.1   ; chance a virion takes a host gene with it
@@ -387,6 +391,10 @@
                    (if (tolerant? p host) 0 (* virions (:virion-cost p))))]
     [(-> host
          (update :energy #(min (:max-energy p) (+ % gain (- cost))))
+         ;; Stress builds while energy is low and fades while it isn't.
+         (as-> h (update h :stress #(if (< food (* (:stress-at p 0.5) (max 1 (count batch))))
+                                      (+ 0.05 (* 0.95 (or % 0.0)))
+                                      (* 0.95 (or % 0.0)))))
          (assoc :fed food)
          (update :age inc))
      {:virions virions
@@ -423,11 +431,19 @@
   [host]
   (if-let [f (get-in host [:traits :fidelity])] (/ (- 8 f) 4.0) 1.0))
 
+(defn stress-factor
+  "How much more a host's genome changes as it's copied because it has
+  been hungry: Ashby's ultrastability from the bottom up, where an
+  essential variable out of bounds shakes the parameters (here, the
+  genes) until things settle. 1 when :stress-mutation is 0."
+  [p host]
+  (+ 1.0 (* (:stress-mutation p 0) (min 1.0 (:stress host 0.0)))))
+
 (defn- divide [p s host]
   (let [mate  (when (< (rand) (:mate p))
                 (some-> (vals (:hosts s)) seq rand-nth :genome))
         g     (cond-> (:genome host) mate (dna/crossover mate))
-        g     (dna/mutate g (* (:mutation p) (fidelity-factor host)))
+        g     (dna/mutate g (* (:mutation p) (fidelity-factor host) (stress-factor p host)))
         g     (if (empty? g) (:genome host) g)
         half  (/ (:energy host) 2.0)
         inf   (:infection host)
@@ -734,6 +750,8 @@
      :parasites (count (remove (comp lab/replicator? :proteins) (vals viruses)))
      ;; Robots whose firmware did a sum this tick (see `tasks`).
      :solvers (count (filter (comp seq :solved) hs))
+     ;; Robots under stress (see `stress-factor`), when it means anything.
+     :stressed (count (filter #(> (:stress % 0) 0.5) hs))
      :genes (avg (comp count :proteins)) :bytes (avg (comp count :genome)) :energy (avg :energy)}))
 
 (defn- bury
@@ -1037,7 +1055,8 @@
    :virus-mutation [0.1 0.25 0.5 1 2 4]
    :fit-bits       [0 1 2 3 4]
    :recovery       [0.01 0.02 0.04 0.08 0.16]
-   :virus-ttl      [5 15 30 60 120]})
+   :virus-ttl      [5 15 30 60 120]
+   :stress-mutation [0 1 2 4 8]})
 
 (defn sweep
   "Where does this world tip? For each value of setting `param` (at most
