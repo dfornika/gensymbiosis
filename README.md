@@ -571,6 +571,17 @@ the server's world, each with its sprite. Pick one and it's on the bench:
 - **Firmware:** its genome as assembly, one instruction a line, ready to
   edit (hex or a vector of bytes work too). The sprite and everything below
   follow your edits.
+- **Genome map:** the genome drawn the way a genome browser would: genes
+  as arrow blocks on a line, pointing the way the ribosome reads, coloured
+  by class (reproduction, coat or receptor, viral, timed, defence,
+  behaviour, body, metabolism, and learnt dream words left outside any
+  gene), with the gaps between them as bare line. Under it, one cell per
+  byte in hex, aligned to the genes: operand bytes are grey, a tick marks
+  where each instruction begins, and start and stop opcodes are boxed in
+  green and red (▶ and ■), so each open reading frame runs from a green box
+  to a red one. Pick a gene, or any byte, to see its assembly beside its
+  bytes, line by line; hovering a line lights up its bytes in the track.
+  There's one strand, so every arrow points right.
 - **Genes:** an ORF finder and annotator: each gene with its bytes, what it
   makes and what that's for (digestion, reproduction, movement, body,
   receptor, coat, integrase, a timed gene...).
@@ -588,7 +599,7 @@ the server's world, each with its sprite. Pick one and it's on the bench:
   energy over time. Nothing leaves the sandbox.
 - **Release into ...:** with the token, put it into that environment.
 
-The analysis is `gensymbiosis.life.lab` (`annotate`, `sketch`, `distance`,
+The analysis is `gensymbiosis.life.lab` (`annotate`, `genome-map`, `gene-class`, `sketch`, `distance`,
 `align`, `alignment-text`, `search`), shared by the page and the server. The
 server's side is `GET /api/lab/organisms`, `GET /api/lab/organism`, `POST
 /api/lab/sandbox` and `POST /api/lab/release` (token), and over MCP the

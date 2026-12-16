@@ -234,3 +234,64 @@
                       [h (/ (+ lo hi) 2)]])))
           [acc _] (walk {:rows 0 :leaves [] :lines []} tree)]
       (assoc (select-keys acc [:leaves :lines]) :height (:height tree)))))
+
+;; ---------------------------------------------------------------------------
+;; The genome map
+
+(def gene-classes
+  "The kinds of gene the map colours, in the order a gene's proteins are
+  checked: the first that fits names the gene."
+  [[:dream        "learnt word" "a macro the world dreamt up, outside any gene"]
+   [:timer        "timed"       "expressed on a timer"]
+   [:viral        "viral"       "integrase or virion production"]
+   [:entry        "coat / receptor" "how viruses get in"]
+   [:reproduction "reproduction" "division"]
+   [:defence      "defence"     "antivirus signatures, copy fidelity"]
+   [:behaviour    "behaviour"   "movement, rest, appetite, control programs"]
+   [:body         "body"        "body parts"]
+   [:metabolism   "metabolism"  "enzymes that digest food"]
+   [:other        "other"       "makes nothing recognisable"]])
+
+(defn- dream-name? [x] (str/starts-with? (str x) "dream"))
+
+(defn gene-class
+  "The class of an annotated gene ({:function :macro}), one of the keys of
+  `gene-classes`."
+  [{:keys [function macro]}]
+  (let [f   (str function)
+        has #(str/includes? f %)]
+    (cond
+      (and macro (dream-name? macro)) :dream
+      (str/starts-with? f "timed") :timer
+      (or (has "integrase") (has "virion")) :viral
+      (or (has "coat") (has "receptor")) :entry
+      (has "reproduction") :reproduction
+      (or (has "antivirus") (has "fidelity")) :defence
+      (or (has "movement") (has "rest") (has "appetite") (has "control")) :behaviour
+      (has "body") :body
+      (has "digestion") :metabolism
+      :else :other)))
+
+(defn genome-map
+  "What the lab's genome map draws for `bytes`:
+    :length  the number of bytes
+    :rows    one per instruction, as the ribosome decodes them: {:at :n
+             :hex :asm :gene :mark}, with :mark :start or :stop on those
+    :genes   annotate's genes, each with its :class, its :rows and how
+             many learnt (dream) words it holds (:dream-words)
+  Bind dna/*code* around it for a world's own genetic code."
+  ([bytes] (genome-map bytes dna/default-macros))
+  ([bytes macros]
+   (let [rows  (mapv (fn [{:keys [hex asm] :as r}]
+                       (assoc r :n (count (str/split hex #" "))
+                              :mark (case asm start :start stop :stop nil)))
+                     (dna/disassemble bytes macros))
+         words (fn [rs] (count (filter #(and (seq? (:asm %)) (= 'macro (first (:asm %)))
+                                             (dream-name? (second (:asm %))))
+                                       rs)))]
+     {:length (count bytes)
+      :rows   rows
+      :genes  (mapv (fn [{:keys [from to] :as g}]
+                      (let [rs (filterv #(and (<= from (:at %)) (< (:at %) to)) rows)]
+                        (assoc g :class (gene-class g) :rows rs :dream-words (words rs))))
+                    (annotate bytes macros))})))
