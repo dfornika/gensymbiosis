@@ -36,6 +36,18 @@ try {
   await page.screenshot({ path: `${dir}/01b-canvas-home-close.png`, clip: { x: 240, y: 160, width: 480, height: 300 } });
   console.log('shot - 01b-canvas-home-close: a close look at the home station');
 
+  // Let marsh's viruses steal CPU (see README, Cycle theft), so the panel shows it.
+  try {
+    const r = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+                             params: { name: 'life_params', arguments: { env: 'marsh', changes: { 'cycle-theft': 0.5 } } } }),
+    });
+    console.log(`cycle theft in marsh: ${r.status}`);
+  } catch (e) {
+    console.log(`cycle theft not set: ${e.message}`);
+  }
   await pick('marsh');
   await page.waitForTimeout(1500);
   await shot('02-panel-marsh', 'marsh picked in the panel');

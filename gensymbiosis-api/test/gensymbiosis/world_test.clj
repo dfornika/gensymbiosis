@@ -382,3 +382,24 @@
         (is (seq hs))
         (is (every? #(> (:stress %) 0.5) hs) "after 30 ticks with no food")
         (is (= (count hs) (:stressed (world/census w))))))))
+
+(deftest viruses-can-steal-cycles
+  (let [p {:cpu-budget 64 :cycle-theft 0.5}
+        long-one {:infection {:genes (vec (repeat dna/max-virus-bytes 1))}}
+        short-one {:infection {:genes (vec (repeat (quot dna/max-virus-bytes 4) 1))}}]
+    (testing "nothing is taken from a healthy robot, or when theft is off"
+      (is (zero? (world/theft p {})))
+      (is (zero? (world/theft (assoc p :cycle-theft 0) long-one))))
+    (testing "a longer virus takes more"
+      (is (= 32 (world/theft p long-one)))
+      (is (= 8 (world/theft p short-one)))
+      (is (= 64 (world/theft (assoc p :cycle-theft 5) long-one)) "never more than the whole budget")))
+  (testing "the census says how much is taken, only when theft is on"
+    (let [w (world/create)]
+      (world/tick! w)
+      (is (nil? (:theft (world/census w))))
+      (world/set-params! w {:cycle-theft 0.5})
+      (world/tick! w)
+      (let [c (world/census w)]
+        (is (<= 0.0 (:theft c) 0.5))
+        (is (number? (:virus-bytes c)))))))
