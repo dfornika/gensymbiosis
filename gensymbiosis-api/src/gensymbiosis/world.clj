@@ -195,7 +195,10 @@
 
 (defn- add-organism [s {:keys [kind] :as o}]
   (let [[id s] (if (:id o) [(:id o) s] (next-id s kind))
-        o      (read-organism s (assoc o :id id))
+        o      (cond->> (read-organism s (assoc o :id id))
+                 ;; Newborns switch their timed genes on from birth, as a
+                 ;; restored world would.
+                 (= kind :host) (express-timers s))
         s      (cond-> s
                  (and (id-number id) (>= (id-number id) (:next s))) (assoc :next (inc (id-number id))))]
     (-> s
