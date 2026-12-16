@@ -239,6 +239,34 @@
       (is (not (:on (:audit (sv/report (fresh))))))
       (is (get-in (read-string (pr-str (envs/saveable es))) [:watch :audit :on])))))
 
+(deftest coordination-stops-gates-flapping
+  (let [es (fresh)
+        flaps #(get-in (sv/report es) [:coordination %])]
+    (testing "without it, a gate shut and opened at once is a flap"
+      (is (:did (sv/intervene! es {:do :close-gate :from "marsh" :to "home"} :controller)))
+      (is (:did (sv/intervene! es {:do :open-gate :from "marsh" :to "home"} :controller)))
+      (is (= 1 (flaps :flaps)))
+      (is (zero? (flaps :damped))))
+    (is (= {:on true :hold 5} (sv/set-coordination! es {:on true :hold 5})))
+    (testing "with it, the controller has to wait"
+      (rounds es 6)
+      (is (:did (sv/intervene! es {:do :close-gate :from "marsh" :to "home"} :controller)) "the last change was long enough ago")
+      (let [r (sv/intervene! es {:do :open-gate :from "marsh" :to "home"} :controller)]
+        (is (re-find #"holds for 5" (:error r))))
+      (is (= 1 (flaps :damped)))
+      (is (= 1 (flaps :flaps)) "nothing changed, so no new flap")
+      (is (re-find #"coordination" (:setup (sv/report es)))))
+    (testing "a hand isn't held"
+      (is (:did (sv/intervene! es {:do :open-gate :from "marsh" :to "home"})))
+      (is (= 2 (flaps :flaps))))
+    (testing "and after the hold the controller can act again"
+      (rounds es 5)
+      (is (:did (sv/intervene! es {:do :close-gate :from "marsh" :to "home"} :controller)))
+      (sv/intervene! es {:do :open-gate :from "marsh" :to "home"}))
+    (testing "off by default and saved"
+      (is (not (:on (:coordination (sv/report (fresh))))))
+      (is (get-in (read-string (pr-str (envs/saveable es))) [:watch :coordination :on])))))
+
 (deftest a-deep-scan-costs-robots-and-sees-sleepers
   (let [es (fresh)
         home (envs/world-of es "home")

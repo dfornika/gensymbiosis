@@ -101,6 +101,14 @@
 ;; than replacing them.
 (def default-audit {:on false :every 10 :cost 2.0})
 
+(def default-coordination
+  "Beer's System 2, coordination: with it on, a gate the controller has just
+  shut, opened or throttled holds for :hold rounds before the controller
+  may change it again, which damps flapping. A hand on the panel isn't held."
+  {:on false :hold 10})
+
+(def ^:private gate-actions #{:close-gate :open-gate :throttle})
+
 (def history-size 240)
 (def log-size 60)
 (def max-actions-per-round 4)
@@ -174,6 +182,7 @@
    :algedonic default-algedonic
    :alarms 0
    :audit default-audit
+   :coordination default-coordination
    :controller {:mode :off :source default-controller-source :knobs default-knobs
                 :ultrastable default-ultrastable :steps 0 :out 0 :error nil}})
 
@@ -410,6 +419,25 @@
                           (number? every) (assoc :every (long (clamp [1 100] every)))
                           (number? cost) (assoc :cost (double (clamp [0 20] cost))))))))
 
+(defn set-coordination!
+  "Turn coordination (see `default-coordination`) on or off, and set how
+  many rounds a gate holds (1-100)."
+  [es {:keys [on hold]}]
+  (:coordination
+   (swap-watch! es update :coordination
+                (fn [c] (cond-> (merge default-coordination c)
+                          (some? on) (assoc :on (boolean on))
+                          (number? hold) (assoc :hold (long (clamp [1 100] hold))))))))
+
+(defn- held
+  "If coordination is on and the gate `a` acts on changed fewer than :hold
+  rounds ago, how many rounds ago. Otherwise nil."
+  [w a]
+  (let [{:keys [on hold]} (merge default-coordination (:coordination w))
+        at (get-in w [:gate-at [(:from a) (:to a)]])]
+    (when (and on at (gate-actions (:do a)) (< (- (:round w) at) hold))
+      (- (:round w) at))))
+
 (defn- audit!
   "With the audits on, every :every rounds: count one world picked at
   random, if the budget allows, and file the count as a result."
@@ -565,10 +593,19 @@
      (if (:error a)
        a
        (let [cost ((costs (:do a)) a)
-             w    (watch es)]
-         (if (> cost (get-in w [:budget :points]))
+             w    (watch es)
+             ago  (when (= :controller by) (held w a))]
+         (cond
+           ago
+           (do (swap-watch! es update :damped (fnil inc 0))
+               {:error (str "coordination: the gate from " (:from a) " to " (:to a) " changed " ago
+                            " rounds ago and holds for " (get-in w [:coordination :hold]))})
+
+           (> cost (get-in w [:budget :points]))
            {:error (str "not enough budget: " (name (:do a)) " costs " (format "%.1f" (double cost))
                         ", there are " (format "%.1f" (double (get-in w [:budget :points]))))}
+
+           :else
            (let [r (act! es w a)]
              (if (:error r)
                r
@@ -579,6 +616,13 @@
                                             (:opened r) (update :closed dissoc (:opened r))
                                             (:locked r) (assoc-in [:locks (:locked r)] {:until (:until r) :contact (:contact r)})
                                             (:patched r) (assoc-in [:patched-at (:env a)] (:round w))
+                                            ;; A flap: a gate changed again soon after its last change.
+                                            (and (gate-actions (:do a))
+                                                 (some->> (get-in w [:gate-at [(:from a) (:to a)]])
+                                                          (- (:round w))
+                                                          (> (get-in w [:coordination :hold] (:hold default-coordination)))))
+                                            (update :flaps (fnil inc 0))
+                                            (gate-actions (:do a)) (assoc-in [:gate-at [(:from a) (:to a)]] (:round w))
                                             (:samples r) (update-in [:results (:env a)] conj-last history-size
                                                                     {:round (:round w) :sampled (:scanned r)
                                                                      :positive (:positive r) :latent (:latent r)
@@ -637,7 +681,8 @@
                     (get-in w [:algedonic :on]) (conj "pain")
                     (and (get-in w [:algedonic :on]) (get-in w [:algedonic :escalate])) (conj "escalate")
                     (= :leaky (:patch w)) (conj "leaky")
-                    (get-in w [:audit :on]) (conj "audits"))))
+                    (get-in w [:audit :on]) (conj "audits")
+                    (get-in w [:coordination :on]) (conj "coordination"))))
 
 (defn- keep-score [w]
   (let [now (keep #(second (last (val %))) (:truth w))]
@@ -788,6 +833,7 @@
                         :escalations (:escalations w 0))
       :audit (assoc (merge default-audit (:audit w)) :audits (:audits w 0)
                     :off (when (pos? (:audits w 0)) (r3 (/ (:audit-off w 0.0) (:audits w)))))
+      :coordination (assoc (merge default-coordination (:coordination w)) :flaps (:flaps w 0) :damped (:damped w 0))
       :budget (update (:budget w) :points r3)
       :spent (r3 (:spent w))
       :envs (vec (for [id (ordered-ids es)
@@ -853,7 +899,7 @@
   source is evaluated again)."
   [es saved]
   (when (map? saved)
-    (swap-watch! es (fn [w] (-> (merge w (select-keys saved [:scheme :fog :budget :closed :patch :awareness :algedonic :audit]))
+    (swap-watch! es (fn [w] (-> (merge w (select-keys saved [:scheme :fog :budget :closed :patch :awareness :algedonic :audit :coordination]))
                                 (update :controller merge (:controller saved)))))
     (swap! control-fns dissoc es)
     (control-fn es))

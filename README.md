@@ -760,6 +760,26 @@ and the worlds held about 140 robots rather than 146-172. Locking worlds
 that weren't hurting cost robots and bought nothing. A world that keeps
 hurting probably needs a patch, not more lockdown.
 
+## Coordination
+
+Beer's System 2 is coordination: it damps the oscillation between parts
+that each act sensibly on their own. Here the parts are the gates. Tick
+**Coordinate gates** on the Monitor and a gate the controller has just
+shut, opened or throttled holds for 10 rounds before the controller may
+change it again; the controller's attempts in that time are refused and
+counted as held back. A change you make by hand on the panel isn't held.
+Whether coordination is on or not, the knobs line counts gate flaps: a
+gate changed again within 10 rounds of its last change.
+
+It's off by default, because there was little to damp. In three paired
+runs of 500 rounds, the rules controller flapped a gate 1 or 2 times per
+run (its gates shut above 45% and open below 15%, which is already a wide
+gap), and the ultrastable controller never did. With coordination on, the
+ultrastable controller was held back 35 to 325 times, mostly from
+reopening gates, and the mean infected share was 0.11-0.18 against
+0.06-0.16 without. A controller you write yourself, with a narrow gap
+between shutting and opening, is where it should earn its keep.
+
 ## Random audits
 
 Beer's System 3* is the sporadic audit: now and then the centre goes and
