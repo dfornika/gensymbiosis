@@ -1,0 +1,560 @@
+(ns gensymbiosis.surveillance
+  "Network monitoring: watching the environments only through samples,
+  and acting on what the samples say.
+
+  Every round (half a second, the migration step) each environment's robots are sampled at
+  random (`:rate`, the chance per robot); each sample is read (infected
+  or not, and the firmware of what's infecting it) and the result comes
+  back `:delay` rounds later. Estimates of prevalence come from the last
+  `:window` rounds of results, so they're noisy and late, and that lag is
+  the point: control through a delay is what makes feedback loops swing.
+
+  Interventions cost points from a budget that refills each round:
+
+    :signature   an antivirus signature update: a share of an
+                 environment's robots learn a strain (`world/vaccinate!`)
+    :close-gate  shut a link between two environments (remembered, so
+    :throttle    :open-gate puts it back); throttle cuts it to a fraction
+    :open-gate
+    :lockdown    cut contact in an environment to a fraction for a while
+
+  A controller can do this by itself. It's a small Clojure namespace,
+  gensymbiosis.control, that anyone with the token can rewrite while it
+  runs, defining (control observation knobs) -> actions. In `:rules`
+  mode it runs with the knobs as set; in `:ultrastable` mode it is
+  wrapped in Ashby's homeostat: when the essential variable (the worst
+  estimated prevalence) stays past its limit for `:patience` rounds, the
+  knobs are drawn again at random, a step of the uniselector, until a
+  setting is found that keeps it in bounds.
+
+  With fog on, the pages see the environments only through these
+  estimates (see `through-fog`)."
+  (:require [clojure.tools.logging :as log]
+            [gensymbiosis.environments :as envs]
+            [gensymbiosis.life.dna :as dna]
+            [gensymbiosis.world :as world]))
+
+;; ---------------------------------------------------------------------------
+;; Settings
+
+(def default-scheme
+  {:rate 0.05     ; chance a robot is sampled each round
+   :delay 8       ; rounds before a sample's result comes back
+   :window 10     ; rounds of results an estimate is made from
+   :max-per-round 24})
+
+(def scheme-limits
+  {:rate [0 1] :delay [0 120] :window [1 60] :max-per-round [1 200]})
+
+(def default-knobs
+  "What the default controller reads: the prevalence that raises the
+  alarm, the share a signature update reaches, the prevalence that shuts
+  the gates out, and the one that locks a place down."
+  {:alarm 0.3 :share 0.3 :gate-at 0.45 :lockdown-at 0.6})
+
+(def knob-ranges
+  "Where the uniselector draws knobs from."
+  {:alarm [0.05 0.6] :share [0.05 0.8] :gate-at [0.1 0.9] :lockdown-at [0.2 1.0]})
+
+(def default-ultrastable {:limit 0.35 :patience 15})
+
+(def costs
+  "What each intervention costs, as a function of the action."
+  {:signature  (fn [{:keys [share]}] (+ 2.0 (* 20.0 share)))
+   :close-gate (constantly 3.0)
+   :throttle   (constantly 1.0)
+   :open-gate  (constantly 0.0)
+   :lockdown   (fn [{:keys [factor rounds]}] (* 0.5 rounds (- 1.0 factor)))})
+
+(def default-budget {:points 40.0 :income 1.0 :cap 200.0})
+
+(def history-size 240)
+(def log-size 60)
+(def max-actions-per-round 4)
+(def control-timeout-ms 200)
+(def define-timeout-ms 2000)
+(def max-source-chars 20000)
+
+(def default-controller-source
+  ";; The controller. Each round, if a mode is on, (control observation knobs)
+;; is called and returns actions to take. The observation:
+;;   {:round n :budget points
+;;    :envs {\"marsh\" {:estimate 0.4      ; share of samples infected (nil: none yet)
+;;                     :sampled 31        ; samples the estimate is made from
+;;                     :trend 0.05        ; change over the window
+;;                     :top \"0a 1b ...\"   ; the commonest strain seen, as hex
+;;                     :links [{:to \"home\" :rate 0.05}]
+;;                     :locked? false}}
+;;    :closed [{:from \"marsh\" :to \"home\"}]}
+;; Actions are maps:
+;;   {:do :signature :env \"marsh\" :strain hex :share 0.3}
+;;   {:do :close-gate :from \"marsh\" :to \"home\"}  {:do :open-gate ...}
+;;   {:do :throttle :from \"marsh\" :to \"home\" :factor 0.2}
+;;   {:do :lockdown :env \"marsh\" :factor 0.3 :rounds 20}
+;; Each costs points (see the panel); one the budget can't pay is skipped.
+
+(defn control [{:keys [envs closed]} {:keys [alarm share gate-at lockdown-at]}]
+  (concat
+   ;; Patch the commonest strain where it's spreading.
+   (for [[id {:keys [estimate top]}] envs
+         :when (and estimate top (> estimate alarm))]
+     {:do :signature :env id :strain top :share share})
+   ;; Shut the gates out of a bad place...
+   (for [[id {:keys [estimate links]}] envs
+         :when (and estimate (> estimate gate-at))
+         {:keys [to rate]} links
+         :when (pos? rate)]
+     {:do :close-gate :from id :to to})
+   ;; ...and open them once it's calmer.
+   (for [{:keys [from to]} closed
+         :let [e (get-in envs [from :estimate])]
+         :when (and e (< e (/ alarm 2)))]
+     {:do :open-gate :from from :to to})
+   ;; Lock down a place that's past saving by other means.
+   (for [[id {:keys [estimate locked?]}] envs
+         :when (and estimate (> estimate lockdown-at) (not locked?))]
+     {:do :lockdown :env id :factor 0.3 :rounds 20})))
+")
+
+;; ---------------------------------------------------------------------------
+;; State: kept in the environments' state, under :watch, so it's saved
+;; with them. The controller's function lives beside it.
+
+(defn- fresh []
+  {:round 0
+   :scheme default-scheme
+   :fog false
+   :budget default-budget
+   :pending []
+   :results {}       ; env -> [{:round :sampled :positive :latent :strains {hex n}}]
+   :truth {}         ; env -> [[round prevalence]]
+   :estimates {}     ; env -> [[round estimate]]
+   :closed {}        ; [from to] -> the rate it had
+   :locks {}         ; env -> {:until round :contact the contact it had}
+   :log []
+   :spent 0.0
+   :controller {:mode :off :source default-controller-source :knobs default-knobs
+                :ultrastable default-ultrastable :steps 0 :out 0 :error nil}})
+
+(defonce ^:private control-fns (atom {}))
+
+(defn- watch [es] (or (:watch @(:state es)) (fresh)))
+
+(defn- swap-watch! [es f & args]
+  (:watch (swap! (:state es) (fn [s] (assoc s :watch (apply f (or (:watch s) (fresh)) args))))))
+
+(defn- clamp [[lo hi] x] (max lo (min hi x)))
+
+(defn- ordered-ids [es] (let [ids (envs/ids es)] (cons envs/home (sort (remove #{envs/home} ids)))))
+
+(defn- r3 [x] (some-> x double (* 1000) Math/round (/ 1000.0)))
+
+(defn- conj-last [v n x] (let [v (conj (vec v) x)] (if (> (count v) n) (subvec v (- (count v) n)) v)))
+
+;; ---------------------------------------------------------------------------
+;; The controller's namespace
+
+(def control-ns 'gensymbiosis.control)
+
+(defn- evaluate [source]
+  (remove-ns control-ns)
+  (let [n (create-ns control-ns)]
+    (envs/with-timeout define-timeout-ms
+      (fn []
+        (binding [*ns* n]
+          (refer 'clojure.core)
+          (alias 'str 'clojure.string)
+          (alias 'dna 'gensymbiosis.life.dna)
+          (doseq [f (envs/read-forms source)] (eval f)))))
+    (some-> (ns-resolve n 'control) var-get)))
+
+(defn define-controller!
+  "Rewrite the controller from `source`, which must define (control
+  observation knobs). Returns the controller's settings, or {:error ...};
+  on an error the old controller stays."
+  [es source]
+  (cond
+    (not (string? source)) {:error "source must be text"}
+    (> (count source) max-source-chars) {:error (str "source is longer than " max-source-chars " characters")}
+    :else
+    (let [r (try (let [f (evaluate source)]
+                   (if (fn? f) {:fn f} {:error "the source should define (defn control [observation knobs] ...)"}))
+                 (catch Throwable t {:error (str (.getSimpleName (class t)) ": " (ex-message t))}))]
+      (if (:error r)
+        (do (try (evaluate (get-in (watch es) [:controller :source]))
+                 (catch Throwable _ nil))
+            r)
+        (do (swap! control-fns assoc es (:fn r))
+            (:controller (swap-watch! es assoc-in [:controller :source] source)))))))
+
+(defn- control-fn [es]
+  (or (get @control-fns es)
+      (let [f (try (evaluate (get-in (watch es) [:controller :source] default-controller-source))
+                   (catch Throwable t (log/warn t "the saved controller doesn't load; using the default")
+                     (evaluate default-controller-source)))]
+        (swap! control-fns assoc es f)
+        f)))
+
+;; ---------------------------------------------------------------------------
+;; Settings
+
+(defn set-scheme!
+  "Change the sampling scheme (any of :rate :delay :window
+  :max-per-round). -> the scheme, or {:error ...}"
+  [es changes]
+  (let [bad (remove (fn [[k v]] (and (scheme-limits k) (number? v))) changes)]
+    (if (seq bad)
+      {:error (str "unknown settings or values that aren't numbers: " (pr-str (into {} bad))
+                   "; the scheme has " (pr-str (sort (keys scheme-limits))))}
+      (:scheme (swap-watch! es update :scheme
+                            (fn [sc] (reduce (fn [sc [k v]]
+                                               (assoc sc k (cond-> (clamp (scheme-limits k) v)
+                                                             (not= k :rate) long)))
+                                             sc changes)))))))
+
+(defn set-controller!
+  "Change the controller's mode (:off :rules :ultrastable), its knobs, or
+  the ultrastable limit and patience. -> its settings, or {:error ...}"
+  [es {:keys [mode knobs ultrastable]}]
+  (let [mode (some-> mode name keyword)]
+    (cond
+      (and mode (not (#{:off :rules :ultrastable} mode))) {:error "mode is off, rules or ultrastable"}
+      (and knobs (not (every? (fn [[k v]] (and (knob-ranges k) (number? v))) knobs)))
+      {:error (str "knobs are " (pr-str (sort (keys knob-ranges))) ", numbers")}
+      :else
+      (:controller
+       (swap-watch! es update :controller
+                    (fn [c] (cond-> c
+                              mode (assoc :mode mode :out 0)
+                              knobs (update :knobs merge (into {} (for [[k v] knobs] [k (clamp (knob-ranges k) v)])))
+                              ultrastable (update :ultrastable merge
+                                                  (cond-> {}
+                                                    (number? (:limit ultrastable)) (assoc :limit (clamp [0 1] (:limit ultrastable)))
+                                                    (number? (:patience ultrastable)) (assoc :patience (long (clamp [1 600] (:patience ultrastable))))))
+                              mode (assoc :error nil))))))))
+
+(defn set-fog!
+  "With fog on, pages see the environments only through surveillance."
+  [es on?]
+  (:fog (swap-watch! es assoc :fog (boolean on?))))
+
+(defn set-budget! [es {:keys [income points]}]
+  (:budget (swap-watch! es update :budget
+                        (fn [b] (cond-> b
+                                  (number? income) (assoc :income (double (clamp [0 50] income)))
+                                  (number? points) (assoc :points (double (clamp [0 (:cap b)] points))))))))
+
+;; ---------------------------------------------------------------------------
+;; Estimates
+
+(defn estimate
+  "Share of samples infected over the last `window` rounds of results for
+  `env`, with how many samples, or nil when there are none."
+  [w env]
+  (let [rs (take-last (get-in w [:scheme :window]) (get-in w [:results env]))
+        n  (reduce + (map :sampled rs))]
+    (when (pos? n)
+      {:estimate (/ (reduce + (map :positive rs)) (double n))
+       :sampled n
+       :latent (reduce + (map :latent rs))
+       :strains (apply merge-with + (map :strains rs))})))
+
+(defn- trend [w env]
+  (let [es (take-last (get-in w [:scheme :window]) (get-in w [:estimates env]))]
+    (when (>= (count es) 2) (- (second (last es)) (second (first es))))))
+
+(defn- top-strain [strains] (some->> strains seq (apply max-key val) key))
+
+(defn observation
+  "What the controller sees."
+  [es]
+  (let [w     (watch es)
+        links (envs/links es)]
+    {:round  (:round w)
+     :budget (get-in w [:budget :points])
+     :envs   (into {} (for [id (envs/ids es)
+                            :let [e (estimate w id)]]
+                        [id {:estimate (r3 (:estimate e))
+                             :sampled (:sampled e 0)
+                             :trend (r3 (trend w id))
+                             :top (top-strain (:strains e))
+                             :links (vec (for [{:keys [from to rate]} links :when (= from id)] {:to to :rate rate}))
+                             :locked? (contains? (:locks w) id)}]))
+     :closed (vec (for [[[f t] _] (:closed w)] {:from f :to t}))}))
+
+;; ---------------------------------------------------------------------------
+;; Interventions
+
+(defn- note [w entry] (update w :log conj-last log-size (assoc entry :round (:round w))))
+
+(defn- action-of
+  "An action from data (keywords or strings), normalized, or {:error ...}."
+  [a]
+  (let [kind (some-> (or (:do a) (get a "do")) name keyword)
+        num  (fn [k d] (let [v (get a k d)] (if (number? v) (double v) d)))]
+    (case kind
+      :signature  (if (and (string? (:env a)) (string? (:strain a)))
+                    {:do kind :env (:env a) :strain (:strain a) :share (clamp [0.01 1] (num :share 0.3))}
+                    {:error "a signature needs :env and :strain (hex)"})
+      (:close-gate :open-gate) (if (and (string? (:from a)) (string? (:to a)))
+                                 {:do kind :from (:from a) :to (:to a)}
+                                 {:error "a gate needs :from and :to"})
+      :throttle   (if (and (string? (:from a)) (string? (:to a)))
+                    {:do kind :from (:from a) :to (:to a) :factor (clamp [0 1] (num :factor 0.2))}
+                    {:error "a throttle needs :from and :to"})
+      :lockdown   (if (string? (:env a))
+                    {:do kind :env (:env a) :factor (clamp [0 1] (num :factor 0.3))
+                     :rounds (long (clamp [1 300] (num :rounds 20)))}
+                    {:error "a lockdown needs :env"})
+      {:error (str "unknown action " (pr-str (or (:do a) (get a "do")))
+                   "; actions are signature, close-gate, open-gate, throttle and lockdown")})))
+
+(defn- link-rate [es from to]
+  (some #(when (and (= from (:from %)) (= to (:to %))) (:rate %)) (envs/links es)))
+
+(defn- act!
+  "Carry out a checked action in the worlds. -> a short result, or {:error ...}"
+  [es w {kind :do :keys [env strain share from to factor rounds]}]
+  (case kind
+    :signature (if-let [wo (envs/world-of es env)]
+                 (if (dna/parse-hex strain)
+                   (let [n (world/vaccinate! wo strain share)]
+                     (if (map? n) n {:patched n}))
+                   {:error "the strain should be hex bytes"})
+                 {:error (str "no environment " env)})
+    :close-gate (let [r (or (get-in w [:closed [from to]]) (link-rate es from to))]
+                  (cond (nil? r) {:error (str "no link from " from " to " to)}
+                        :else (do (envs/link! es from to 0) {:closed [from to] :restore r})))
+    :throttle (let [r (or (get-in w [:closed [from to]]) (link-rate es from to))]
+                (if (nil? r)
+                  {:error (str "no link from " from " to " to)}
+                  (do (envs/link! es from to (* r factor)) {:throttled [from to] :restore r})))
+    :open-gate (if-let [r (get-in w [:closed [from to]])]
+                 (do (envs/link! es from to r) {:opened [from to]})
+                 {:error (str "the gate from " from " to " to " isn't shut")})
+    :lockdown (if-let [wo (envs/world-of es env)]
+                (let [c (or (get-in w [:locks env :contact]) (:contact (world/params wo)))]
+                  (world/set-params! wo {:contact (* c factor)})
+                  {:locked env :contact c :until (+ (:round w) rounds)})
+                {:error (str "no environment " env)})))
+
+(defn intervene!
+  "Take an action (see the namespace doc), paying for it. `by` says who
+  (:hand or :controller). -> {:did ... :cost ... :budget ...} or {:error ...}"
+  ([es action] (intervene! es action :hand))
+  ([es action by]
+   (let [a (action-of action)]
+     (if (:error a)
+       a
+       (let [cost ((costs (:do a)) a)
+             w    (watch es)]
+         (if (> cost (get-in w [:budget :points]))
+           {:error (str "not enough budget: " (name (:do a)) " costs " (format "%.1f" (double cost))
+                        ", there are " (format "%.1f" (double (get-in w [:budget :points]))))}
+           (let [r (act! es w a)]
+             (if (:error r)
+               r
+               (let [w (swap-watch! es
+                                    (fn [w]
+                                      (-> (cond-> w
+                                            (:restore r) (assoc-in [:closed (:closed r (:throttled r))] (:restore r))
+                                            (:opened r) (update :closed dissoc (:opened r))
+                                            (:locked r) (assoc-in [:locks (:locked r)] {:until (:until r) :contact (:contact r)}))
+                                          (update-in [:budget :points] - cost)
+                                          (update :spent + cost)
+                                          (note (assoc a :by by :cost cost :result (dissoc r :restore :contact))))))]
+                 {:did a :cost cost :budget (get-in w [:budget :points]) :result (dissoc r :restore :contact)})))))))))
+
+;; ---------------------------------------------------------------------------
+;; A round
+
+(defn- sample-env [w id wo]
+  (let [{:keys [rate max-per-round delay]} (:scheme w)
+        hosts (vals (:hosts (world/state wo)))
+        picked (take max-per-round (filter (fn [_] (< (rand) rate)) (shuffle (vec hosts))))]
+    (for [h picked]
+      {:env id :ready (+ (:round w) delay) :taken (:round w)
+       :positive (boolean (:infection h))
+       :latent (boolean (:provirus h))
+       :strain (some-> h :infection :genes vec dna/hex)})))
+
+(defn- collect-results [w]
+  (let [{ready true waiting false} (group-by #(<= (:ready %) (:round w)) (:pending w))
+        by-env (group-by :env ready)]
+    (reduce (fn [w id]
+              (let [ss (get by-env id [])]
+                (update-in w [:results id] conj-last history-size
+                           {:round (:round w) :sampled (count ss)
+                            :positive (count (filter :positive ss))
+                            :latent (count (filter :latent ss))
+                            :strains (frequencies (keep :strain ss))})))
+            (assoc w :pending (vec waiting))
+            (distinct (concat (keys (:results w)) (keys by-env))))))
+
+(defn- record-truth-and-estimates [w es]
+  (reduce (fn [w id]
+            (let [c (world/census (envs/world-of es id))
+                  e (estimate w id)]
+              (cond-> (update-in w [:truth id] conj-last history-size
+                                 [(:round w) (if (pos? (:hosts c)) (/ (:I c) (double (:hosts c))) 0.0)])
+                e (update-in [:estimates id] conj-last history-size [(:round w) (:estimate e)]))))
+          w (envs/ids es)))
+
+(defn- lift-locks! [es]
+  (let [w (watch es)]
+    (doseq [[id {:keys [until contact]}] (:locks w)
+            :when (>= (:round w) until)]
+      (when-let [wo (envs/world-of es id)]
+        (world/set-params! wo {:contact contact}))
+      (swap-watch! es (fn [w] (-> w (update :locks dissoc id) (note {:do :lockdown-lifted :env id :by :clock})))))))
+
+(defn- run-controller! [es]
+  (let [{{:keys [mode knobs]} :controller} (watch es)]
+    (when (#{:rules :ultrastable} mode)
+      (let [f   (control-fn es)
+            obs (observation es)
+            acts (try (vec (take max-actions-per-round
+                                 (envs/with-timeout control-timeout-ms #(doall (f obs knobs)))))
+                      (catch Throwable t
+                        (swap-watch! es assoc-in [:controller :error] (str (.getSimpleName (class t)) ": " (ex-message t)))
+                        nil))]
+        (when (and acts (not (every? map? acts)))
+          (swap-watch! es assoc-in [:controller :error] "control should return maps, like {:do :signature ...}"))
+        (doseq [a acts :when (map? a)]
+          (let [r (intervene! es a :controller)]
+            (when (:error r) (swap-watch! es assoc-in [:controller :last-skipped] (:error r)))))
+        (when (= :ultrastable mode)
+          ;; The essential variable: the worst estimate anywhere.
+          (let [worst (reduce max 0 (keep :estimate (vals (:envs obs))))]
+            (swap-watch! es
+                         (fn [w]
+                           (let [{:keys [limit patience]} (get-in w [:controller :ultrastable])
+                                 out (if (> worst limit) (inc (get-in w [:controller :out] 0)) 0)]
+                             (if (>= out patience)
+                               (let [ks (into {} (for [[k [lo hi]] knob-ranges] [k (+ lo (rand (- hi lo)))]))]
+                                 (-> w
+                                     (assoc-in [:controller :knobs] ks)
+                                     (assoc-in [:controller :out] 0)
+                                     (update-in [:controller :steps] inc)
+                                     (note {:do :uniselector-step :by :ultrastable
+                                            :knobs (update-vals ks #(/ (Math/round (* 100.0 %)) 100.0))})))
+                               (assoc-in w [:controller :out] out)))))))))))
+
+(defn round!
+  "One round: pay the income, take samples, deliver the results that are
+  due, keep score, lift locks that are over, and let the controller act."
+  [es]
+  (let [ids (envs/ids es)]
+    (swap-watch! es (fn [w]
+                      (let [w (-> w
+                                  (update :round inc)
+                                  (update :budget (fn [{:keys [points income cap] :as b}]
+                                                    (assoc b :points (min cap (+ points income))))))
+                            new (mapcat #(when-let [wo (envs/world-of es %)] (sample-env w % wo)) ids)]
+                        (-> w
+                            (update :pending into new)
+                            collect-results
+                            (record-truth-and-estimates es)
+                            ;; Forget environments that have gone.
+                            (update :results select-keys ids)
+                            (update :truth select-keys ids)
+                            (update :estimates select-keys ids)))))
+    (lift-locks! es)
+    (try (run-controller! es)
+         (catch Throwable t (log/warn t "the controller failed")))
+    nil))
+
+;; ---------------------------------------------------------------------------
+;; Looking
+
+
+(defn report
+  "The monitoring centre's view: the scheme, the budget, per environment
+  the estimate (and, unless `hide-truth?`, the truth) now and lately, what's
+  in flight, gates and locks, the controller and the log."
+  ([es] (report es (:fog (watch es))))
+  ([es hide-truth?]
+   (let [w (watch es)
+         points 60
+         in-flight (frequencies (map :env (:pending w)))]
+     {:round (:round w)
+      :scheme (:scheme w)
+      :fog (:fog w)
+      :budget (update (:budget w) :points r3)
+      :spent (r3 (:spent w))
+      :envs (vec (for [id (ordered-ids es)
+                       :let [e (estimate w id)
+                             lag (get-in w [:scheme :delay])]]
+                   (cond-> {:id id
+                            :estimate (r3 (:estimate e))
+                            :sampled (:sampled e 0)
+                            :latent (:latent e 0)
+                            :in-flight (in-flight id 0)
+                            :lag lag
+                            :strains (vec (for [[hex n] (take 3 (sort-by (comp - val) (:strains e)))]
+                                            {:strain hex :seen n :proteins (pr-str (dna/proteins (dna/parse-hex hex)))}))
+                            :estimates (mapv (fn [[r x]] [r (r3 x)]) (take-last points (get-in w [:estimates id])))
+                            :locked (some-> (get-in w [:locks id]) :until)}
+                     (not hide-truth?)
+                     (assoc :truth (r3 (second (last (get-in w [:truth id]))))
+                            :truths (mapv (fn [[r x]] [r (r3 x)]) (take-last points (get-in w [:truth id])))
+                            :error (when e (r3 (- (:estimate e) (second (or (last (get-in w [:truth id])) [0 0])))))))))
+      :closed (vec (for [[[f t] r] (:closed w)] {:from f :to t :rate r}))
+      :links (envs/links es)
+      :costs {:signature "2 + 20 x share" :close-gate 3 :throttle 1 :open-gate 0
+              :lockdown "0.5 x rounds x (1 - factor)"}
+      :controller (dissoc (:controller w) :source)
+      :log (vec (reverse (:log w)))})))
+
+(defn controller-source [es] (get-in (watch es) [:controller :source]))
+
+(defn through-fog
+  "A view of the environments (see environments/view) as the pages may see
+  it: with fog on, each environment's census, history and strains are
+  replaced by what surveillance says."
+  [es view]
+  (let [w (watch es)]
+    (if-not (:fog w)
+      view
+      (assoc view
+             :fog true
+             :envs (mapv (fn [{:keys [id] :as v}]
+                           (let [e (estimate w id)]
+                             (-> v
+                                 (dissoc :census :history :top :strains)
+                                 (assoc :estimate (r3 (:estimate e)) :sampled (:sampled e 0)
+                                        :lag (get-in w [:scheme :delay])
+                                        :estimates (mapv (comp r3 second) (take-last 60 (get-in w [:estimates id])))
+                                        :seen (count (:strains e))))))
+                         (:envs view))))))
+
+;; ---------------------------------------------------------------------------
+;; Saving
+
+(defn restore!
+  "Put back saved settings (environments/saveable keeps them under
+  :watch): scheme, fog, budget, shut gates and the controller (whose
+  source is evaluated again)."
+  [es saved]
+  (when (map? saved)
+    (swap-watch! es (fn [w] (-> (merge w (select-keys saved [:scheme :fog :budget :closed]))
+                                (update :controller merge (:controller saved)))))
+    (swap! control-fns dissoc es)
+    (control-fn es))
+  es)
+
+(defn reset-watch!
+  "Back to the default scheme, budget and controller; reopen shut gates
+  and lift locks."
+  [es]
+  (let [w (watch es)]
+    (doseq [[[f t] r] (:closed w)] (envs/link! es f t r))
+    (doseq [[id {:keys [contact]}] (:locks w)]
+      (some-> (envs/world-of es id) (world/set-params! {:contact contact}))))
+  (swap! (:state es) assoc :watch (fresh))
+  (swap! control-fns dissoc es)
+  (report es))
+
+(defn describe-scheme [s]
+  (str "sampling " (Math/round (* 100.0 (:rate s))) "% of robots a round, results "
+       (:delay s) " rounds late, estimates over " (:window s) " rounds"))

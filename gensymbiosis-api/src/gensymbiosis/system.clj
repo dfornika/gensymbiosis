@@ -8,6 +8,7 @@
             [gensymbiosis.config :as config]
             [gensymbiosis.db :as db]
             [gensymbiosis.environments :as environments]
+            [gensymbiosis.surveillance :as surveillance]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.journal :as journal]
@@ -66,9 +67,10 @@
   (portals/on-intake! ps (fn [portal-id organisms]
                            (some-> (environments/world-of es (environments/canvas es))
                                    (world/arrive! portal-id organisms))))
+  (environments/on-round! es #(surveillance/round! es))
   (environments/on-view! es (fn [v]
                               (when (page/watched? pg)
-                                (page/emit! pg {:kind :environments :view v}))))
+                                (page/emit! pg {:kind :environments :view (surveillance/through-fog es v)}))))
   es)
 
 (defn- open-journal
@@ -101,7 +103,8 @@
                  (environments/define! environments/home environments/home-source)
                  (connect-environments! pg ps))
         jnl    (open-journal (:db config) genome hab pg ps w es)]
-    (when-not (:restored? @(:state es))
+    (if (:restored? @(:state es))
+      (surveillance/restore! es (:watch-saved @(:state es)))
       (environments/install-starters! es))
     (-> {:config     config
          :store      (store/create (:store config))

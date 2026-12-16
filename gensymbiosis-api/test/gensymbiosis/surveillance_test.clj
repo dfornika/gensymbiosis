@@ -1,0 +1,128 @@
+(ns gensymbiosis.surveillance-test
+  "Watching the environments through samples, and acting on them."
+  (:require [clojure.test :refer [deftest is testing]]
+            [gensymbiosis.environments :as envs]
+            [gensymbiosis.surveillance :as sv]
+            [gensymbiosis.world :as world]))
+
+(defn- fresh []
+  (doto (envs/create (world/create))
+    (envs/define! envs/home envs/home-source)
+    (envs/install-starters!)))
+
+(defn- rounds [es n] (dotimes [_ n] (sv/round! es)) (sv/report es))
+
+(defn- env-of [r id] (some #(when (= id (:id %)) %) (:envs r)))
+
+(deftest samples-come-back-late
+  (let [es (fresh)]
+    (sv/set-scheme! es {:rate 0.5 :delay 5})
+    (let [r (rounds es 4)]
+      (is (every? (comp nil? :estimate) (:envs r)) "nothing back before the delay")
+      (is (every? (comp pos? :in-flight) (:envs r))))
+    (let [r (rounds es 3)
+          home (env-of r "home")]
+      (is (number? (:estimate home)))
+      (is (pos? (:sampled home)))
+      (is (<= 0 (:estimate home) 1))
+      (is (number? (:truth home)) "without fog the truth is there too")
+      (is (seq (:estimates home))))
+    (testing "fog hides the truth"
+      (sv/set-fog! es true)
+      (let [r (sv/report es)]
+        (is (:fog r))
+        (is (not-any? :truth (:envs r))))
+      (let [v (sv/through-fog es (envs/view es))]
+        (is (:fog v))
+        (is (not-any? :census (:envs v)))
+        (is (every? #(contains? % :estimate) (:envs v)))))))
+
+(deftest interventions-cost-and-act
+  (let [es (fresh)]
+    (testing "a gate shut and opened again"
+      (let [before (some #(when (= ["marsh" "home"] [(:from %) (:to %)]) (:rate %)) (envs/links es))
+            r (sv/intervene! es {:do :close-gate :from "marsh" :to "home"})]
+        (is (= 3.0 (:cost r)))
+        (is (not-any? #(= ["marsh" "home"] [(:from %) (:to %)]) (envs/links es)) "the link is gone")
+        (is (= [{:from "marsh" :to "home" :rate before}] (:closed (sv/report es))))
+        (sv/intervene! es {:do :open-gate :from "marsh" :to "home"})
+        (is (= before (some #(when (= ["marsh" "home"] [(:from %) (:to %)]) (:rate %)) (envs/links es))))
+        (is (empty? (:closed (sv/report es))))))
+    (testing "a lockdown cuts contact, and lifts"
+      (let [w (envs/world-of es "marsh")
+            c (:contact (world/params w))]
+        (is (:did (sv/intervene! es {:do :lockdown :env "marsh" :factor 0.5 :rounds 2})))
+        (is (= (* 0.5 c) (:contact (world/params w))))
+        (rounds es 3)
+        (is (= c (:contact (world/params w))))))
+    (testing "a signature update patches robots"
+      (let [strain (-> (world/state (envs/world-of es "marsh")) :viruses vals first :genome
+                       gensymbiosis.life.dna/hex)
+            r (sv/intervene! es {:do :signature :env "marsh" :strain strain :share 0.5})]
+        (is (pos? (get-in r [:result :patched])))))
+    (testing "the budget limits what can be done"
+      (sv/set-budget! es {:points 1})
+      (is (re-find #"not enough budget" (:error (sv/intervene! es {:do :close-gate :from "home" :to "marsh"})))))
+    (testing "bad actions say so"
+      (is (:error (sv/intervene! es {:do :nuke})))
+      (is (:error (sv/intervene! es {:do :close-gate :from "home" :to "nowhere"}))))
+    (is (seq (:log (sv/report es))))))
+
+(deftest the-controller-acts-by-itself
+  (let [es (fresh)]
+    (sv/set-scheme! es {:rate 1 :delay 0 :window 2})
+    (testing "with an alarm of nearly nothing it patches everywhere it sees a strain"
+      (sv/set-controller! es {:mode :rules :knobs {:alarm 0.05 :gate-at 0.9 :lockdown-at 1.0}})
+      (sv/set-budget! es {:income 50})
+      (doseq [id ["home" "marsh"]] (let [w (envs/world-of es id)] (dotimes [_ 60] (world/tick! w))))
+      (rounds es 6)
+      (is (nil? (get-in (sv/report es) [:controller :error])))
+      (is (some #(and (= :signature (:do %)) (= :controller (:by %))) (:log (sv/report es)))))
+    (testing "a controller can be rewritten, and a broken one is refused"
+      (is (:error (sv/define-controller! es "(defn nope [] 1)")))
+      (is (:error (sv/define-controller! es "(unbalanced")))
+      (is (map? (sv/define-controller! es "(defn control [obs knobs] [{:do :close-gate :from \"home\" :to \"marsh\"}])")))
+      (rounds es 1)
+      (is (some #(= "home" (:from %)) (:closed (sv/report es)))))
+    (testing "a controller that throws says so and changes nothing else"
+      (sv/define-controller! es "(defn control [obs knobs] (throw (ex-info \"boom\" {})))")
+      (rounds es 1)
+      (is (re-find #"boom" (get-in (sv/report es) [:controller :error]))))))
+
+(deftest the-homeostat-steps-when-out-of-bounds
+  (let [es (fresh)]
+    (sv/set-scheme! es {:rate 1 :delay 0 :window 1})
+    ;; A limit nothing can stay under, and a controller that does nothing:
+    ;; the uniselector has to keep stepping.
+    (sv/define-controller! es "(defn control [obs knobs] [])")
+    (sv/set-controller! es {:mode :ultrastable :ultrastable {:limit 0 :patience 2}})
+    (let [w (envs/world-of es "marsh")]
+      (dotimes [_ 40] (world/tick! w)))
+    (let [r (rounds es 8)]
+      (is (pos? (get-in r [:controller :steps])))
+      (is (some #(= :uniselector-step (:do %)) (:log r))))))
+
+(deftest settings-are-saved-with-the-environments
+  (let [es (fresh)]
+    (sv/set-scheme! es {:delay 20})
+    (sv/set-fog! es true)
+    (sv/define-controller! es "(defn control [obs knobs] [])")
+    (sv/intervene! es {:do :close-gate :from "marsh" :to "home"})
+    (let [saved (read-string (pr-str (envs/saveable es)))
+          es2 (doto (envs/create (world/create)) (envs/define! envs/home envs/home-source))]
+      (envs/restore! es2 saved)
+      (sv/restore! es2 (:watch-saved @(:state es2)))
+      (let [r (sv/report es2)]
+        (is (= 20 (get-in r [:scheme :delay])))
+        (is (:fog r))
+        (is (= ["marsh"] (map :from (:closed r))))
+        (is (= "(defn control [obs knobs] [])" (sv/controller-source es2)))))))
+
+(deftest reset-puts-everything-back
+  (let [es (fresh)
+        rate (fn [] (some #(when (= ["marsh" "home"] [(:from %) (:to %)]) (:rate %)) (envs/links es)))
+        before (rate)]
+    (sv/intervene! es {:do :throttle :from "marsh" :to "home" :factor 0.1})
+    (is (< (rate) before))
+    (sv/reset-watch! es)
+    (is (= before (rate)))))

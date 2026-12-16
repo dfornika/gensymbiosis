@@ -481,6 +481,59 @@ server's side is `GET /api/lab/organisms`, `GET /api/lab/organism`, `POST
 `search` and `sandbox` tools, while `disassemble` now says what each gene is
 for. The Workbench tab, for the server's own definitions, is still there.
 
+## The monitoring centre
+
+The **Monitor** tab watches the environments the way a network operations
+centre would: only through samples. Every round (half a second) each
+robot has a chance (`rate`, default 5%) of being sampled; the result, infected
+or not and the firmware of what's infecting it, comes back `delay` rounds
+later (default 8), and the estimate of prevalence is made from the last
+`window` rounds of results (default 10). So estimates are noisy and late,
+and the page draws each world's estimate (solid) beside the truth (dashed).
+
+Interventions cost points from a budget that refills each round (40 to
+start, 1 a round, 200 at most):
+
+- **Patch:** a signature update, so a share of a world's robots learn a
+  strain (2 points plus 20 times the share).
+- **Shut gate / Open gate:** close a wormhole link out of a world (3), or
+  put it back (free). A throttle cuts one to a fraction (1).
+- **Lock down:** contact in a world down to a fraction for some rounds
+  (half a point a round for the share it cuts).
+
+A controller can do it by itself. It lives in the namespace
+`gensymbiosis.control`, editable on the page or over the API with the
+token, and defines `(control observation knobs)`, which returns actions.
+The observation it's handed is only what the samples say (estimates,
+trend, the commonest strain seen, gates, budget), not the truth. Modes:
+
+- **off:** you act by hand.
+- **rules:** the controller runs with its knobs as set. The default one
+  patches the commonest strain when a world passes `alarm`, shuts its gates
+  past `gate-at`, opens them again below half the alarm, and locks it down
+  past `lockdown-at`.
+- **ultrastable:** Ashby's homeostat. When the worst estimate stays past
+  the essential `limit` for `patience` rounds, the knobs are drawn again at
+  random (a step of the uniselector) until a setting keeps it in bounds.
+
+**Fog of war** makes the canvas page's Environments panel show only the
+estimates: no true counts, every world the same size. For now it hides only
+that panel; the canvas census chart, `GET /api/environments` and the MCP
+tools still tell the truth.
+
+In a run of 300 rounds (10 ticks each, sampling at 10%), marsh averaged
+33% infected with no controller; the rules controller brought it to 6%
+with no delay, 4% with a delay of 8 rounds and 15% with a delay of 30,
+spending more the later its news came. One ultrastable run at delay 8
+took a single uniselector step and sat at 29%, so the homeostat needs
+tuning. These are single runs, so read them as a sketch.
+
+Endpoints: `GET /api/watch`, `POST /api/watch` (scheme, fog, income, mode,
+knobs, ultrastable; token), `POST /api/watch/intervene` (token), `GET` and
+`PUT /api/watch/controller` (token), `POST /api/watch/reset` (token). Over
+MCP: `watch`, `intervene`, `set_watch` and `define_controller`. The settings
+are saved with the rest of the state.
+
 ## The habitat
 
 A small world that lives on the server and is shaped by two definitions you
