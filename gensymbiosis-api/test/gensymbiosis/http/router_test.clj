@@ -50,6 +50,16 @@
     (is (= {:hello "earth"} (:body (request sys :post "/state" {:hello "earth"}))))
     (is (= {:hello "earth"} (:body (request sys :get "/state"))))))
 
+(deftest checking-the-token
+  (let [sys (test-system {})]
+    (is (= 200 (:status (request sys :get "/api/token" nil auth))))
+    (is (= 401 (:status (request sys :get "/api/token"))))
+    (is (= 401 (:status (request sys :get "/api/token" nil {"authorization" "Bearer nope"}))))
+    (system/stop sys))
+  (let [sys (test-system {:enabled? false})]
+    (is (= 403 (:status (request sys :get "/api/token" nil auth))))
+    (system/stop sys)))
+
 (deftest the-world-of-hosts-and-viruses-over-http
   (let [sys (test-system {})
         {:keys [status body]} (request sys :get "/api/life")]

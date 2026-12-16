@@ -22,6 +22,12 @@
 
 (defn defs [] (request "GET" "/api/defs"))
 
+(defn check-token
+  "Does the server take `token` for changes? Resolves to 200 (yes), 401
+  (no), 403 (changes are off on this server) or another status."
+  [token]
+  (request "GET" "/api/token" {:token token}))
+
 (defn log [] (request "GET" "/api/log"))
 
 (defn changes

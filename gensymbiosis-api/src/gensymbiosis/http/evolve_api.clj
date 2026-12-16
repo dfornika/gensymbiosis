@@ -82,6 +82,11 @@
 (defn routes [{:keys [config genome store]}]
   (let [gate (wrap-writes (:evolve config))]
     [["/api" {:tags #{"evolve"}}
+      ["/token"
+       {:get {:summary "Check a bearer token: 200 if this server accepts it for changes"
+              :description "401 for a missing or wrong token, 403 if changes are off on this server."
+              :middleware [gate]
+              :handler (fn [_] {:status 200 :body {:ok true}})}}]
       ["/defs"
        {:get {:summary "All definitions with their versions"
               :handler (fn [_] {:status 200 :body (evolve/describe genome)})}}]

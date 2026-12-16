@@ -133,6 +133,7 @@ hostname as the page.
 | GET | `/api/defs`, `/api/defs/{name}` | the genome, with every version's source |
 | PUT | `/api/defs/{name}` | `{"source": "(fn [input] ...)", "examples": [...]}` → new active version |
 | POST | `/api/defs/{name}/rollback` | previous version becomes active |
+| GET | `/api/token` | 200 if the server takes your bearer token for changes, 401 if not, 403 if changes are off |
 | GET | `/api/log` | every change, oldest first |
 | GET | `/api/changes?after=n&wait=s` | long poll: changes after the first `n`, waiting up to `s` seconds (max 25) |
 | GET | `/ui/` | the web UI |
@@ -385,7 +386,9 @@ made anywhere (curl, the REPL, Claude over MCP) show up as they land.
 
 Reading needs nothing. To change anything, paste the token into the box at
 the top; it is kept in the browser's localStorage and sent as a bearer
-token. The page is served by the API itself, so it is same-origin and only
+token. Next to the box the page shows whether the server accepts it
+(checked against `/api/token` as you type), and **Show** displays it as plain
+text. The page is served by the API itself, so it is same-origin and only
 reachable where the server is.
 
 ```sh

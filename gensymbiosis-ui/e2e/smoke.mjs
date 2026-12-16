@@ -67,7 +67,21 @@ try {
   await name.pressSequentially('shout');
   check((await name.inputValue()) === 'shout', 'typing into the name box sticks');
 
-  await page.getByLabel('Token').pressSequentially(token);
+  const tokenBox = page.getByLabel('Token', { exact: true });
+  const tokenStatus = page.getByRole('status', { name: 'Token status' });
+  await tokenBox.pressSequentially('not-the-token');
+  await tokenStatus.getByText('not accepted').waitFor({ timeout: 10000 });
+  check(true, 'a wrong token shows as not accepted');
+  await tokenBox.fill('');
+  await tokenBox.pressSequentially(token);
+  await tokenStatus.getByText(/^✓ accepted$/).waitFor({ timeout: 10000 });
+  check(true, 'the right token shows as accepted');
+  check((await tokenBox.getAttribute('type')) === 'password', 'the token is hidden at first');
+  await page.getByRole('button', { name: 'Show token' }).click();
+  check((await tokenBox.getAttribute('type')) === 'text' && (await tokenBox.inputValue()) === token,
+        'Show displays the token as plain text');
+  await page.getByRole('button', { name: 'Hide token' }).click();
+  check((await tokenBox.getAttribute('type')) === 'password', 'and Hide hides it again');
   await page.getByLabel('Source').fill('(fn [{:keys [body]}] (clojure.string/upper-case body))');
   await page.getByLabel('Examples').fill('[{"input": {"body": "hi"}, "output": "HI"}]');
   await page.getByRole('button', { name: 'Define' }).click();
@@ -138,6 +152,10 @@ try {
   await page.keyboard.press('ControlOrMeta+Enter');
   await console_.locator('.entry.value pre', { hasText: /^3$/ }).waitFor({ timeout: 15000 });
   check(true, 'code typed in the server tab runs on the server');
+
+  await page.getByRole('button', { name: 'Help', exact: true }).click();
+  await console_.locator('.entry', { hasText: 'census' }).first().waitFor({ timeout: 15000 });
+  check(true, 'Help lists the server helpers');
 
   await serverCode.click();
   await page.keyboard.press('ControlOrMeta+A');
