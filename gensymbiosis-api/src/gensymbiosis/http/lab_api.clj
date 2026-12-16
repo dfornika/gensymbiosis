@@ -49,6 +49,15 @@
                                {:status (if (:error r) 400 200)
                                 :body (update r :proteins #(mapv pr-str %))})
                              no-world)))}}]
+     ["/api/lab/forecast"
+      {:post {:summary "Run a few copies of an environment forward, each with its own luck, and see how far apart their futures end up"
+              :parameters {:body [:map [:env {:optional true} :string] [:runs {:optional true} :int]
+                                  [:ticks {:optional true} :int]]}
+              :handler (fn [req]
+                         (let [{:keys [env runs ticks]} (-> req :parameters :body)]
+                           (if-let [w (world-for system env)]
+                             {:status 200 :body (world/forecast (world/state w) :runs runs :ticks ticks)}
+                             no-world)))}}]
      ["/api/lab/release"
       {:post {:summary "Put an organism made on the bench into an environment (token)"
               :middleware [gate]

@@ -885,6 +885,37 @@
 
 (def max-sandbox-ticks 400)
 
+(defn- share-infected [c] (if (pos? (:hosts c)) (/ (:I c) (double (:hosts c))) 0.0))
+
+(defn forecast
+  "How predictable is this world? Run `runs` copies of it (default 5, at
+  most 8) for `ticks` ticks (default 200, at most `max-sandbox-ticks`),
+  each with its own luck, and see how far apart their futures end up: a
+  world where they agree is orderly, one where they scatter is close to
+  chaos. Returns {:runs :ticks :every :futures [[[tick infected-share
+  hosts] ...] ...] :end {:mean :spread :low :high}}, the share infected
+  at the end across the runs (spread is the standard deviation)."
+  [s & {:keys [runs ticks every]}]
+  (let [runs  (max 2 (min 8 (long (or runs 5))))
+        ticks (max 10 (min max-sandbox-ticks (long (or ticks 200))))
+        every (max 1 (long (or every 10)))
+        one   (fn []
+                (loop [s s t 0 acc [[(:tick s) (share-infected (census-of s)) (count (:hosts s))]]]
+                  (if (>= t ticks)
+                    acc
+                    (let [s (step s) t (inc t)]
+                      (recur s t (if (or (zero? (mod t every)) (= t ticks))
+                                   (let [c (census-of s)] (conj acc [(:tick c) (share-infected c) (:hosts c)]))
+                                   acc))))))
+        futures (vec (pmap (fn [_] (one)) (range runs)))
+        ends  (map (comp second peek) futures)
+        mean  (/ (reduce + ends) runs)
+        sd    (Math/sqrt (/ (reduce + (map #(Math/pow (- % mean) 2) ends)) runs))
+        r3    #(/ (Math/round (* 1000.0 %)) 1000.0)]
+    {:runs runs :ticks ticks :every every
+     :futures (mapv (fn [f] (mapv (fn [[t i h]] [t (r3 i) h]) f)) futures)
+     :end {:mean (r3 mean) :spread (r3 sd) :low (r3 (apply min ends)) :high (r3 (apply max ends))}}))
+
 (defn sandbox
   "Try `genome` out on the bench, away from the world: a :host alone (with
   the world's numbers, food and macros, no viruses), or a :virus let
