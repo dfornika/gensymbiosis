@@ -27,3 +27,9 @@
          (envs/sweep-summary {:param "contact" :wildest 0.25
                              :points [{:value 0.01 :spread 0.02} {:value 0.25 :spread 0.17}]})))
   (is (nil? (envs/sweep-summary {:param "contact" :points []}))))
+
+(deftest paralogs-read-as-sentences
+  (is (= "Night 3: copied dream661 as dream702, and 4 robots switched to the copy"
+         (envs/paralog-line {:night 3 :copied "dream661" :as "dream702" :moved 4})))
+  (is (= "Night 5: dream702 drifted, byte 1 now 1f (was 0a)"
+         (envs/paralog-line {:night 5 :drifted "dream702" :at 1 :from 10 :to 31}))))

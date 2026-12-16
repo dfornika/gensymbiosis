@@ -494,6 +494,24 @@ and the canvas darkens when night falls in the world it shows. The server
 tab has `(dreams)` and `(dream!)`; over MCP, `dreams` and `dream`. The
 pure part is `gensymbiosis.life.dream` (`best`, `compress`, `inline`).
 
+### Paralogs
+
+A duplicated gene is free to change, because its twin keeps doing the old
+job. Words can be duplicated too. With `:paralogs` above 0, each nightfall
+after the dream there's that chance that a learnt word is copied into a
+free slot under a fresh gensym, and half the robots that say it switch to
+the copy. The copy means the same, so nobody changes. Then each night, with
+chance `:word-drift`, each copy has one of its fixed bytes changed, and
+every robot that says it is read again. Originals never drift, so the old
+meaning lives on in the robots that kept it while selection tries the new
+one. Marsh has both on (0.5 and 0.3), and its panel shows the last copies
+and drifts under its dream.
+
+In five paired local runs of 3,000 ticks, most copies dwindled to a few
+speakers or none, but in two runs one spread to nearly every robot. Worlds
+with paralogs on held 66 to 86 robots in their last 1,000 ticks, against
+40 to 75 without. That's suggestive, not settled.
+
 ## The lab
 
 The **Lab** tab is a repair bench. Pick an environment (and robots,
