@@ -193,6 +193,41 @@
          "")
        (when (and cost (pos? cost)) (str ", cost " (fmt cost)))))
 
+(defn ledger-verdict
+  "One line on the ledger: which environment the regulator is furthest
+  behind in, if any."
+  [envs]
+  (let [worst (apply max-key #(get-in % [:variety :gap] 0) (cons {:variety {:gap 0}} envs))
+        gap (get-in worst [:variety :gap] 0)]
+    (if (< gap 0.5)
+      "Responses keep pace with what's turning up."
+      (str (:id worst) " is outmatched: " (get-in worst [:variety :kinds]) " kinds of threat against "
+           (get-in worst [:variety :responses]) " kinds of response, so the outcome can't be held to less than "
+           (.toFixed gap 1) " bits of wobble."))))
+
+(defui variety-ledger
+  "Ashby's law of requisite variety, per environment: only variety in the
+  responses can absorb variety in the disturbance."
+  [{:keys [envs]}]
+  ($ :section {:data-testid "variety"}
+     ($ :h2 "Variety ledger")
+     ($ :table {:class "ledger"}
+        ($ :thead ($ :tr ($ :th "World")
+                     ($ :th {:title "Bits of variety in the kinds of virus seen in samples (mutants making the same proteins count as one), last 40 rounds"} "Threats")
+                     ($ :th {:title "Bits of variety in the kinds of response made there"} "Responses")
+                     ($ :th {:title "Threats minus responses: the least wobble the outcome can have"} "Gap")
+                     ($ :th {:title "Bits of variety in the estimate, in tenths"} "Wobble")))
+        ($ :tbody
+           (for [{:keys [id variety]} envs
+                 :let [{:keys [disturbance regulation gap outcome strains kinds responses]} variety]]
+             ($ :tr {:key id}
+                ($ :td id)
+                ($ :td {:title (str kinds " kinds from " strains " strains")} (fmt disturbance))
+                ($ :td {:title (str responses " kinds")} (fmt regulation))
+                ($ :td {:class (when (and (number? gap) (>= gap 0.5)) "bad")} (fmt gap))
+                ($ :td (fmt outcome))))))
+     ($ :p {:class "muted"} (ledger-verdict envs))))
+
 (defui monitor-view [{:keys [token]}]
   (let [[report refresh!]    (use-watch)
         [status set-status!] (uix/use-state nil)
@@ -222,6 +257,7 @@
                      ($ :i {:style {:width (str (* 100 (/ (or points 0) (max 1 (or cap 1)))) "%")}}))
                   ($ :div {:class "muted"} (str (fmt points) " of " (fmt cap) " points, " (fmt income)
                                                 " a round; " (fmt spent) " spent")))))
+          ($ variety-ledger {:envs envs})
           ($ :section
              ($ :h2 "Log")
              (if (empty? log)

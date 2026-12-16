@@ -643,6 +643,28 @@ marsh's average infected share ranged from 0.09 to 0.29 (off: 0.22 and
 0.32), and fatigue had pushed marsh's threshold to about 0.6-0.8 by the end,
 so its robots had mostly stopped keeping apart.
 
+## The variety ledger
+
+Ashby's law of requisite variety says only variety in the responses can
+absorb variety in the disturbance. The Monitor tab keeps that ledger per
+world, over the last 40 rounds, in bits (Shannon entropy):
+
+- **Threats**: the kinds of virus seen in samples. Mutants that make the
+  same proteins count as one kind.
+- **Responses**: the kinds of response made there. A signature counts once
+  per strain, a gate or throttle once per link, a lockdown or deep scan once.
+  Doing the same thing again adds nothing.
+- **Gap**: threats minus responses. The law says the outcome can't be held
+  steadier than this, so above zero the regulator is outmatched.
+- **Wobble**: how much the estimate moved, counted in tenths.
+
+The same numbers are in `GET /api/watch` (each world's `variety`). In four
+local runs of 200 rounds, marsh showed 11 to 21 kinds of threat (2.4 to 3.9
+bits). With no controller its gap was the whole 2.4 to 3.3 bits; the rules
+controller made 2 or 3 kinds of response there (0.9 to 1.6 bits) and still
+left a gap of about 2.3 bits. One signature at a time can't keep up with a
+swarm of mutants, which is the point Ashby would make.
+
 ## Parasites
 
 As in Tom Ray's Tierra, some viruses can't copy themselves. A virus whose
