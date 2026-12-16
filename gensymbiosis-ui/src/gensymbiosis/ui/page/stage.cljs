@@ -158,10 +158,11 @@
       {:x (.-x p) :y (.-y p) :width w :height h})))
 
 (defn- on-pointer-down
-  "On a portal's ring: drag it. Anywhere else: the program's `tap`."
+  "On a portal's ring: drag it. On a robot: open its profile. Anywhere
+  else: the program's `tap`."
   [^js e]
   (when-let [at (pointer e)]
-    (when-not (engine/grab! at)
+    (when-not (or (engine/grab! at) (engine/pick! at))
       (sound/play! (engine/tap! at)))))
 
 (defn- on-pointer-move [^js e]
@@ -224,7 +225,8 @@
     (some-> (.-canvas app) (.remove))))
 
 (defui stage
-  "The canvas. Clicks on it go to the program's `tap`; portals' rings drag."
+  "The canvas. Clicks on a robot open its profile; portals' rings drag;
+  other clicks go to the program's `tap`."
   []
   (let [ref (uix/use-ref nil)]
     (uix/use-effect

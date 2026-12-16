@@ -249,6 +249,32 @@ try {
   // Hosts and viruses from the server's world come out of portals too.
   await worldIn(page, (w) => w.organisms > 0, "hosts and viruses come out of portals from the server's world", 45000);
   await worldIn(watcher, (w) => w.census, "and the server's census reaches the pages, for the chart");
+  // Clicking a robot opens its profile card, with a name from its genome.
+  await worldIn(page, (w) => w.robots.length > 0, 'robots are on the canvas', 60000);
+  {
+    const box = await page.getByTestId('stage').boundingBox();
+    const card = page.getByTestId('profile');
+    for (let i = 0; i < 40 && !(await card.isVisible()); i++) {
+      const robots = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().robots);
+      if (robots.length > 0) {
+        const [x, y] = robots[i % robots.length];
+        await page.mouse.click(box.x + x * box.width, box.y + y * box.height);
+      }
+      await page.waitForTimeout(150);
+    }
+    check(await card.isVisible(), 'clicking a robot opens its profile');
+    const name = await card.getByRole('heading').textContent();
+    check(/^[A-Z][a-z]+$/.test(name), `and it has a name (${name})`);
+    await card.getByRole('button', { name: 'Rename' }).click();
+    await card.getByLabel('New name').fill('Biscuit');
+    await card.getByRole('button', { name: 'Save' }).click();
+    await card.getByRole('heading', { name: 'Biscuit' }).waitFor({ timeout: 5000 });
+    check((await page.evaluate(() => localStorage.getItem('gensymbiosis-robot-names'))).includes('Biscuit'),
+          'renaming it keeps the new name in this browser');
+    await page.keyboard.press('Escape');
+    await card.waitFor({ state: 'hidden', timeout: 5000 });
+    check(true, 'Escape closes the profile');
+  }
   await page.waitForTimeout(3000);
   for (const [name, p] of [['this page', page], ['the other page', watcher]]) {
     const cellErrors = await p.evaluate(() => Array.from(gensymbiosis.ui.page.stage.debug().errors));

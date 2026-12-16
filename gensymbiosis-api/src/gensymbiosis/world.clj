@@ -62,6 +62,7 @@
             [gensymbiosis.life.dream :as dream]
             [gensymbiosis.life.genes :as genes]
             [gensymbiosis.life.lab :as lab]
+            [gensymbiosis.life.names :as names]
             [gensymbiosis.life.modules :as modules]
             [gensymbiosis.life.schema :as schema]))
 
@@ -166,8 +167,9 @@
 
 (defn- drift-hue [hue] (mod (+ (or hue (rand-int 360)) (- (rand 16) 8)) 360.0))
 
-(defn- remember-birth [s {:keys [id parent kind hue]}]
-  (let [s (assoc-in s [:lineage id] {:parent parent :kind kind :born (:tick s) :hue hue})]
+(defn- remember-birth [s {:keys [id parent kind hue name]}]
+  (let [s (assoc-in s [:lineage id] (cond-> {:parent parent :kind kind :born (:tick s) :hue hue}
+                                      name (assoc :name name)))]
     (if (> (count (:lineage s)) (+ lineage-size 200))
       (update s :lineage #(into {} (take-last lineage-size (sort-by (comp id-number key) %))))
       s)))
@@ -258,6 +260,8 @@
 
 (defn- add-organism [s {:keys [kind] :as o}]
   (let [[id s] (if (:id o) [(:id o) s] (next-id s kind))
+        ;; A robot is named once, at birth (see life/names).
+        o      (cond-> o (and (= kind :host) (not (names/name? (:name o)))) (assoc :name (names/robot-name (:genome o))))
         o      (cond->> (read-organism s (assoc o :id id))
                  ;; Newborns switch their timed genes on from birth, as a
                  ;; restored world would.
@@ -280,7 +284,7 @@
 (defn public
   "An organism as it's shown and sent: plain data, the genome as bytes."
   [o]
-  (cond-> (into {} (remove (comp nil? val)) (select-keys o [:id :kind :genome :parent :hue :state :age :host]))
+  (cond-> (into {} (remove (comp nil? val)) (select-keys o [:id :name :kind :genome :parent :hue :state :age :host]))
     (:energy o)    (assoc :energy (/ (Math/round (* 10.0 (:energy o))) 10.0))
     (:infection o) (assoc :infection (select-keys (:infection o) [:virus :genes :since]))
     (seq (:memory o)) (assoc :memory (:memory o))
@@ -1505,7 +1509,9 @@
                           o   (if (= kind :host)
                                 (cond-> (new-host g :parent (:parent o) :hue (:hue o)
                                                   :energy (max 4.0 (min (:divide-at p) (double (or (:energy o) 12)))))
-                                  inf (assoc :state :I :infection inf))
+                                  inf (assoc :state :I :infection inf)
+                                  ;; A robot keeps its name through a portal.
+                                  (names/name? (:name o)) (assoc :name (:name o)))
                                 (new-virus g :parent (:parent o) :hue (:hue o) :ttl (:virus-ttl p)
                                            :macros (clean-macros (:macros o))))
                           o   (cond-> o
@@ -1526,6 +1532,7 @@
         g    (or (as-b (:genome o)) (rand-nth (if (= :host (:kind o)) seed-hosts seed-viruses)))
         vg   (some-> o :infection :genes as-b)]
     (read-organism s (cond-> (assoc o :genome g)
+                       (and (= :host (:kind o)) (not (names/name? (:name o)))) (assoc :name (names/robot-name g))
                        (:memory o) (update :memory #(vec (keep as-b %)))
                        (:infection o) (assoc-in [:infection :genes] (or vg []))
                        (and (:infection o) (not (and vg (dna/find-segment g vg))))

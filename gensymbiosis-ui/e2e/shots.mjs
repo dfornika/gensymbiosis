@@ -36,6 +36,34 @@ try {
   await page.screenshot({ path: `${dir}/01b-canvas-home-close.png`, clip: { x: 240, y: 160, width: 480, height: 300 } });
   console.log('shot - 01b-canvas-home-close: a close look at the home station');
 
+  // Click a robot on the canvas: its profile card. Robots move, so read
+  // where one is and click straight away, a few times if need be.
+  try {
+    const box = await page.getByTestId('stage').boundingBox();
+    const card = page.getByTestId('profile');
+    for (let i = 0; i < 40 && !(await card.isVisible()); i++) {
+      const robots = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().robots);
+      if (robots.length > 0) {
+        const [x, y] = robots[i % robots.length];
+        await page.mouse.click(box.x + x * box.width, box.y + y * box.height);
+      }
+      await page.waitForTimeout(robots.length > 0 ? 150 : 1000);
+    }
+    await card.waitFor({ timeout: 2000 });
+    await page.waitForTimeout(600);
+    await card.screenshot({ path: `${dir}/12a-robot-profile.png` });
+    console.log('shot - 12a-robot-profile: a robot clicked on the canvas, its profile card');
+    await card.getByRole('button', { name: 'Rename' }).click();
+    await card.getByLabel('New name').fill('Biscuit');
+    await card.getByRole('button', { name: 'Save' }).click();
+    await card.getByRole('heading', { name: 'Biscuit' }).waitFor({ timeout: 5000 });
+    await shot('12b-robot-renamed', 'the same robot renamed Biscuit, on the canvas');
+    await page.keyboard.press('Escape');
+    await card.waitFor({ state: 'hidden', timeout: 5000 });
+  } catch (e) {
+    console.log(`profile shots failed: ${e.message.split('\n')[0]}`);
+  }
+
   // Let marsh's viruses steal CPU (see README, Cycle theft), so the panel shows it.
   try {
     const r = await fetch(`${base}/mcp`, {
