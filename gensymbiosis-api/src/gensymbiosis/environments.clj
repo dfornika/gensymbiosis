@@ -363,6 +363,10 @@
                             st (world/strains s 3)]]
                   {:id id :about about :params params :food food :census census
                    :running (world/running? (world-of es id))
+                   :night (world/night? s)
+                   :words (mapv (comp str :name) (vals (world/words s)))
+                   :dream (some-> (last (:dreams s)) (select-keys [:learnt :night :gain :uses :forgot])
+                                  (update :learnt #(some-> % str)) (update :forgot #(some-> % str)))
                    :history (mapv (juxt :S :I :R :viruses) (take-last view-points (:history s)))
                    :strains (:distinct st)
                    :top     (mapv #(-> % (select-keys [:share :free :infecting])

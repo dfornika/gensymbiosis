@@ -146,16 +146,17 @@
        (for [{[from to] :link :keys [key delay]} pulses
              :when (and (at from) (at to))]
          ($ pulse {:key key :delay delay :path (edge-path (at from) (at to) (r-of from) (r-of to))}))
-       (for [{:keys [id census estimate]} envs
+       (for [{:keys [id census estimate night]} envs
              :let [[x y] (at id)
                    r    (r-of id)
                    sel? (= id selected)
                    cv?  (= id canvas)]]
-         ($ :g {:key id :class (str "env-node" (when sel? " selected"))
+         ($ :g {:key id :class (str "env-node" (when sel? " selected") (when night " night"))
                 :role "button" :tab-index 0 :aria-pressed sel?
                 :aria-label (str id ": " (if fog
                                             (if estimate (str "about " (pct estimate) " infected, by samples") "not sampled yet")
                                             (str (:hosts census) " hosts, " (:I census) " infected"))
+                                 (when night ", night")
                                  (when cv? ", on the canvas"))
                 :on-click #(on-select id)
                 :on-key-down (fn [^js e] (when (#{"Enter" " "} (.-key e)) (.preventDefault e) (on-select id)))}
@@ -171,7 +172,8 @@
             ($ :text {:x x :y (+ y r (if cv? 19 13)) :text-anchor "middle" :class "env-name"} id))))))
 
 (defui env-detail [{:keys [env view authed?]}]
-  (let [{:keys [id about census history strains top params food running estimate sampled lag estimates seen]} env
+  (let [{:keys [id about census history strains top params food running estimate sampled lag estimates seen
+               night words dream]} env
         fog (:fog view)
         {:keys [S I R viruses genes bytes energy tick]} census
         canvas (:canvas view)
@@ -181,6 +183,7 @@
        ($ :div {:class "env-head"}
           ($ :strong id)
           (when-not running ($ :span {:class "env-tag"} "paused"))
+          (when night ($ :span {:class "env-tag night" :data-testid "night"} "night"))
           (if (= id canvas)
             ($ :span {:class "env-tag" :data-testid "on-canvas"} "on the canvas")
             ($ :button {:class "quiet small" :disabled (not authed?)
@@ -214,6 +217,17 @@
               ($ :div {:key genome :class "env-strain" :title (str genome "\n" proteins)}
                  ($ :span {:class "share"} (pct share)) " " ($ :code genome)
                  (when proteins ($ :div {:class "env-proteins"} proteins))))))))
+       ($ :div {:class "env-words" :data-testid "words"}
+          ($ :div {:class "env-sub"} "Learnt in dreams")
+          (if (seq words)
+            ($ :div (for [w words] ($ :code {:key w :class "word"} w)))
+            ($ :div {:class "muted"} "nothing yet: it dreams at each nightfall"))
+          (when dream
+            ($ :div {:class "env-sub"}
+               (if (:learnt dream)
+                 (str "Night " (:night dream) ": learnt " (:learnt dream) ", saving " (:gain dream) " bytes, said by "
+                      (:uses dream) " robots" (when (:forgot dream) (str "; forgot " (:forgot dream))))
+                 (str "Night " (:night dream) ": nothing new worth a word")))))
        ($ :div {:class "env-sub"}
           (str (if food "Own food" "Default food (0 to 19)")
                (when (seq params) (str "; overrides " (pr-str params)))))

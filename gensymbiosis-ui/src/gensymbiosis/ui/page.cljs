@@ -84,6 +84,13 @@
        ($ fps)
        ($ link-status))))
 
+(defui night-veil
+  "Night falls on the canvas when it falls in the world the canvas shows."
+  []
+  (let [view   (code-view/use-atom engine/!environments)
+        night? (:night (some #(when (= (:canvas view) (:id %)) %) (:envs view)))]
+    ($ :div {:class (str "night-veil" (when night? " on")) :aria-hidden true})))
+
 (defui page [{:keys [token]}]
   (uix/use-effect
    (fn []
@@ -109,6 +116,7 @@
              ($ toolbar {:code-open? code-open? :set-code-open! set-code-open!
                          :envs-open? envs-open? :set-envs-open! set-envs-open!})
              ($ stage/stage)
+             ($ night-veil)
              (when envs-open? ($ environments/panel))
              ($ controls-panel))
           ($ code-view/code-view {:open? code-open? :on-close #(set-code-open! false)})))))

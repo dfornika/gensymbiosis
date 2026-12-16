@@ -60,6 +60,9 @@
     #app { display: flex; flex-direction: column; }
     .page { flex: 1; display: flex; min-height: 0; }
     .page-main { flex: 1; position: relative; min-width: 0; }
+    .night-veil { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity 4s;
+                  background: radial-gradient(ellipse at 50% 40%, rgba(20,30,80,.25), rgba(6,8,30,.6)); mix-blend-mode: multiply; }
+    .night-veil.on { opacity: 1; }
     .pixi-host { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
     .pixi-host canvas { display: block; }
     .page-toolbar { position: absolute; top: .6rem; left: .6rem; z-index: 2; display: flex; gap: .4rem; align-items: center; }
@@ -107,6 +110,11 @@
     .env-panel button.small { padding: .1rem .45rem; font-size: .78rem; }
     .env-tag { font-size: .72rem; padding: .05rem .4rem; border-radius: 4px; background: rgba(255,255,255,.12); }
     .env-head .env-tag:last-child { margin-left: auto; }
+    .env-tag.night { background: #283593; color: #c5cae9; }
+    .env-node.night > circle:not([fill="none"]) { filter: brightness(.6) saturate(.8); }
+    .env-words { margin: .3rem 0; }
+    .env-words code.word { display: inline-block; margin: 0 .3rem .2rem 0; padding: 0 .3rem; border-radius: 3px;
+                           background: rgba(179,157,219,.18); color: #d1c4e9; font-size: .75rem; }
     .env-about { margin: 0; color: #c5cae9; }
     .env-numbers { display: flex; flex-wrap: wrap; gap: .1rem .7rem; }
     .env-sub { color: #9aa0c0; font-size: .76rem; }

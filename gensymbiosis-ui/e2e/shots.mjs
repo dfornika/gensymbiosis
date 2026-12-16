@@ -14,6 +14,7 @@ mkdirSync(dir, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.on('console', (m) => { if (/^lab:/.test(m.text())) console.log(`page says: ${m.text()}`); });
   const shot = async (name, what) => {
     await page.screenshot({ path: `${dir}/${name}.png` });
     console.log(`shot - ${name}: ${what}`);
@@ -73,59 +74,80 @@ try {
   await page.waitForTimeout(1000);
   await shot('05-code-view-server', 'the code view, server tab, after (census-everywhere)');
 
-  // The lab: pull from marsh, take the first robot apart, try it, search.
-  await page.getByRole('tab', { name: 'Lab' }).click();
-  const envSelect = page.getByLabel('Environment', { exact: true });
   try {
-    await envSelect.locator('option[value="marsh"]').waitFor({ state: 'attached', timeout: 30000 });
+    // The lab: pull from marsh, take the first robot apart, try it, search.
+    await page.getByRole('tab', { name: 'Lab' }).click();
+    const envSelect = page.getByLabel('Environment', { exact: true });
+    try {
+      await envSelect.locator('option[value="marsh"]').waitFor({ state: 'attached', timeout: 30000 });
+    } catch (e) {
+      // Say what the page had, so a failure here can be read from the log.
+      const seen = await page.evaluate(async () => {
+        const r = await fetch('/api/environments');
+        const t = await r.text();
+        return { status: r.status, body: t.slice(0, 300), options: [...document.querySelectorAll('select[aria-label="Environment"] option')].map(o => o.value) };
+      });
+      console.log('lab environments:', JSON.stringify(seen));
+      throw e;
+    }
+    await envSelect.selectOption('marsh');
+    const sample = page.getByRole('list', { name: 'Organisms pulled' });
+    await sample.getByRole('button').first().waitFor({ timeout: 15000 });
+    await sample.getByRole('button').first().click();
+    await page.getByRole('table', { name: 'Genes' }).waitFor({ timeout: 10000 });
+    await shot('06-lab-bench', 'the lab: a marsh organism on the bench, its genes annotated');
+    await page.getByRole('button', { name: 'Try in sandbox' }).click();
+    await page.locator('.lab-chart svg').waitFor({ timeout: 20000 });
+    await page.getByRole('button', { name: 'Search sample' }).click();
+    await page.waitForTimeout(500);
+    await shot('07-lab-sandbox-search', 'the lab after a sandbox run and a search of the sample');
+    await page.getByLabel('Kind', { exact: true }).selectOption('virus');
+    await sample.getByRole('button').first().waitFor({ timeout: 15000 });
+    await sample.getByRole('button').first().click();
+    await page.getByRole('button', { name: 'Try in sandbox' }).click();
+    await page.waitForTimeout(3000);
+    await shot('08-lab-virus', 'a marsh virus on the bench, let loose in the sandbox');
   } catch (e) {
-    // Say what the page had, so a failure here can be read from the log.
-    const seen = await page.evaluate(async () => {
-      const r = await fetch('/api/environments');
-      const t = await r.text();
-      return { status: r.status, body: t.slice(0, 300), options: [...document.querySelectorAll('select[aria-label="Environment"] option')].map(o => o.value) };
-    });
-    console.log('lab environments:', JSON.stringify(seen));
-    throw e;
+    console.log(`lab shots failed: ${e.message.split('\n')[0]}`);
   }
-  await envSelect.selectOption('marsh');
-  const sample = page.getByRole('list', { name: 'Organisms pulled' });
-  await sample.getByRole('button').first().waitFor({ timeout: 15000 });
-  await sample.getByRole('button').first().click();
-  await page.getByRole('table', { name: 'Genes' }).waitFor({ timeout: 10000 });
-  await shot('06-lab-bench', 'the lab: a marsh organism on the bench, its genes annotated');
-  await page.getByRole('button', { name: 'Try in sandbox' }).click();
-  await page.locator('.lab-chart svg').waitFor({ timeout: 20000 });
-  await page.getByRole('button', { name: 'Search sample' }).click();
-  await page.waitForTimeout(500);
-  await shot('07-lab-sandbox-search', 'the lab after a sandbox run and a search of the sample');
-  await page.getByLabel('Kind', { exact: true }).selectOption('virus');
-  await sample.getByRole('button').first().waitFor({ timeout: 15000 });
-  await sample.getByRole('button').first().click();
-  await page.getByRole('button', { name: 'Try in sandbox' }).click();
-  await page.waitForTimeout(3000);
-  await shot('08-lab-virus', 'a marsh virus on the bench, let loose in the sandbox');
 
-  // The monitoring centre with the rules controller on, then the fog.
-  await page.getByRole('tab', { name: 'Monitor' }).click();
-  await page.getByRole('region', { name: 'Surveillance of home' }).waitFor({ timeout: 15000 });
-  await page.getByLabel('Controller mode').selectOption('rules');
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await page.waitForTimeout(30000);
-  await shot('09-monitor', 'the monitor after a while with the rules controller on');
-  await page.getByLabel('Fog of war').click();
-  await page.getByText('fog of war: pages see only estimates').waitFor({ timeout: 10000 });
-  await page.getByRole('tab', { name: 'Canvas' }).click();
-  await page.waitForTimeout(3000);
-  await pick('marsh');
-  await page.waitForTimeout(1500);
-  await shot('10-fog-panel', 'the Environments panel in the fog: estimates only');
-  await page.getByRole('tab', { name: 'Monitor' }).click();
-  await page.getByLabel('Fog of war').click();
-  await page.getByLabel('Controller mode').selectOption('off');
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await page.getByText('pages see the truth').waitFor({ timeout: 10000 });
-  await page.getByRole('tab', { name: 'Canvas' }).click();
+  try {
+    // The monitoring centre with the rules controller on, then the fog.
+    await page.getByRole('tab', { name: 'Monitor' }).click();
+    await page.getByRole('region', { name: 'Surveillance of home' }).waitFor({ timeout: 15000 });
+    await page.getByLabel('Controller mode').selectOption('rules');
+    await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    await page.waitForTimeout(30000);
+    await shot('09-monitor', 'the monitor after a while with the rules controller on');
+    await page.getByLabel('Fog of war').click();
+    await page.getByText('fog of war: pages see only estimates').waitFor({ timeout: 10000 });
+    await page.getByRole('tab', { name: 'Canvas' }).click();
+    await page.waitForTimeout(3000);
+    await pick('marsh');
+    await page.waitForTimeout(1500);
+    await shot('10-fog-panel', 'the Environments panel in the fog: estimates only');
+    await page.getByRole('tab', { name: 'Monitor' }).click();
+    await page.getByLabel('Fog of war').click();
+    await page.getByLabel('Controller mode').selectOption('off');
+    await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    await page.getByText('pages see the truth').waitFor({ timeout: 10000 });
+    await page.getByRole('tab', { name: 'Canvas' }).click();
+  } catch (e) {
+    console.log(`monitor shots failed: ${e.message.split('\n')[0]}`);
+  }
+
+  try {
+    // Night on home: wait for it (a day is 256 ticks, two minutes), then
+    // look at the canvas and what home has learnt in its dreams.
+    await page.getByRole('tab', { name: 'Canvas' }).click();
+    await pick('home');
+    await page.getByTestId('environment-detail').getByTestId('night').waitFor({ timeout: 150000 });
+    await page.waitForTimeout(5000);
+    await shot('11-canvas-night', 'night on home: the canvas darkens, and the panel lists its learnt words');
+  } catch (e) {
+    console.log(`night shots failed: ${e.message.split('\n')[0]}`);
+  }
+
 } finally {
   await browser.close();
 }

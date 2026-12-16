@@ -58,6 +58,7 @@
             [clojure.tools.logging :as log]
             [gensymbiosis.life.cpu :as cpu]
             [gensymbiosis.life.dna :as dna]
+            [gensymbiosis.life.dream :as dream]
             [gensymbiosis.life.genes :as genes]
             [gensymbiosis.life.modules :as modules]
             [gensymbiosis.life.schema :as schema]))
@@ -102,7 +103,12 @@
    :max-viruses    300
    :min-hosts      8     ; fewer and new hosts are spawned
    :spillover      40    ; ticks with no virus before a new one appears
-   :migrate-every  16})  ; ticks between organisms leaving for an open page
+   :migrate-every  16    ; ticks between organisms leaving for an open page
+   :day            192   ; ticks of day, then
+   :night          64    ; ticks of night: a day is 256 ticks, so a robot's clock tells the hour
+   :night-food     0.85  ; the share of nutrients that come out at night
+   :dream-sample   60    ; genomes looked over when a world dreams, at nightfall
+   :dream-gain     12})  ; bytes a new word must save, net, to be learnt
 
 (def param-keys (set (keys default-params)))
 
@@ -378,6 +384,137 @@
         (when (seq v) v))
       (catch Throwable _ nil))))
 
+;; ---------------------------------------------------------------------------
+;; Night and dreams
+
+(defn night?
+  "Is it night in the world? Each day is :day ticks of light, then :night."
+  [{:keys [tick params]}]
+  (let [{:keys [day night]} params]
+    (and (pos? night) (>= (mod tick (+ day night)) day))))
+
+(defn nightfall? [{:keys [tick params]}]
+  (let [{:keys [day night]} params]
+    (and (pos? night) (= (mod tick (+ day night)) day))))
+
+(defn words
+  "The macros the world has learnt in its dreams, by slot."
+  [s]
+  (into (sorted-map) (remove (comp dna/default-macros key)) (macros s)))
+
+(defn- strip
+  "`genome` without stray bytes for the empty macro `slot` (they expand to
+  nothing, so they go without changing a thing)."
+  [genome macros slot]
+  (let [inss (dna/decode genome macros)]
+    (if (= (vec genome) (into [] (mapcat :bytes) inss))
+      (into [] (comp (remove #(and (= 'macro (:op %)) (= slot (:id %)))) (mapcat :bytes)) inss)
+      (vec genome))))
+
+(defn- free-slot
+  "A macro slot nobody in the world is using: not the world's, and not one
+  a virus (or a virus inside a robot) brings."
+  [s]
+  (let [taken (into (set (keys (macros s)))
+                    (comp (mapcat (fn [o] [(:macros o) (get-in o [:infection :macros]) (get-in o [:provirus :macros])]))
+                          (mapcat keys))
+                    (concat (vals (:hosts s)) (vals (:viruses s))))]
+    (first (remove taken (range 2 16)))))
+
+(defn- rewrite-all
+  "Every organism's genome through `f` (genome macros -> genome), read
+  again with `ms`. A robot keeps its old genome if the new one would make
+  anything different."
+  [s ms f]
+  (let [s' (assoc s :macros ms)
+        re (fn [o]
+             (let [g (f (:genome o) (organism-macros s o))]
+               (if (= g (:genome o))
+                 o
+                 (let [o' (read-organism s' (assoc o :genome g))]
+                   (if (= (:proteins o') (:proteins o)) o' o)))))]
+    (-> s'
+        (update :hosts update-vals re)
+        (update :viruses update-vals re))))
+
+(defn forget
+  "Forget the learnt word in `slot`: it's written out again wherever it's
+  used, so nobody changes."
+  [s slot]
+  (if-not (get (words s) slot)
+    s
+    (let [ms (macros s)]
+      (-> (rewrite-all s (dissoc ms slot)
+                       (fn [g om] (if (= (get om slot) (get ms slot)) (dream/inline g ms slot) g)))
+          (assoc :macros (dissoc ms slot))))))
+
+(defn- least-used [s]
+  (let [ms (macros s)]
+    (first (sort-by (fn [slot] (reduce + (map #(dream/uses (:genome %) ms slot) (vals (:hosts s)))))
+                    (keys (words s))))))
+
+(defn dream
+  "A night's dream: look over a sample of the robots' genomes for the run
+  of instructions that would save the most if it were one word (see
+  gensymbiosis.life.dream), learn it as a new macro with a gensym'd name,
+  and rewrite every robot that says it. With every slot taken, the least
+  used word is forgotten first. Notes what happened in :dreams."
+  [s]
+  (let [p      (:params s)
+        night  (quot (:tick s) (+ (:day p) (:night p)))
+        sample (take (:dream-sample p) (shuffle (mapv :genome (vals (:hosts s)))))
+        found  (when (>= (count sample) 3)
+                 (dream/best sample (macros s) {:min-gain (:dream-gain p)}))
+        note   (fn [s e] (update s :dreams #(vec (take-last 20 (conj (or % []) (assoc e :night night :tick (:tick s)))))))]
+    (if-not found
+      (note s {:learnt nil :looked (count sample)})
+      (let [[s forgot] (if (free-slot s) [s nil] (let [slot (least-used s)] [(forget s slot) (get-in (macros s) [slot :name])]))
+            slot (free-slot s)]
+        (if-not slot
+          (note s {:learnt nil :looked (count sample) :full true})
+          (let [nm   (gensym "dream")
+                m    {:name nm :bytes (:bytes found)
+                      :doc (str "learnt on night " night " from " (:genomes found) " genomes; saves "
+                                (:gain found) " bytes")}
+                ms   (assoc (macros s) slot m)
+                s    (rewrite-all s ms (fn [g om] (dream/compress (strip g om slot) (assoc om slot m) slot (:bytes found))))
+                used (reduce + (map #(dream/uses (:genome %) ms slot) (vals (:hosts s))))]
+            (note s (cond-> {:learnt nm :slot slot :bytes (:bytes found) :gain (:gain found)
+                             :genomes (:genomes found) :looked (count sample) :uses used}
+                      forgot (assoc :forgot forgot)))))))))
+
+(defn plain-spoken
+  "`o` with the world's learnt words written out in its genome, for going
+  somewhere that doesn't know them."
+  [s o]
+  (let [ms (macros s)
+        om (organism-macros s o)]
+    (reduce (fn [o slot]
+              (if (= (get om slot) (get ms slot)) (update o :genome dream/inline ms slot) o))
+            o (keys (words s)))))
+
+(defn dreams
+  "What the world has learnt: each word with its slot, its bytes as
+  assembly, what it's for and how many robots say it; and the last
+  nights' dreams."
+  [s]
+  (let [ms (macros s)
+        hs (vals (:hosts s))]
+    {:night? (night? s)
+     :words  (vec (for [[slot m] (words s)]
+                    {:slot slot :name (str (:name m)) :doc (:doc m)
+                     :assembly (pr-str (dna/disassemble-asm (mapv #(if (= :_ %) 0 %) (:bytes m)) ms))
+                     :holes (dream/holes (:bytes m))
+                     :speakers (count (filter #(pos? (dream/uses (:genome %) ms slot)) hs))}))
+     :log    (vec (for [d (reverse (:dreams s))]
+                    (cond-> (update d :learnt #(some-> % str))
+                      (:forgot d) (update :forgot str))))}))
+
+(defn dream!
+  "Dream now, whatever the hour. Returns what happened."
+  [w]
+  (last (:dreams (swap! (:state w) dream))))
+
 (defn- step-hosts
   "Think, feed every host (movers first), then births, virions,
   recoveries and deaths."
@@ -389,7 +526,7 @@
         order   (let [{movers true others false}
                       (group-by (fn [[_ motors]] (pos? (get motors 'move 0))) minds)]
                   (concat (shuffle (vec movers)) (shuffle (vec others))))
-        pool    (volatile! (:nutrients p))
+        pool    (volatile! (if (night? s) (long (* (:nutrients p) (:night-food p))) (:nutrients p)))
         events  (volatile! [])
         hosts   (reduce
                  (fn [acc [host motors steps]]
@@ -539,6 +676,7 @@
   [s]
   (let [s' (-> s (update :tick inc))
         s' (update s' :hosts update-vals #(express-timers s' %))
+        s' (cond-> s' (nightfall? s') dream)
         s' (-> s' step-hosts step-viruses spawn)
         s' (record-deaths (assoc s :tick (:tick s')) s')]
     (update s' :history #(vec (take-last history-size (conj % (census-of s')))))))
@@ -552,7 +690,7 @@
                (> (count (:hosts s)) (:min-hosts (:params s))) [:hosts (rand-nth (vec (keys (:hosts s))))])]
     (if-let [[k id] pick]
       (let [o (get-in s [k id])]
-        [(-> s (update k dissoc id) (bury o "left through a portal")) o])
+        [(-> s (update k dissoc id) (bury o "left through a portal")) (plain-spoken s o)])
       [s nil])))
 
 (defn seeded
@@ -899,7 +1037,7 @@
                     (recur (cond-> more (get-in s [:lineage p :parent]) (conj (get-in s [:lineage p :parent])))
                            (conj seen p)))
                   seen))]
-    (-> (select-keys s [:tick :next :params :quiet :macros])
+    (-> (select-keys s [:tick :next :params :quiet :macros :dreams])
         (assoc :hosts (update-vals (:hosts s) #(dissoc % :proteins :traits :expressing))
                :viruses (update-vals (:viruses s) #(dissoc % :proteins :traits)))
         (assoc :lineage (select-keys (:lineage s) (into keep (map :id alive)))))))

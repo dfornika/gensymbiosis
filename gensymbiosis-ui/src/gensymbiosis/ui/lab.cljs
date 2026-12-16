@@ -117,13 +117,13 @@
             ($ :span {:key c} ($ :i {:style {:background colour}}) label))
           ($ :span {:class "muted"} (str "top " (js/Math.round top)))))))
 
-(defn summary [{:keys [rows columns]}]
+(defn summary [{:keys [rows columns ticks]}]
   (let [idx  (into {} (map-indexed (fn [i c] [c i]) columns))
         end  (peek rows)
         at   (fn [c] (some-> (idx c) (#(nth end %))))
         peak (fn [c] (apply max 0 (map #(nth % (idx c)) rows)))]
     (when end
-      (str "after " (at "tick") " ticks: " (at "hosts") " hosts, " (at "I") " infected (most " (peak "I") "), "
+      (str "after " (or ticks (count rows)) " ticks: " (at "hosts") " hosts, " (at "I") " infected (most " (peak "I") "), "
            (at "latent") " latent, " (at "viruses") " free viruses"))))
 
 ;; ---------------------------------------------------------------------------
@@ -196,9 +196,16 @@
         [hits set-hits!]       (uix/use-state nil)
         [busy? set-busy!]      (uix/use-state false)
         my-macros              (merge macros (:macros selected))
-        genome                 (uix/use-memo #(when (seq text) (read-text text my-macros)) [text my-macros])
+        ;; The text as it was when the organism was picked: while it's
+        ;; unchanged the bench holds the organism's own bytes, since
+        ;; assembly spells synonyms one way and wouldn't give them back.
+        picked-text            (uix/use-memo #(when selected (genome-text (:genome selected) my-macros))
+                                             [selected my-macros])
+        genome                 (uix/use-memo #(cond (and selected (= text picked-text)) (vec (:genome selected))
+                                                    (seq text) (read-text text my-macros))
+                                             [text my-macros selected picked-text])
         ok?                    (and genome (not (:error genome)))
-        edited?                (and ok? selected (not= genome (:genome selected)))
+        edited?                (boolean (and ok? selected (not= text picked-text)))
         bench-kind             (name (or (:kind selected) :host))
         pull!                  #(load-sample! {:env env :kind kind :set-busy! set-busy! :set-sample! set-sample!
                                                :set-macros! set-macros! :set-status! set-status!})
@@ -210,10 +217,26 @@
                                  (set-status! nil))]
     (uix/use-effect
      (fn []
-       (-> (api/request "GET" "/api/environments")
-           (.then (fn [{:keys [status body]}]
-                    (when (= 200 status) (set-envs! (mapv :id (:environments body)))))))
-       js/undefined)
+       ;; The list of environments, tried again a few times if it comes
+       ;; back empty or not at all; "home" stays until it's in.
+       (let [alive? (atom true)
+             load!  (fn load! [tries]
+                      (-> (api/request "GET" "/api/environments")
+                          (.then (fn [{:keys [status body]}]
+                                   (let [ids (when (and (= 200 status) (map? body))
+                                               (vec (keep :id (:environments body))))]
+                                     (cond
+                                       (not @alive?) nil
+                                       (seq ids)     (set-envs! ids)
+                                       (pos? tries)  (js/setTimeout #(load! (dec tries)) 3000)
+                                       :else (js/console.warn "lab: no environments from the server" status
+                                                              (if (string? body) (subs body 0 120) (pr-str (type body))))))))
+                          (.catch (fn [e]
+                                    (if (and @alive? (pos? tries))
+                                      (js/setTimeout #(load! (dec tries)) 3000)
+                                      (js/console.warn "lab: environments failed" (str e)))))))]
+         (load! 10)
+         #(reset! alive? false)))
      [])
     (uix/use-effect
      (fn []
