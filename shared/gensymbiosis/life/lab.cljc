@@ -34,6 +34,13 @@
       tag       (if (= :virion (last p)) "virion production" "reproduction")
       "digestion")))
 
+(defn replicator?
+  "Do these proteins make virions themselves? A virus whose own genes
+  don't is a parasite: it spreads only from a host whose firmware (or
+  another virus in it) does the copying."
+  [proteins]
+  (boolean (some #(str/includes? (function-of %) "virion production") proteins)))
+
 (defn annotate
   "The genes of `bytes`, in order: {:from :to :proteins :function}, and
   macros outside genes (each makes a gene of its own) with :macro."

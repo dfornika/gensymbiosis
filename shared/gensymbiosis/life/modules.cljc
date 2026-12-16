@@ -13,7 +13,11 @@
     coat       binds a host receptor (no coat binds hosts with none)
     replicate  makes virions out of the host
     integrase  writes the virus into the host for good: it isn't cut out
-               when the host recovers, and children inherit it"
+               when the host recovers, and children inherit it
+
+  The satellite is a parasite of parasites, like Tierra's: it has a coat
+  and nothing else, so it can only be copied out of a host whose own
+  firmware makes virions, such as one carrying the rootkit."
   (:require [gensymbiosis.life.dna :as dna]))
 
 ;; ---------------------------------------------------------------------------
@@ -91,7 +95,8 @@
 (def virus-asm
   {:worm    [(coat 3) replicate-tag]
    :rootkit [(coat 5) integrase (replicate-program 12) (wake 8 4)]
-   :phage   [(coat 1) '(bytes 250)]})
+   :phage   [(coat 1) '(bytes 250)]
+   :satellite [(coat 5)]})
 
 (def virus-genomes
   (update-vals virus-asm dna/assemble))

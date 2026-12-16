@@ -60,6 +60,7 @@
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.dream :as dream]
             [gensymbiosis.life.genes :as genes]
+            [gensymbiosis.life.lab :as lab]
             [gensymbiosis.life.modules :as modules]
             [gensymbiosis.life.schema :as schema]))
 
@@ -652,6 +653,9 @@
     {:tick tick :hosts n :S (by :S 0) :I (by :I 0) :R (by :R 0) :viruses (count viruses)
      :latent (count (filter :provirus hs)) :timed (count (filter (comp seq :expressing) hs))
      :shed (or (:shed s) 0)
+     ;; Free viruses that can't make virions themselves (Tierra-style
+     ;; parasites): they live off hosts whose firmware does the copying.
+     :parasites (count (remove (comp lab/replicator? :proteins) (vals viruses)))
      :genes (avg (comp count :proteins)) :bytes (avg (comp count :genome)) :energy (avg :energy)}))
 
 (defn- bury
@@ -925,9 +929,14 @@
 (defn strains
   "The virus genomes going round, most common first: for each, how many
   free viruses carry it and how many hosts it's infecting now, at most
-  `n` of them, plus how many distinct genomes there are in all."
+  `n` of them, plus how many distinct genomes there are in all. A strain
+  marked :parasite can't make virions with its own genes."
   [s n]
   (let [free  (frequencies (map :genome (vals (:viruses s))))
+        proteins-of (fn [g]
+                      (or (some #(when (= g (:genome %)) (:proteins %)) (vals (:viruses s)))
+                          (let [h (some #(when (= g (some-> % :infection :genes vec)) %) (vals (:hosts s)))]
+                            (dna/proteins g (merge (macros s) (get-in h [:infection :macros]))))))
         inf   (frequencies (keep #(some-> % :infection :genes vec) (vals (:hosts s))))
         total (+ (reduce + (vals free)) (reduce + (vals inf)))
         rows  (->> (into (set (keys free)) (keys inf))
@@ -936,8 +945,10 @@
     {:distinct (count rows)
      :viruses  (reduce + (vals free))
      :infected (reduce + (vals inf))
-     :strains  (mapv (fn [{:keys [free infecting] :as r}]
-                       (assoc r :share (if (zero? total) 0.0
+     :strains  (mapv (fn [{:keys [free infecting genome] :as r}]
+                       (assoc r
+                              :parasite (not (lab/replicator? (proteins-of genome)))
+                              :share (if (zero? total) 0.0
                                            (/ (Math/round (* 1000.0 (/ (+ free infecting) total))) 1000.0))))
                      (take n rows))}))
 

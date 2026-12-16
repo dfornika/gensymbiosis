@@ -369,7 +369,7 @@
                                   (update :learnt #(some-> % str)) (update :forgot #(some-> % str)))
                    :history (mapv (juxt :S :I :R :viruses) (take-last view-points (:history s)))
                    :strains (:distinct st)
-                   :top     (mapv #(-> % (select-keys [:share :free :infecting])
+                   :top     (mapv #(-> % (select-keys [:share :free :infecting :parasite])
                                        (assoc :genome (dna/hex (:genome %))
                                               :proteins (pr-str (dna/proteins (:genome %)))))
                                   (:strains st))}))})

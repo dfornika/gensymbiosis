@@ -630,6 +630,23 @@ marsh's average infected share ranged from 0.09 to 0.29 (off: 0.22 and
 0.32), and fatigue had pushed marsh's threshold to about 0.6-0.8 by the end,
 so its robots had mostly stopped keeping apart.
 
+## Parasites
+
+As in Tom Ray's Tierra, some viruses can't copy themselves. A virus whose
+own genes make no virions is a parasite: it can still get into a robot,
+but it's only copied out again if the robot's firmware makes virions,
+which in practice means a robot that also carries another virus, such as
+an integrated rootkit. Parasites also arise by themselves, when a copy
+loses its virion gene or swaps it for a host gene it picked up.
+
+There's a fourth starter virus to show it: the **satellite**, which is a
+coat (site 5, the rootkit's) and nothing else. The census counts
+`parasites` (free viruses that can't copy themselves), the Environments
+panel shows that number and tags parasite strains, and the Lab notes when a
+virus on the bench is one. In two local runs of 3,000 ticks the parasites
+died out in one and came to dominate the free viruses (118 of 145) in the
+other.
+
 ## The habitat
 
 A small world that lives on the server and is shaped by two definitions you

@@ -280,3 +280,12 @@
       (is (every? #(= 1 (count (:patches %))) (vals (:hosts s))))
       (is (every? #(empty? (:memory %)) (vals (:hosts s))) "and leaves the immune memory alone")
       (is (number? (:shed (world/census w)))))))
+
+(deftest the-census-counts-parasites
+  (let [w (world/create)
+        c (world/census w)]
+    (is (pos? (:parasites c)) "the satellites start out free")
+    (is (< (:parasites c) (:viruses c)))
+    (let [st (world/strains (world/state w) 10)]
+      (is (some :parasite (:strains st)))
+      (is (some (complement :parasite) (:strains st))))))
