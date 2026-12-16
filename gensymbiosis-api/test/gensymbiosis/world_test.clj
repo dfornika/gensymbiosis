@@ -360,8 +360,10 @@
         (let [ids (mapv #(:id (world/release! % :host abacus)) [paid unpaid])
               _ (doseq [w [paid unpaid]] (world/tick! w))
               [p u] (map (fn [w id] (get-in (world/state w) [:hosts id])) [paid unpaid] ids)]
-          (is (= #{:sum} (:solved p) (:solved u)))
-          (is (= ["sum"] (:solved (world/public p))))
+          ;; Echo (memory equal to the random byte) can come up by chance,
+          ;; one time in 256, so only the sum is certain.
+          (is (every? :sum [(:solved p) (:solved u)]))
+          (is (some #{"sum"} (:solved (world/public p))))
           (is (pos? (:solvers (world/census paid))))
           (is (< 4.9 (- (:energy p) (:energy u)) 5.1) "the reward, and nothing else"))))))
 

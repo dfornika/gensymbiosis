@@ -355,10 +355,14 @@
      {:motes   (count (d/q '[:find ?e :where [?e :mote/x]] @conn))
       :organisms (count (d/q '[:find ?e :where [?e :mote/organism]] @conn))
       :portals (count (d/q '[:find ?e :where [?e :portal/id]] @conn))
+      :robots  (vec (for [[x y o] (d/q '[:find ?x ?y ?o :where [?e :mote/organism ?o]
+                                         [?e :mote/x ?x] [?e :mote/y ?y]] @conn)
+                          :when (= :host (keyword (:kind o)))]
+                      [x y]))
       :where   (into {} (for [[id x y] (d/q '[:find ?id ?x ?y :where [?e :portal/id ?id]
                                               [?e :portal/x ?x] [?e :portal/y ?y]] @conn)]
                           [id [x y]]))}
-     {:motes 0 :organisms 0 :portals 0 :where {}})
+     {:motes 0 :organisms 0 :portals 0 :robots [] :where {}})
    {:errors (vec (vals (:errors @!ui)))
     :census (some? @!census)}))
 
@@ -390,6 +394,45 @@
                 :settings (settings-of @(:conn @!run))}
         result (guarded :tap @(:conn @!run) frame)]
     (if (keyword? result) [] (apply-result! :tap result))))
+
+;; ---------------------------------------------------------------------------
+;; Picking a robot
+
+;; The robot whose profile is open: {:eid n} or nil.
+(defonce !picked (atom nil))
+
+(def pick-radius
+  "How close to a robot's middle a click picks it, in pixels."
+  24)
+
+(defn pick-at
+  "The world's entity id of the robot nearest x, y (pixels), within
+  pick-radius, or nil."
+  [{:keys [x y width height]}]
+  (when-let [conn (:conn @!run)]
+    (->> (d/q '[:find ?e ?mx ?my ?o :where [?e :mote/organism ?o] [?e :mote/x ?mx] [?e :mote/y ?my]] @conn)
+         (keep (fn [[e mx my o]]
+                 (when (= :host (keyword (:kind o)))
+                   (let [dist (js/Math.hypot (- x (* width mx)) (- y (* height my)))]
+                     (when (< dist pick-radius) [dist e])))))
+         (sort-by first)
+         first
+         second)))
+
+(defn pick!
+  "Open the profile of the robot at x, y, if there is one. Returns true when
+  a robot was picked."
+  [at]
+  (when-let [e (pick-at at)]
+    (reset! !picked {:eid e})
+    true))
+
+(defn picked-organism
+  "The picked robot's organism map as the world has it now, or nil once it
+  has gone (fallen through a portal, crowded out)."
+  [eid]
+  (when-let [conn (:conn @!run)]
+    (:mote/organism (d/pull @conn [:mote/organism] eid))))
 
 ;; ---------------------------------------------------------------------------
 ;; Dragging portals

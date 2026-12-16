@@ -3,6 +3,7 @@
   the code view that shows (and changes) the program itself."
   (:require [gensymbiosis.ui.page.code-view :as code-view]
             [gensymbiosis.ui.page.engine :as engine]
+            [gensymbiosis.ui.page.profile :as profile]
             [gensymbiosis.ui.page.environments :as environments]
             [gensymbiosis.ui.page.sound :as sound]
             [gensymbiosis.ui.page.stage :as stage]
@@ -117,6 +118,7 @@
                          :envs-open? envs-open? :set-envs-open! set-envs-open!})
              ($ stage/stage)
              ($ night-veil)
+             ($ profile/profile)
              (when envs-open? ($ environments/panel))
              ($ controls-panel))
           ($ code-view/code-view {:open? code-open? :on-close #(set-code-open! false)})))))
