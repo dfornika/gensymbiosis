@@ -37,3 +37,15 @@
     (is (= ["16n" "8n" "16n"] (map :dur (lab/score (dna/assemble '[start (coat 3) stop]) dna/default-macros)))
         "an instruction with an operand lasts longer")
     (is (= "G5" (:note (second (lab/score [4 144 3 12] dna/default-macros)))) "the upper half of a family goes up")))
+
+(deftest a-tournament-says-who-beats-whom
+  (let [g (fn [a b w] {:a a :b b :a-score 1 :b-score 0 :winner w})]
+    (is (= "imp beats dwarf, dwarf beats worm and worm beats imp: rock, paper, scissors."
+           (lab/tournament-verdict ["imp" "dwarf" "worm"] [(g "imp" "dwarf" "imp") (g "dwarf" "worm" "dwarf") (g "imp" "worm" "worm")])))
+    (is (= "worm beats every other here."
+           (lab/tournament-verdict ["imp" "dwarf" "worm"] [(g "imp" "dwarf" nil) (g "dwarf" "worm" "worm") (g "imp" "worm" "worm")])))
+    (is (= "dwarf won the most games here (2 of 3)."
+           (lab/tournament-verdict ["imp" "dwarf" "gemini" "worm"]
+                                   [(g "imp" "dwarf" "dwarf") (g "dwarf" "gemini" "dwarf") (g "imp" "gemini" nil)
+                                    (g "dwarf" "worm" nil) (g "imp" "worm" nil) (g "gemini" "worm" nil)])))
+    (is (re-find #"draw" (lab/tournament-verdict ["imp" "worm"] [(g "imp" "worm" nil)])))))

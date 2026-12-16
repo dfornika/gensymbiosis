@@ -50,6 +50,15 @@
                                {:status (if (:error r) 400 200)
                                 :body (update r :proteins #(mapv pr-str %))})
                              no-world)))}}]
+     ["/api/lab/tournament"
+      {:post {:summary "Duel the classic viruses (and the worm) in pairs among a copy of an environment's robots, and see who beats whom"
+              :parameters {:body [:map [:env {:optional true} :string]
+                                  [:runs {:optional true} :int] [:ticks {:optional true} :int]]}
+              :handler (fn [req]
+                         (let [{:keys [env runs ticks]} (-> req :parameters :body)]
+                           (if-let [w (world-for system env)]
+                             {:status 200 :body (world/tournament (world/state w) (world/entrants) :runs runs :ticks ticks)}
+                             no-world)))}}]
      ["/api/lab/forecast"
       {:post {:summary "Run a few copies of an environment forward, each with its own luck, and see how far apart their futures end up"
               :parameters {:body [:map [:env {:optional true} :string] [:runs {:optional true} :int]

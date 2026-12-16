@@ -1296,6 +1296,65 @@
         {:kind kind :ticks ticks :columns ["tick" "hosts" "S" "I" "R" "latent" "viruses" "energy"]
          :rows rows :proteins (:proteins o)}))))
 
+(defn- clan-of
+  "Which of the duellists `genomes` a viral genome comes from: the one it's
+  most alike, if it's at least half alike, else nil."
+  [genomes g]
+  (let [[k sim] (apply max-key second (for [[k a] genomes] [k (dna/similarity a g)]))]
+    (when (>= sim 0.5) k)))
+
+(defn duel
+  "Let twenty of each of two viruses loose together among a copy of the
+  world's robots (none of its free viruses) for `ticks` ticks, and score
+  each by its free viruses plus the robots it's infecting, averaged over
+  the second half. Descendants count for their ancestor while they're at
+  least half alike. -> {:a score :b score}"
+  [s ga gb ticks]
+  (let [p  (merge (:params s) {:min-hosts 0 :spillover 1000000000})
+        gs {:a (vec ga) :b (vec gb)}
+        s0 (-> s
+               (assoc :params p :viruses {} :history [] :lineage {} :dead {} :quiet 0)
+               (as-> s (reduce add-organism s (concat (repeatedly 20 #(new-virus ga :ttl (:virus-ttl p)))
+                                                      (repeatedly 20 #(new-virus gb :ttl (:virus-ttl p)))))))
+        count-up (fn [s]
+                   (frequencies (keep #(clan-of gs %)
+                                      (concat (map :genome (vals (:viruses s)))
+                                              (keep #(get-in % [:infection :genes]) (vals (:hosts s)))))))]
+    (loop [s s0 t 0 acc []]
+      (if (>= t ticks)
+        (let [n (max 1 (count acc))
+              mean (fn [k] (/ (Math/round (* 10.0 (/ (reduce + (map #(get % k 0) acc)) n))) 10.0))]
+          {:a (mean :a) :b (mean :b)})
+        (let [s (step s) t (inc t)]
+          (recur s t (if (and (> t (quot ticks 2)) (zero? (mod t 10))) (conj acc (count-up s)) acc)))))))
+
+(defn entrants
+  "The tournament's usual entrants: the lab's classic viruses and the
+  starters' worm."
+  []
+  (assoc modules/classic-genomes :worm (:worm modules/virus-genomes)))
+
+(defn tournament
+  "Every pair of the named viruses `entrants` ({name genome}) duels in
+  this world, `runs` times each (default 2), for `ticks` ticks (default
+  300, at most `max-sandbox-ticks`). A pair is won when one side scores
+  at least 1 and more than half again what the other does; otherwise it's
+  a draw.
+  -> {:names [...] :ticks :runs :games [{:a :b :a-score :b-score :winner}]}"
+  [s entrants & {:keys [runs ticks]}]
+  (let [runs  (max 1 (min 4 (long (or runs 2))))
+        ticks (max 20 (min max-sandbox-ticks (long (or ticks 300))))
+        names (vec (keys entrants))
+        pairs (for [[i a] (map-indexed vector names) b (drop (inc i) names)] [a b])
+        play  (fn [[a b]]
+                (let [rs (repeatedly runs #(duel s (entrants a) (entrants b) ticks))
+                      sa (/ (Math/round (* 10.0 (reduce + (map :a rs)))) 10.0)
+                      sb (/ (Math/round (* 10.0 (reduce + (map :b rs)))) 10.0)]
+                  {:a a :b b :a-score sa :b-score sb
+                   :winner (cond (and (>= sa 1) (> sa (* 1.5 sb))) a
+                                 (and (>= sb 1) (> sb (* 1.5 sa))) b)}))]
+    {:names names :ticks ticks :runs runs :games (vec (pmap play pairs))}))
+
 (defn cull!
   "Take an organism out of the world. Returns true if it was there."
   [w id]
