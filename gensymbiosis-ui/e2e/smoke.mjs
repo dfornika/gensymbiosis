@@ -271,6 +271,11 @@ try {
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('select[aria-label="Controller mode"]')?.value === 'rules', null, { timeout: 10000 });
   check(true, 'and takes a controller');
+  await page.getByLabel('Leaky patches').click();
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Leaky patches"]')?.checked, null, { timeout: 10000 });
+  await page.getByLabel('Leaky patches').click();
+  await page.waitForFunction(() => !document.querySelector('input[aria-label="Leaky patches"]')?.checked, null, { timeout: 10000 });
+  check(true, 'and patches can be leaky or blocking');
   await page.getByLabel('Fog of war').click();
   await page.getByText('fog of war: pages see only estimates').waitFor({ timeout: 10000 });
   await page.getByRole('tab', { name: 'Canvas' }).click();

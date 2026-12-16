@@ -270,7 +270,9 @@
                       "stay immune to viruses with enough bytes in common. Returns how many hosts.")
     :inputSchema {:type "object"
                   :properties {:virus {:type "string" :description "A virus's id, or a genome (hex, or EDN)."}
-                               :share {:type "number" :minimum 0 :maximum 1}}
+                               :share {:type "number" :minimum 0 :maximum 1}
+                               :leaky {:type "boolean" :description (str "A leaky patch: the virus still gets in and copies, "
+                                                                          "but no longer costs the host energy. Default false (immune).")}}
                   :required ["virus" "share"]}}
 
    {:name "dreams"
@@ -363,6 +365,8 @@
                       "knobs {alarm share gate_at lockdown_at}, ultrastable {limit patience}.")
     :inputSchema {:type "object"
                   :properties {:scheme {:type "object"} :fog {:type "boolean"} :income {:type "number"}
+                               :patch {:type "string" :enum ["blocking" "leaky"]
+                                       :description "How signature updates work: blocking (immune) or leaky (no crash, still copies)."}
                                :mode {:type "string" :enum ["off" "rules" "ultrastable"]}
                                :knobs {:type "object"} :ultrastable {:type "object"}}}}
 
@@ -726,7 +730,8 @@
           {:data {:error r} :error? true}))
 
       "vaccinate"
-      (let [r (some-> (:world ctx) (world/vaccinate! (str (:virus args)) (double (or (:share args) 0))))]
+      (let [r (some-> (:world ctx) (world/vaccinate! (str (:virus args)) (double (or (:share args) 0))
+                                                     :leaky? (true? (:leaky args))))]
         (if (number? r)
           {:data {:vaccinated r}}
           {:data (or r {:error "no world"}) :error? true}))
@@ -790,6 +795,7 @@
                                                                   :ultrastable (:ultrastable args)})]
                           (when (:error r) r)))
                       (do (when (some? (:fog args)) (surveillance/set-fog! es (:fog args)))
+                          (when (#{"blocking" "leaky"} (:patch args)) (surveillance/set-patch! es (:patch args)))
                           (when (number? (:income args)) (surveillance/set-budget! es {:income (:income args)}))
                           (dissoc (surveillance/report es) :envs :log)))
                   "define_controller"

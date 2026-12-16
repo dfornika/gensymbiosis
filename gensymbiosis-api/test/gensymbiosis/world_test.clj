@@ -263,3 +263,20 @@
     (is (= #{} (:expressing h)))
     (swap! (:state w) assoc-in [:hosts "h1"] (assoc h :id "h1" :expressing #{0 3}))
     (is (map? (world/tick! w)) "and a tick with one doesn't fail")))
+
+(deftest the-red-queen-slider-and-leaky-patches
+  (testing "how far a coat may be from a receptor"
+    (is (world/fits? 3 3 0))
+    (is (not (world/fits? 3 2 0)) "with 0 bits it's a lock and key")
+    (is (world/fits? 3 2 1))
+    (is (not (world/fits? 0 15 3)))
+    (is (world/fits? 0 15 4) "with 4 any coat fits"))
+  (testing "a leaky patch lets the virus in"
+    (let [w (world/create)
+          v (first (vals (:viruses (world/state w))))
+          n (world/vaccinate! w (:genome v) 1.0 :leaky? true)
+          s (world/state w)]
+      (is (pos? n))
+      (is (every? #(= 1 (count (:patches %))) (vals (:hosts s))))
+      (is (every? #(empty? (:memory %)) (vals (:hosts s))) "and leaves the immune memory alone")
+      (is (number? (:shed (world/census w)))))))

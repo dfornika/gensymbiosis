@@ -97,6 +97,8 @@
    :immunity-ticks 60    ; how long a recovered host is immune to everything
    :memory         4     ; viruses a host remembers
    :cross-immunity 0.5   ; how alike (0-1) a virus must be to one remembered to be stopped
+   :fit-bits       1     ; bits a coat may differ from a receptor and still fit: 0 is a lock and
+                         ; key (endless cycling, the Red Queen), 4 any coat fits any receptor
    :pickup         0.1   ; chance a virion takes a host gene with it
    :virus-mutation 0.5   ; changes per virion genome, on average
    :max-hosts      200
@@ -233,6 +235,7 @@
     (:energy o)    (assoc :energy (/ (Math/round (* 10.0 (:energy o))) 10.0))
     (:infection o) (assoc :infection (select-keys (:infection o) [:virus :genes :since]))
     (seq (:memory o)) (assoc :memory (:memory o))
+    (seq (:patches o)) (assoc :patches (count (:patches o)))
     (:macros o)    (assoc :macros (:macros o))
     (:provirus o)  (assoc :provirus (select-keys (:provirus o) [:virus :genes]))
     (seq (:expressing o)) (assoc :expressing (count (:expressing o)))))
@@ -242,18 +245,27 @@
 
 (defn fits?
   "Does coat `c` fit receptor `r`? They're 4-bit sites; a fit is the same
-  site or one bit off."
-  [c r]
-  (<= (Long/bitCount (bit-xor (long c) (long r))) 1))
+  site or at most `bits` bits off (default 1)."
+  ([c r] (fits? c r 1))
+  ([c r bits]
+   (<= (Long/bitCount (bit-xor (bit-and 15 (long c)) (bit-and 15 (long r)))) bits)))
 
 (defn- binds?
   "Does the virus's coat fit one of the host's receptors? No coat fits a
   host with no receptors."
-  [host virus]
-  (let [coats (get-in virus [:traits :coats]) receptors (get-in host [:traits :receptors])]
+  [p host virus]
+  (let [coats (get-in virus [:traits :coats]) receptors (get-in host [:traits :receptors])
+        bits  (:fit-bits p 1)]
     (if (empty? coats)
       (empty? receptors)
-      (boolean (some (fn [c] (some #(fits? c %) receptors)) coats)))))
+      (boolean (some (fn [c] (some #(fits? c % bits) receptors)) coats)))))
+
+(defn- tolerant?
+  "Does `host` carry a leaky patch for the virus inside it? A leaky patch
+  stops the crash (making virions costs it nothing) but not the copying."
+  [p host]
+  (when-let [vg (get-in host [:infection :genes])]
+    (some #(>= (dna/similarity % vg) (:cross-immunity p)) (:patches host))))
 
 (defn- immune? [p host vgenome]
   (or (= :R (:state host))
@@ -297,7 +309,7 @@
                    (* (:step-cost p) steps)
                    (* (:cpu-cost p) cpu-steps)
                    (if moved? (:move-cost p) 0)
-                   (* virions (:virion-cost p)))]
+                   (if (tolerant? p host) 0 (* virions (:virion-cost p))))]
     [(-> host
          (update :energy #(min (:max-energy p) (+ % gain (- cost))))
          (assoc :fed food)
@@ -541,7 +553,7 @@
                      (assoc acc (:id host) host)))
                  {}
                  order)
-        s       (assoc s :hosts hosts)]
+        s       (assoc s :hosts hosts :shed (reduce + 0 (map second @events)))]
     (reduce
      (fn [s [id virions divide?]]
        (let [host (get-in s [:hosts id])]
@@ -594,7 +606,7 @@
            (and (seq (:hosts s)) (< (rand) (:contact p)))
            (let [host (rand-nth (vec (vals (:hosts s))))]
              (cond
-               (not (binds? host v)) (assoc-in s [:viruses id] v)
+               (not (binds? p host v)) (assoc-in s [:viruses id] v)
                (= :I (:state host)) (assoc-in s [:viruses id] v)
                (immune? p host (:genome v)) (update s :viruses dissoc id)
                :else (-> s (update :viruses dissoc id) (infect v host))))
@@ -631,13 +643,14 @@
         (-> s (assoc :quiet 0) (add-organism (new-virus (spillover-genome s donor) :ttl (:virus-ttl p)))))
       (assoc s :quiet quiet))))
 
-(defn census-of [{:keys [tick hosts viruses]}]
+(defn census-of [{:keys [tick hosts viruses] :as s}]
   (let [hs (vals hosts)
         by (frequencies (map :state hs))
         n  (count hs)
         avg (fn [f] (if (zero? n) 0 (/ (Math/round (* 10.0 (/ (reduce + (map f hs)) n))) 10.0)))]
     {:tick tick :hosts n :S (by :S 0) :I (by :I 0) :R (by :R 0) :viruses (count viruses)
      :latent (count (filter :provirus hs)) :timed (count (filter (comp seq :expressing) hs))
+     :shed (or (:shed s) 0)
      :genes (avg (comp count :proteins)) :bytes (avg (comp count :genome)) :energy (avg :energy)}))
 
 (defn- bury
@@ -930,8 +943,10 @@
 (defn vaccinate!
   "Give a share (0-1) of the hosts a memory of `genome` (a virus's genome,
   in any form `read-genome` takes, or a virus's id), as if they'd had it.
-  Returns how many."
-  [w genome-or-id share]
+  With :leaky? true it's a leaky patch instead: the virus still gets in
+  and copies itself, but making virions no longer costs the host energy,
+  so it doesn't crash. Returns how many."
+  [w genome-or-id share & {:keys [leaky?]}]
   (let [s (state w)
         g (or (when (string? genome-or-id) (get-in s [:viruses genome-or-id :genome]))
               (read-genome s genome-or-id))
@@ -945,8 +960,9 @@
                              (into {} (for [[id h] hs]
                                         [id (if (< (rand) share)
                                               (do (vswap! n inc)
-                                                  (update h :memory #(vec (take-last (get-in s [:params :memory])
-                                                                                     (conj (vec %) g)))))
+                                                  (update h (if leaky? :patches :memory)
+                                                          #(vec (take-last (get-in s [:params :memory])
+                                                                           (conj (vec %) g)))))
                                               h)]))))))
           @n))))
 
@@ -1037,7 +1053,7 @@
                     (recur (cond-> more (get-in s [:lineage p :parent]) (conj (get-in s [:lineage p :parent])))
                            (conj seen p)))
                   seen))]
-    (-> (select-keys s [:tick :next :params :quiet :macros :dreams])
+    (-> (select-keys s [:tick :next :params :quiet :macros :dreams :shed])
         (assoc :hosts (update-vals (:hosts s) #(dissoc % :proteins :traits :expressing))
                :viruses (update-vals (:viruses s) #(dissoc % :proteins :traits)))
         (assoc :lineage (select-keys (:lineage s) (into keep (map :id alive)))))))

@@ -297,9 +297,11 @@
   (life/cull! (here) id))
 
 (defn vaccinate!
-  "Give a share (0-1) of hosts immunity to a virus (its id or its genome)."
-  [virus share]
-  (life/vaccinate! (here) virus share))
+  "Give a share (0-1) of hosts immunity to a virus (its id or its genome).
+  (vaccinate! v 0.5 :leaky) gives a leaky patch instead: the virus still
+  gets in and copies itself, but it no longer costs the host energy."
+  ([virus share] (life/vaccinate! (here) virus share))
+  ([virus share kind] (life/vaccinate! (here) virus share :leaky? (= :leaky kind))))
 
 (defn life-params "The numbers that shape the world of hosts and viruses." []
   (life/params (here)))

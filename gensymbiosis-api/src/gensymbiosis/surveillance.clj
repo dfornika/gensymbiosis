@@ -84,7 +84,8 @@
 ;;                     :trend 0.05        ; change over the window
 ;;                     :top \"0a 1b ...\"   ; the commonest strain seen, as hex
 ;;                     :links [{:to \"home\" :rate 0.05}]
-;;                     :locked? false}}
+;;                     :locked? false
+;;                     :patched-at 112}}  ; the round it was last patched, or nil
 ;;    :closed [{:from \"marsh\" :to \"home\"}]}
 ;; Actions are maps:
 ;;   {:do :signature :env \"marsh\" :strain hex :share 0.3}
@@ -93,11 +94,13 @@
 ;;   {:do :lockdown :env \"marsh\" :factor 0.3 :rounds 20}
 ;; Each costs points (see the panel); one the budget can't pay is skipped.
 
-(defn control [{:keys [envs closed]} {:keys [alarm share gate-at lockdown-at]}]
+(defn control [{:keys [round envs closed]} {:keys [alarm share gate-at lockdown-at]}]
   (concat
-   ;; Patch the commonest strain where it's spreading.
-   (for [[id {:keys [estimate top]}] envs
-         :when (and estimate top (> estimate alarm))]
+   ;; Patch the commonest strain where it's spreading, then give the
+   ;; patch time to show in the samples (they come back late).
+   (for [[id {:keys [estimate top patched-at]}] envs
+         :when (and estimate top (> estimate alarm)
+                    (or (nil? patched-at) (>= (- round patched-at) 10)))]
      {:do :signature :env id :strain top :share share})
    ;; Shut the gates out of a bad place...
    (for [[id {:keys [estimate links]}] envs
@@ -233,6 +236,15 @@
                                                     (number? (:patience ultrastable)) (assoc :patience (long (clamp [1 600] (:patience ultrastable))))))
                               mode (assoc :error nil))))))))
 
+(defn set-patch!
+  "How signature updates work when an action doesn't say: :blocking (the
+  robot is immune to the strain, the default) or :leaky (the strain still
+  gets in and copies itself, but no longer crashes the robot)."
+  [es kind]
+  (if (#{"blocking" "leaky" :blocking :leaky} kind)
+    (:patch (swap-watch! es assoc :patch (keyword kind)))
+    {:error "a patch is blocking or leaky"}))
+
 (defn set-fog!
   "With fog on, pages see the environments only through surveillance."
   [es on?]
@@ -279,7 +291,8 @@
                              :trend (r3 (trend w id))
                              :top (top-strain (:strains e))
                              :links (vec (for [{:keys [from to rate]} links :when (= from id)] {:to to :rate rate}))
-                             :locked? (contains? (:locks w) id)}]))
+                             :locked? (contains? (:locks w) id)
+                             :patched-at (get-in w [:patched-at id])}]))
      :closed (vec (for [[[f t] _] (:closed w)] {:from f :to t}))}))
 
 ;; ---------------------------------------------------------------------------
@@ -294,7 +307,8 @@
         num  (fn [k d] (let [v (get a k d)] (if (number? v) (double v) d)))]
     (case kind
       :signature  (if (and (string? (:env a)) (string? (:strain a)))
-                    {:do kind :env (:env a) :strain (:strain a) :share (clamp [0.01 1] (num :share 0.3))}
+                    (cond-> {:do kind :env (:env a) :strain (:strain a) :share (clamp [0.01 1] (num :share 0.3))}
+                      (some? (:leaky a)) (assoc :leaky (boolean (:leaky a))))
                     {:error "a signature needs :env and :strain (hex)"})
       (:close-gate :open-gate) (if (and (string? (:from a)) (string? (:to a)))
                                  {:do kind :from (:from a) :to (:to a)}
@@ -314,12 +328,13 @@
 
 (defn- act!
   "Carry out a checked action in the worlds. -> a short result, or {:error ...}"
-  [es w {kind :do :keys [env strain share from to factor rounds]}]
+  [es w {kind :do :keys [env strain share from to factor rounds leaky]}]
   (case kind
     :signature (if-let [wo (envs/world-of es env)]
                  (if (dna/parse-hex strain)
-                   (let [n (world/vaccinate! wo strain share)]
-                     (if (map? n) n {:patched n}))
+                   (let [leaky? (if (some? leaky) leaky (= :leaky (:patch w)))
+                         n      (world/vaccinate! wo strain share :leaky? leaky?)]
+                     (if (map? n) n {:patched n :leaky leaky?}))
                    {:error "the strain should be hex bytes"})
                  {:error (str "no environment " env)})
     :close-gate (let [r (or (get-in w [:closed [from to]]) (link-rate es from to))]
@@ -359,7 +374,8 @@
                                       (-> (cond-> w
                                             (:restore r) (assoc-in [:closed (:closed r (:throttled r))] (:restore r))
                                             (:opened r) (update :closed dissoc (:opened r))
-                                            (:locked r) (assoc-in [:locks (:locked r)] {:until (:until r) :contact (:contact r)}))
+                                            (:locked r) (assoc-in [:locks (:locked r)] {:until (:until r) :contact (:contact r)})
+                                            (:patched r) (assoc-in [:patched-at (:env a)] (:round w)))
                                           (update-in [:budget :points] - cost)
                                           (update :spent + cost)
                                           (note (assoc a :by by :cost cost :result (dissoc r :restore :contact))))))]
@@ -480,6 +496,7 @@
      {:round (:round w)
       :scheme (:scheme w)
       :fog (:fog w)
+      :patch (or (:patch w) :blocking)
       :budget (update (:budget w) :points r3)
       :spent (r3 (:spent w))
       :envs (vec (for [id (ordered-ids es)
@@ -537,7 +554,7 @@
   source is evaluated again)."
   [es saved]
   (when (map? saved)
-    (swap-watch! es (fn [w] (-> (merge w (select-keys saved [:scheme :fog :budget :closed]))
+    (swap-watch! es (fn [w] (-> (merge w (select-keys saved [:scheme :fog :budget :closed :patch]))
                                 (update :controller merge (:controller saved)))))
     (swap! control-fns dissoc es)
     (control-fn es))
