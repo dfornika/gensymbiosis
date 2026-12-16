@@ -165,3 +165,16 @@
     (is (= 'reproduce (get-in (world/state w) [:macros 0 :name])))
     (is (= '[(map (+ 8))] (dna/proteins [240 7] (:macros (world/state w)))) "byte 240 means something else here")
     (is (:error (envs/define! es "dunes" "(def macros {99 {:bytes [1]}})")))))
+
+(deftest the-view-carries-receptors-and-coats
+  (let [es (doto (envs/create (world/create)) (envs/define! envs/home envs/home-source) (envs/install-starters!))]
+    (doseq [id (envs/ids es)] (dotimes [_ 3] (world/tick! (envs/world-of es id))))
+    (let [c (world/census (envs/world-of es "marsh"))
+          v (some #(when (= "marsh" (:id %)) %) (:envs (envs/view es)))
+          [rs cs] (last (:types v))]
+      (is (<= (:hosts c) (reduce + (vals (:receptors c))))
+          "every robot counts once per receptor site, or once under :none")
+      (is (= (reduce + (vals (:receptors c))) (reduce + rs)))
+      (is (= (reduce + (vals (:coats c))) (reduce + cs)))
+      (is (= 17 (count rs) (count cs)) "16 sites and none")
+      (is (= (get (:receptors c) :none 0) (nth rs 16))))))

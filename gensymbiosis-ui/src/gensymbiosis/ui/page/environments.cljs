@@ -124,6 +124,55 @@
            ($ :polyline {:key k :fill "none" :stroke colour :stroke-width 1.5
                          :points (str/join " " (map-indexed (fn [i r] (str (px i) "," (py (nth r k)))) rows))}))))))
 
+(defn site-colour [k] (if (= k 16) "#5c5c66" (str "hsl(" (* k 22.5) ",65%,58%)")))
+
+(defn- top-site [counts]
+  (let [total (reduce + counts)]
+    (when (pos? total)
+      (let [k (apply max-key #(nth counts %) (range (count counts)))]
+        [k (/ (nth counts k) total)]))))
+
+(defn- site-name [what k] (if (= k 16) (str "no " what "s") (str what " " k)))
+
+(defn- bits-off [a b] (loop [x (bit-xor a b) n 0] (if (zero? x) n (recur (bit-shift-right x 1) (+ n (bit-and x 1))))))
+
+(defn red-queen-line
+  "One sentence on the latest receptors and coats, and how often the
+  commonest coat changed over the stretch shown. Each of `types` is
+  [receptor-counts coat-counts], 16 sites then none."
+  [types fit-bits]
+  (when-let [[rs cs] (last types)]
+    (let [[r rp] (top-site rs) [c cp] (top-site cs)
+          ;; Changes that held for at least three points, so a near tie
+          ;; flickering doesn't count.
+          changes (->> types (keep (comp first top-site second)) (partition-by identity)
+                       (filter #(>= (count %) 3)) (map first) dedupe count dec (max 0))]
+      (str (if r (str "Most robots carry " (site-name "receptor" r) " (" (pct rp) ")") "No robots")
+           (if c (str "; most free viruses wear " (site-name "coat" c) " (" (pct cp) ")") "; no free viruses")
+           (when (and r c)
+             (cond (or (= 16 r) (= 16 c)) (if (= r c) ", and those fit" ", and those don't fit")
+                   (<= (bits-off r c) fit-bits) ", which fits"
+                   :else ", which doesn't fit"))
+           ". The commonest coat changed " changes (if (= 1 changes) " time" " times") " here."))))
+
+(defui red-queen [{:keys [types w h fit-bits]}]
+  (let [rows (vec types) n (count rows)
+        band (/ (- h 4) 2)
+        cw   (/ w (max 1 n))]
+    ($ :div {:class "red-queen" :data-testid "red-queen"
+             :title "The Red Queen: above, the receptors robots carry; below, the coats free viruses wear, over the same stretch. Same colour, same site; grey is none, and a coatless virus fits a robot with no receptors"}
+       ($ :svg {:class "spark" :width w :height h :view-box (str "0 0 " w " " h) :preserve-aspect-ratio "none" :aria-hidden true}
+          (for [[i row] (map-indexed vector rows)
+                [side y0] [[0 0] [1 (+ band 4)]]
+                :let [counts (nth row side) total (reduce + counts)]
+                :when (pos? total)
+                [k y] (map vector (range 17) (reductions + 0 (map #(* band (/ % total)) counts)))
+                :let [c (nth counts k)]
+                :when (pos? c)]
+            ($ :rect {:key (str i "-" side "-" k) :x (* i cw) :y (+ y0 y) :width (+ cw 0.5)
+                      :height (* band (/ c total)) :fill (site-colour k)})))
+       ($ :div {:class "env-sub"} (red-queen-line rows fit-bits)))))
+
 (defn verdict
   "Words for how far apart the futures ended: their spread in the share
   infected (a standard deviation, 0-1)."
@@ -276,7 +325,7 @@
 
 (defui env-detail [{:keys [env view authed?]}]
   (let [{:keys [id about census history strains top params food code code-doc bored rewards running estimate sampled lag estimates seen
-               night words dream paralogs fantasy]} env
+               night words dream paralogs fantasy types]} env
         fog (:fog view)
         {:keys [S I R viruses genes bytes energy tick shed parasites bloom]} census
         canvas (:canvas view)
@@ -315,6 +364,7 @@
                ($ :b {:style (when colour {:color colour})} (str v))
                " " label)))
        ($ sparkline {:history history :w 290 :h 40})
+       (when (seq types) ($ red-queen {:types types :w 290 :h 36 :fit-bits (:fit-bits params 1)}))
        ($ futures {:env id})
        ($ sweep-view {:env id})
        (when (seq top)

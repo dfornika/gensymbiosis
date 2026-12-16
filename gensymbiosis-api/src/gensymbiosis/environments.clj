@@ -415,6 +415,10 @@
                    :fantasy (some-> (last (filter :fantasies (:dreams s)))
                                     (select-keys [:night :fantasies :best :bar :walked-out]))
                    :history (mapv (juxt :S :I :R :viruses) (take-last view-points (:history s)))
+                   ;; Receptors and coats over the same stretch, for the Red Queen chart.
+                   :types (mapv (fn [c] (mapv #(mapv (fn [k] (get (% c) k 0)) (concat (range 16) [:none]))
+                                              [:receptors :coats]))
+                                (take-last view-points (:history s)))
                    :strains (:distinct st)
                    :top     (mapv #(-> % (select-keys [:share :free :infecting :parasite])
                                        (assoc :genome (dna/hex (:genome %))

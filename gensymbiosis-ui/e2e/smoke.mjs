@@ -148,6 +148,8 @@ try {
   check(true, 'marsh grows its food in a bloom');
   await page.getByTestId('environment-detail').getByTestId('words').getByText('Learnt in dreams').waitFor({ timeout: 5000 });
   check(true, 'and what it has learnt in its dreams');
+  await page.getByTestId('environment-detail').getByTestId('red-queen').getByText('The commonest coat changed', { exact: false }).waitFor({ timeout: 5000 });
+  check(true, 'and a Red Queen chart of receptors against coats');
   await page.getByTestId('environment-detail').getByRole('button', { name: 'Five futures' }).click();
   await page.locator('svg[aria-label="Five futures of the share infected"]').waitFor({ timeout: 60000 });
   check(true, 'the panel runs five futures of a world');

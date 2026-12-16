@@ -887,6 +887,9 @@
         (-> s (assoc :quiet 0) (add-organism (new-virus (spillover-genome s donor) :ttl (:virus-ttl p)))))
       (assoc s :quiet quiet))))
 
+(defn- sites [os k]
+  (frequencies (mapcat #(or (seq (map (partial bit-and 15) (get-in % [:traits k]))) [:none]) os)))
+
 (defn census-of [{:keys [tick hosts viruses] :as s}]
   (let [hs (vals hosts)
         by (frequencies (map :state hs))
@@ -905,7 +908,13 @@
      :dreamt (count (filter :dreamt hs))
      ;; Robots under stress (see `stress-factor`), when it means anything.
      :stressed (count (filter #(> (:stress % 0) 0.5) hs))
-     :genes (avg (comp count :proteins)) :bytes (avg (comp count :genome)) :energy (avg :energy)}
+     :genes (avg (comp count :proteins)) :bytes (avg (comp count :genome)) :energy (avg :energy)
+     ;; Which receptor sites the robots carry and which coats the free
+     ;; viruses wear, site -> how many, with :none for those that have
+     ;; none (a coatless virus fits a robot with no receptors): the Red
+     ;; Queen's two sides.
+     :receptors (sites hs :receptors)
+     :coats (sites (vals viruses) :coats)}
     ;; How much of the Lenia bloom there is, when there is one.
     (:field s) (assoc :bloom (/ (Math/round (* 10.0 (bloom/mass (:field s)))) 10.0)))))
 
