@@ -39,3 +39,8 @@
 (deftest gate-flaps-read-plainly
   (is (= "1 gate flap (changed again within 10 rounds)" (monitor/gate-flaps {:flaps 1 :damped 0 :hold 10})))
   (is (= "7 gate flaps (changed again within 10 rounds), 3 held back" (monitor/gate-flaps {:flaps 7 :damped 3 :hold 10}))))
+
+(deftest allowances-read-plainly
+  (is (= "allowances filling" (monitor/allowances {:allow {} :rationed 0})))
+  (is (= "allowances home 0.4, marsh 3.2, 2 rationed"
+         (monitor/allowances {:allow {:marsh 3.2 :home 0.4} :rationed 2}))))

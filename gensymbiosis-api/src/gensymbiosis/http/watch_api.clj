@@ -17,7 +17,7 @@
       [["/api/watch"
         {:get {:summary "What surveillance sees: the scheme, the budget, estimates per environment (and the truth, unless fog is on), gates, locks, the controller and its log"
                :handler (fn [_] {:status 200 :body (surveillance/report es)})}
-         :post {:summary "Change the sampling scheme, fog, patches, budget income, awareness, the pain signal, audits, coordination or the controller's mode and knobs (token)"
+         :post {:summary "Change the sampling scheme, fog, patches, budget income, awareness, the pain signal, audits, coordination, rationing or the controller's mode and knobs (token)"
                 :middleware [gate]
                 :parameters {:body [:map
                                     [:scheme {:optional true} [:map-of :keyword number?]]
@@ -40,6 +40,9 @@
                                     [:coordination {:optional true} [:map
                                                                      [:on {:optional true} :boolean]
                                                                      [:hold {:optional true} number?]]]
+                                    [:ration {:optional true} [:map
+                                                               [:on {:optional true} :boolean]
+                                                               [:floor {:optional true} number?]]]
                                     [:algedonic {:optional true} [:map
                                                                   [:on {:optional true} :boolean]
                                                                   [:jump {:optional true} number?]
@@ -48,7 +51,7 @@
                                                                   [:rounds {:optional true} number?]
                                                                   [:escalate {:optional true} :boolean]]]]}
                 :handler (fn [req]
-                           (let [{:keys [scheme fog income mode knobs ultrastable patch awareness algedonic audit coordination]} (-> req :parameters :body)
+                           (let [{:keys [scheme fog income mode knobs ultrastable patch awareness algedonic audit coordination ration]} (-> req :parameters :body)
                                  r (or (when scheme (let [r (surveillance/set-scheme! es scheme)] (when (:error r) r)))
                                        (when (or mode knobs ultrastable)
                                          (let [r (surveillance/set-controller! es {:mode mode :knobs knobs :ultrastable ultrastable})]
@@ -60,6 +63,7 @@
                                    (when income (surveillance/set-budget! es {:income income}))
                                    (when audit (surveillance/set-audit! es audit))
                                    (when coordination (surveillance/set-coordination! es coordination))
+                                   (when ration (surveillance/set-ration! es ration))
                                    (when awareness (surveillance/set-awareness! es awareness))
                                    (when algedonic (surveillance/set-algedonic! es algedonic))
                                    (answer (surveillance/report es))))))}}]

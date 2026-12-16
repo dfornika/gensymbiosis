@@ -780,6 +780,26 @@ reopening gates, and the mean infected share was 0.11-0.18 against
 0.06-0.16 without. A controller you write yourself, with a narrow gap
 between shutting and opening, is where it should earn its keep.
 
+## The dose rationer
+
+Beer's System 3 hands out resources to the operating units. Tick **Ration
+doses** on the Monitor and the centre's income is shared out between the
+worlds every round: each gets an allowance that fills with its share,
+which goes by how infected it's reported to be, plus a floor of 0.1 so a
+quiet world still gets a little. The controller can't spend more on a
+world than its allowance (a gate counts against the world it leads out
+of); a refused action is counted as rationed. A hand on the panel isn't
+rationed, and the knobs line shows each world's allowance.
+
+It's off by default, because it did harm. In three paired runs of 500
+rounds with the rules controller on, the mean infected share was 0.01-0.16
+without it and 0.09-0.29 with it, worse in two of the three, and the
+controller was refused 59 to 117 times. Sharing by reported need starves
+the place where the next outbreak starts: by the time its samples show
+the infection, its allowance is small and the patch it needs waits.
+Rationing by what's coming (a forecast, or the trend) rather than what's
+been reported might do better; that's a controller to write.
+
 ## Random audits
 
 Beer's System 3* is the sporadic audit: now and then the centre goes and

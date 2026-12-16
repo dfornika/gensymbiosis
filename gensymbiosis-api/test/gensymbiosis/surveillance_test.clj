@@ -267,6 +267,32 @@
       (is (not (:on (:coordination (sv/report (fresh))))))
       (is (get-in (read-string (pr-str (envs/saveable es))) [:watch :coordination :on])))))
 
+(deftest the-rationer-shares-the-income-by-need
+  (let [es (fresh)]
+    (sv/set-scheme! es {:delay 0 :rate 1.0})
+    (is (= {:on true :floor 0.1} (sv/set-ration! es {:on true})))
+    (rounds es 1)
+    (let [allow (get-in (sv/report es) [:ration :allow])]
+      (is (= #{"home" "marsh" "highlands"} (set (keys allow))))
+      (is (< (Math/abs (- 1.0 (reduce + (vals allow)))) 0.01) "one round's income, shared out")
+      (is (= "off + rationing" (:setup (sv/report es)))))
+    (testing "the controller can't spend past a world's allowance"
+      (let [r (sv/intervene! es {:do :close-gate :from "marsh" :to "home"} :controller)]
+        (is (re-find #"rationed" (:error r)))
+        (is (= 1 (get-in (sv/report es) [:ration :rationed])))))
+    (testing "a hand can"
+      (is (:did (sv/intervene! es {:do :close-gate :from "marsh" :to "home"})))
+      (sv/intervene! es {:do :open-gate :from "marsh" :to "home"}))
+    (testing "once the allowance has filled, the controller can, and it's spent"
+      (rounds es 12)
+      (let [before (get-in (sv/report es) [:ration :allow "marsh"])]
+        (when (>= before 3.0)
+          (is (:did (sv/intervene! es {:do :close-gate :from "marsh" :to "home"} :controller)))
+          (is (< (Math/abs (- (get-in (sv/report es) [:ration :allow "marsh"]) (- before 3.0))) 0.01)))))
+    (testing "off by default and saved"
+      (is (not (:on (:ration (sv/report (fresh))))))
+      (is (get-in (read-string (pr-str (envs/saveable es))) [:watch :ration :on])))))
+
 (deftest a-deep-scan-costs-robots-and-sees-sleepers
   (let [es (fresh)
         home (envs/world-of es "home")

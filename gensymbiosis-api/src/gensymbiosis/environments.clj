@@ -528,7 +528,7 @@
     {:canvas canvas
      ;; Surveillance's settings (see gensymbiosis.surveillance/restore!).
      :watch  (some-> watch
-                     (select-keys [:scheme :fog :budget :closed :controller :patch :awareness :algedonic :audit :coordination])
+                     (select-keys [:scheme :fog :budget :closed :controller :patch :awareness :algedonic :audit :coordination :ration])
                      (update :controller dissoc :error :last-skipped))
      :defs   (vec (for [[id {:keys [source]}] envs] {:id id :source source}))
      :links  (vec (for [[[f t] r] links] [f t r]))

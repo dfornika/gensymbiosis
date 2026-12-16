@@ -98,6 +98,15 @@
                         :on-click #(act! {:do "open-gate" :from id :to to})}
                (str "Open gate to " to)))))))
 
+(defn allowances
+  "Each world's allowance under the rationer, and how often it said no."
+  [{:keys [allow rationed]}]
+  (str "allowances "
+       (if (seq allow)
+         (str/join ", " (for [[id v] (sort-by key allow)] (str (name id) " " (fmt v))))
+         "filling")
+       (when (pos? rationed) (str ", " rationed " rationed"))))
+
 (defn gate-flaps
   "How often gates flapped, and how many changes coordination held back."
   [{:keys [flaps damped hold]}]
@@ -105,7 +114,7 @@
        (when (pos? damped) (str ", " damped " held back"))))
 
 (defui settings [{:keys [report token refresh! set-status!]}]
-  (let [{:keys [scheme fog budget controller patch awareness algedonic audit coordination]} report
+  (let [{:keys [scheme fog budget controller patch awareness algedonic audit coordination ration]} report
         [form set-form!] (uix/use-state nil)
         f (or form {:rate (:rate scheme) :delay (:delay scheme) :window (:window scheme)
                     :income (:income budget) :mode (name (:mode controller "off"))
@@ -190,7 +199,13 @@
                         :aria-label "Coordinate gates"
                         :on-change #(post! token "/api/watch" {:coordination {:on (.. % -target -checked)}}
                                            (fn [err] (set-status! err) (refresh!)))})
-             " Coordinate gates"))
+             " Coordinate gates")
+          ($ :label {:class "inline" :title "Beer's System 3: share the income out between the worlds by how infected each is reported to be, and don't let the controller spend more on a world than its share"}
+             ($ :input {:type "checkbox" :checked (boolean (:on ration)) :disabled (empty? token)
+                        :aria-label "Ration doses"
+                        :on-change #(post! token "/api/watch" {:ration {:on (.. % -target -checked)}}
+                                           (fn [err] (set-status! err) (refresh!)))})
+             " Ration doses"))
        ($ :div {:class "watch-knobs muted"}
           (str "knobs " (str/join ", " (for [[k v] (:knobs controller)] (str (name k) " " (fmt v))))
                (when (pos? (:steps controller 0)) (str " · " (:steps controller) " uniselector steps"))
@@ -199,7 +214,8 @@
                (when (pos? (:escalations algedonic 0)) (str ", " (:escalations algedonic) " escalated"))
                (when (pos? (:audits audit 0))
                  (str " · " (:audits audit) " audits, reports off by " (js/Math.round (* 100 (:off audit 0))) " points on average"))
-               (when (pos? (:flaps coordination 0)) (str " · " (gate-flaps coordination)))))
+               (when (pos? (:flaps coordination 0)) (str " · " (gate-flaps coordination)))
+               (when (:on ration) (str " · " (allowances ration)))))
        (when-let [e (:error controller)] ($ :p {:class "bad"} e)))))
 
 (defui controller-editor [{:keys [token set-status!]}]

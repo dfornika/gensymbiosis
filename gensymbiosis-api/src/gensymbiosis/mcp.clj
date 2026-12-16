@@ -402,6 +402,11 @@
                                        :description (str "Random audits (Beer's System 3*): every `every` rounds, pay "
                                                          "`cost` points to count every robot in one world picked at random "
                                                          "and file the count with the samples: {on, every, cost}.")}
+                               :ration {:type "object"
+                                        :description (str "Dose rationer (Beer's System 3): each world's allowance fills "
+                                                          "every round with its share of the income, by how infected it's "
+                                                          "reported to be plus a `floor`; the controller can't spend more "
+                                                          "on a world than its allowance: {on, floor}.")}
                                :coordination {:type "object"
                                               :description (str "Coordination (Beer's System 2): a gate the controller "
                                                                 "changed holds for `hold` rounds before it may change it "
@@ -861,6 +866,7 @@
                           (when (number? (:income args)) (surveillance/set-budget! es {:income (:income args)}))
                           (when (map? (:audit args)) (surveillance/set-audit! es (:audit args)))
                           (when (map? (:coordination args)) (surveillance/set-coordination! es (:coordination args)))
+                          (when (map? (:ration args)) (surveillance/set-ration! es (:ration args)))
                           (when (map? (:awareness args)) (surveillance/set-awareness! es (:awareness args)))
                           (when (map? (:algedonic args)) (surveillance/set-algedonic! es (:algedonic args)))
                           (dissoc (surveillance/report es) :envs :log)))
