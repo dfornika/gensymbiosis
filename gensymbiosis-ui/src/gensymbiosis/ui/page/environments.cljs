@@ -258,7 +258,7 @@
             ($ :text {:x x :y (+ y r (if cv? 19 13)) :text-anchor "middle" :class "env-name"} id))))))
 
 (defui env-detail [{:keys [env view authed?]}]
-  (let [{:keys [id about census history strains top params food code code-doc bored running estimate sampled lag estimates seen
+  (let [{:keys [id about census history strains top params food code code-doc bored rewards running estimate sampled lag estimates seen
                night words dream]} env
         fog (:fog view)
         {:keys [S I R viruses genes bytes energy tick shed parasites]} census
@@ -325,6 +325,11 @@
                   :title "Signatures that keep firing get bored and let viruses by, as Pask's Musicolour did; resting brings them back"}
             (str "Antivirus bored of " (count bored) (if (= 1 (count bored)) " signature" " signatures")
                  " (the most bored fires " (pct (:alert (first bored))) " of the time)")))
+       (when (seq rewards)
+         ($ :div {:class "env-sub" :data-testid "rewards"
+                  :title "Energy a tick for a robot whose firmware leaves the answer in m0: echo is this tick's random byte, double is twice it, sum is food + clock"}
+            (str "Pays for sums: " (str/join ", " (for [[t r] rewards] (str (name t) " " r " energy a tick")))
+                 "; " (:solvers census 0) " robots doing one")))
        (when (and code (not= "standard" code))
          ($ :div {:class "env-sub" :data-testid "genetic-code"
                   :title "Robots and viruses born here are written for it; newcomers read some of their bytes differently"}
