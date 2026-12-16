@@ -339,13 +339,29 @@ simulation, nothing more.
 - **Infection (S/I/R).** A free virus whose coat fits one of a host's
   receptors (the same site or one bit off) splices its bytes into the
   host's genome at a gene boundary, unless the host carries an antivirus
-  signature found in the virus. The infected host now runs the virus's
-  genes too: a `:virion` token or a `shed` from its program costs it
-  energy and releases a new virus, which may pick up some of the host's
-  bytes. Hosts recover (the viral bytes
-  are cut out, unless the virus brought integrase) and stay immune for a while, and remember viruses enough
-  like the ones they've had. When things go quiet, a new virus spills over
-  from the hosts' own genes, with a coat that fits them.
+  signature found in the virus. The infected host's ribosome now reads the
+  virus's genes too: a `:virion` token or a `shed` from its program costs
+  it energy and releases a new virus, which may pick up some of the
+  host's bytes. Hosts recover (the viral bytes are cut out) and stay
+  immune for a while, and remember viruses enough like the ones they've
+  had. When things go quiet, a new virus spills over from the hosts' own
+  genes, with a coat that fits them. Starters: `worm` (coat 3, sheds on
+  odd numbers), `rootkit` (coat 5, integrase, a timed wake gene) and
+  `phage` (coat 1, which fits most hosts, and a macro of its own).
+- **Timed genes.** `(timer period jitter)` in a gene makes its proteins
+  work only part of the time: for a sixth of every period x 16 ticks,
+  shifted by up to jitter x 16 ticks per robot. With no jitter a whole
+  lineage keeps time together. Drifters hibernate in season this way.
+- **Latency.** A virus with integrase isn't cut out on recovery: it stays
+  as a provirus, is passed on at division, and wakes up (the host is
+  infected again) when one of its timed virion genes comes on, or now
+  and then by itself (`:reactivation`). The census counts `latent` hosts.
+- **Macros of their own.** A virus can carry macros, which the host's
+  ribosome uses while it's infected (or holds the provirus), so one byte
+  of the virus can stand for a whole gene. Each environment can read the
+  macro bytes its own way too (`macros` in its namespace): on the
+  highlands moon, `reproduce` doesn't divide when it's crowded, so the
+  same migrant genome behaves differently there.
 - **Through the portals.** While a page is open, now and then a host or a
   virus leaves the server's world through a portal and comes out on the
   canvas, drawn in its family's colour with a ring for its state (green

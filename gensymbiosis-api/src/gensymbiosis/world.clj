@@ -841,7 +841,7 @@
                               :macros (or (:macros saved) dna/default-macros)}
                              (select-keys s [:food]))]
                (-> s'
-                   (update :hosts update-vals #(upgrade s' %))
+                   (update :hosts update-vals #(express-timers s' (upgrade s' %)))
                    (update :viruses update-vals #(upgrade s' %))))))
     true))
 

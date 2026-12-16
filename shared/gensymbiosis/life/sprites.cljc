@@ -102,7 +102,7 @@
        (* 256 (b (ch hue)))
        (b (ch (- hue (/ 1 3.0)))))))
 
-(def state-lights {:S 0x5dff7a :I 0xff3b3b :R 0x4fb4ff})
+(def state-lights {:S 0x5dff7a :I 0xff3b3b :R 0x4fb4ff :latent 0xb066ff})
 
 (defn palette
   "Outline, shade, body, highlight, light: a lineage's hue as five colours."
@@ -176,11 +176,13 @@
 
 (defn of
   "The sprite for an organism map ({:kind :genome :hue :state ...})."
-  [{:keys [kind genome hue state]}]
+  [{:keys [kind genome hue state provirus]}]
   (let [genome (if (dna/byte-genome? genome) genome [])]
     (if (= :virus kind)
       (virus genome hue)
-      (robot genome (:parts (dna/traits (dna/proteins genome))) hue state))))
+      (robot genome (:parts (dna/traits (dna/proteins genome))) hue
+             ;; A sleeping virus shows as a purple light.
+             (if (and provirus (not= :I state)) :latent state)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Backdrops: the floor of each environment, as one big sprite.
