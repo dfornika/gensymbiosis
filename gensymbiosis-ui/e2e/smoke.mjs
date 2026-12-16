@@ -300,6 +300,8 @@ try {
   await genomeMap.getByRole('button').first().click();
   await page.getByRole('table', { name: 'Assembly and bytes' }).waitFor({ timeout: 5000 });
   check(true, 'and its genome map shows a gene as assembly beside bytes');
+  await page.getByTestId('binding').waitFor({ timeout: 5000 });
+  check(true, 'and shows how it binds the other side of the sample');
   await page.getByRole('button', { name: 'Read one instruction' }).click();
   await page.getByRole('button', { name: 'Read one instruction' }).click();
   await page.getByTestId('expression').waitFor({ timeout: 5000 });

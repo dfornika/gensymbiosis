@@ -35,6 +35,28 @@
     (is (every? (set (map first lab/gene-classes))
                 (map lab/gene-class [{:function "body"} {:function "antivirus signature"} {:function "digestion"}])))))
 
+(deftest coats-meet-receptors
+  (is (= 0 (lab/bits-off 5 5)))
+  (is (= 1 (lab/bits-off 5 4)))
+  (is (= 4 (lab/bits-off 0 15)))
+  (is (= 0 (lab/bits-off 21 5)) "only the low four bits are the site")
+  (is (lab/binds? #{5} #{4} 1))
+  (is (not (lab/binds? #{5} #{4} 0)))
+  (is (lab/binds? #{} #{} 1) "no coat gets into a host with no receptors")
+  (is (not (lab/binds? #{} #{3} 1)))
+  (is (not (lab/binds? #{3} #{} 4)))
+  (is (= {:coat 5 :receptor 4 :off 1} (lab/best-pair #{5 0} #{4 10})))
+  (testing "the report groups the other side by its sites"
+    (let [hosts [{:receptors #{4}} {:receptors #{4}} {:receptors #{10}} {:receptors #{}}]
+          r (lab/binding-report :virus {:coats #{5}} hosts 1)]
+      (is (= 2 (:fits r)))
+      (is (= 4 (:of r)))
+      (is (= [[4] 2 true] ((juxt :sites :count :fits?) (first (:rows r)))))
+      (is (= #{[] [4] [10]} (set (map :sites (:rows r)))))))
+  (testing "and the world agrees on every pair"
+    (doseq [c (range 16) r (range 16) bits [0 1 2]]
+      (is (= (lab/binds? #{c} #{r} bits) (<= (Integer/bitCount (bit-xor c r)) bits))))))
+
 (deftest sketches-tell-near-from-far
   (let [s  (lab/sketch tinker)
         m  (lab/sketch (update (vec tinker) 10 bit-xor 1))

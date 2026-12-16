@@ -295,3 +295,48 @@
                       (let [rs (filterv #(and (<= from (:at %)) (< (:at %) to)) rows)]
                         (assoc g :class (gene-class g) :rows rs :dream-words (words rs))))
                     (annotate bytes macros))})))
+
+;; ---------------------------------------------------------------------------
+;; Binding: coats against receptors
+
+(defn bits-off
+  "How many of the four site bits differ between coat `c` and receptor `r`."
+  [c r]
+  (let [x (bit-xor (bit-and 15 (long c)) (bit-and 15 (long r)))]
+    (count (filter #(bit-test x %) (range 4)))))
+
+(defn binds?
+  "Can a virus with these `coats` get into a host with these `receptors`,
+  when a coat may be `fit-bits` bits off a receptor? As the world decides
+  it: no coat gets into a host with no receptors, and only there."
+  [coats receptors fit-bits]
+  (if (empty? coats)
+    (empty? receptors)
+    (boolean (some (fn [c] (some #(<= (bits-off c %) fit-bits) receptors)) coats))))
+
+(defn best-pair
+  "The coat and receptor that come closest: {:coat :receptor :off}, or nil
+  if either side has none."
+  [coats receptors]
+  (when (and (seq coats) (seq receptors))
+    (apply min-key :off (for [c (sort coats) r (sort receptors)]
+                          {:coat c :receptor r :off (bits-off c r)}))))
+
+(defn binding-report
+  "How the organism on the bench meets the other side in a sample.
+  `mine` is its traits; `others` the traits of the other side (hosts for a
+  virus, viruses for a host). Rows group the others by their sites (their
+  receptors, or coats), most common first: {:sites :count :pair :fits?}.
+  Also :fits, how many of the others it binds."
+  [kind mine others fit-bits]
+  (let [virus? (= kind :virus)
+        side   (if virus? :receptors :coats)
+        groups (frequencies (map (comp set side) others))
+        rows   (for [[sites n] groups
+                     :let [[coats receptors] (if virus? [(:coats mine) sites] [sites (:receptors mine)])]]
+                 {:sites (vec (sort sites)) :count n
+                  :pair (best-pair coats receptors)
+                  :fits? (binds? coats receptors fit-bits)})]
+    {:rows (vec (sort-by (juxt (comp - :count) (comp str :sites)) rows))
+     :fits (reduce + (map :count (filter :fits? rows)))
+     :of   (count others)}))

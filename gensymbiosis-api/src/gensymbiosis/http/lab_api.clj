@@ -17,7 +17,7 @@
   (let [gate (evolve-api/wrap-writes (:evolve config))
         no-world {:status 404 :body {:error "no such environment"}}]
     [["/api/lab/organisms"
-      {:get {:summary "A random sample of organisms from an environment (env, kind, n up to 200), with its macros, as EDN text in :edn"
+      {:get {:summary "A random sample of organisms from an environment (env, kind, n up to 200), with its macros, genetic code and fit-bits, as EDN text in :edn"
              :parameters {:query [:map [:env {:optional true} :string] [:kind {:optional true} :string]
                                   [:n {:optional true} :int]]}
              :handler (fn [req]
@@ -27,7 +27,8 @@
                              :body {:edn (pr-str {:organisms (world/organisms w :kind (kind-of kind)
                                                                               :n (max 1 (min 200 (or n 40))))
                                                   :macros (world/macros (world/state w))
-                                                  :code (world/code (world/state w))})}}
+                                                  :code (world/code (world/state w))
+                                                  :fit-bits (:fit-bits (world/params w) 1)})}}
                             no-world)))}}]
      ["/api/lab/organism"
       {:get {:summary "One organism by id, alive or lately dead, with its ancestors, as EDN text in :edn"
