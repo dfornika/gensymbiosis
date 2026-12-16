@@ -300,6 +300,10 @@ try {
   await genomeMap.getByRole('button').first().click();
   await page.getByRole('table', { name: 'Assembly and bytes' }).waitFor({ timeout: 5000 });
   check(true, 'and its genome map shows a gene as assembly beside bytes');
+  await page.getByRole('button', { name: 'Read one instruction' }).click();
+  await page.getByRole('button', { name: 'Read one instruction' }).click();
+  await page.getByTestId('expression').waitFor({ timeout: 5000 });
+  check(true, 'and the ribosome steps along it, one instruction at a time');
   await page.getByRole('button', { name: 'Listen' }).click();
   await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ timeout: 5000 });
   check(true, 'and plays its firmware as a tune');

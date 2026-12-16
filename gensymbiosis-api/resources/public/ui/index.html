@@ -182,6 +182,14 @@
     .genome-svg .hex { font-size: 10px; text-anchor: middle; fill: var(--fg); pointer-events: none; }
     .genome-svg .hex.operand { fill: var(--muted); }
     .genome-svg .orf-mark { font-size: 10px; text-anchor: middle; pointer-events: none; }
+    .genome-svg .ribosome { pointer-events: none; }
+    .genome-svg .ribosome .large, .genome-svg .ribosome .small { fill: var(--accent); fill-opacity: .85; stroke: var(--panel); }
+    .genome-svg .ribosome-line { stroke: var(--accent); stroke-dasharray: 2 2; }
+    .genome-svg .ribosome .reading { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+    .genome-expression { margin-top: .4rem; padding: .3rem .5rem; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: 12.5px; }
+    .genome-expression .row { display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
+    .genome-expression .built code { overflow-wrap: anywhere; }
+    .lab .stepper { display: inline-flex; gap: 2px; }
     .genome-legend { display: flex; flex-wrap: wrap; gap: .3rem .8rem; font-size: 12px; color: var(--muted); margin-bottom: .3rem; }
     .genome-legend .item { display: inline-flex; align-items: center; gap: .3rem; }
     .genome-legend .swatch, .genome-detail .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }

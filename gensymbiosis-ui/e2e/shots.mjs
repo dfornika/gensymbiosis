@@ -149,6 +149,18 @@ try {
       await page.waitForTimeout(300);
       await page.locator('.lab-bench').screenshot({ path: `${dir}/06a-lab-genome-map.png` });
       console.log('shot - 06a-lab-genome-map: the genome map, first gene picked, one instruction hovered');
+      const step = page.getByRole('button', { name: 'Read one instruction' });
+      // Step into the first gene with real proteins: a few instructions past its start.
+      for (let i = 0; i < 7; i++) await step.click();
+      await page.getByTestId('expression').waitFor({ timeout: 5000 });
+      await page.waitForTimeout(200);
+      await page.locator('.lab-bench').screenshot({ path: `${dir}/06b-lab-ribosome-step.png` });
+      console.log('shot - 06b-lab-ribosome-step: stepping the ribosome; what the gene has built so far');
+      await page.getByRole('button', { name: 'Listen' }).click();
+      await page.waitForTimeout(2500);
+      await page.locator('.lab-bench').screenshot({ path: `${dir}/06c-lab-ribosome-listen.png` });
+      console.log('shot - 06c-lab-ribosome-listen: Listen playing, the ribosome following the tune');
+      await page.getByRole('button', { name: 'Stop', exact: true }).click();
     } catch (e) {
       console.log(`genome map shot failed: ${e.message.split('\n')[0]}`);
     }

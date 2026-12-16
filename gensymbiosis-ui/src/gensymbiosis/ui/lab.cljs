@@ -196,7 +196,8 @@
   the family picks the note, the upper half of a family goes up an
   octave, an instruction with operands lasts longer, and bytes outside a
   gene go by fast and quiet. start and stop are a bass note, a macro a
-  high one. -> [{:t :note :dur :vel}]"
+  high one. Each note carries the bytes it was read from (:at, :n), so the
+  genome map can follow along. -> [{:t :note :dur :vel :at :n}]"
   ([genome macros] (score genome macros nil))
   ([genome macros code]
    (let [ins (binding [dna/*code* (not-empty code)] (dna/decode genome macros))]
@@ -214,6 +215,7 @@
                step   (cond (not (or gene? gene?')) 0.06 long? 0.2 :else 0.13)]
            (recur more (+ t step) gene?'
                   (conj out {:t (/ (js/Math.round (* 1000 t)) 1000)
+                             :at (:at i) :n (count (:bytes i))
                              :note note :dur (if long? "8n" "16n")
                              :vel (if (or gene? gene?') 0.8 0.25)}))))))))
 
@@ -319,6 +321,8 @@
         [hits set-hits!]       (uix/use-state nil)
         [busy? set-busy!]      (uix/use-state false)
         [playing? set-playing!] (uix/use-state false)
+        [head set-head!]       (uix/use-state nil)   ; which note of the score the ribosome is on
+        frame-ref              (uix/use-ref nil)
         [tree? set-tree!]      (uix/use-state false)
         [duels set-duels!]     (uix/use-state nil)
         my-macros              (merge macros (:macros selected))
@@ -335,7 +339,30 @@
         bench-kind             (name (or (:kind selected) :host))
         pull!                  #(load-sample! {:env env :kind kind :set-busy! set-busy! :set-sample! set-sample!
                                                :set-macros! set-macros! :set-code! set-code! :set-status! set-status!})
+        notes                  (uix/use-memo #(when ok? (score genome my-macros code)) [ok? genome my-macros code])
+        stop-reading!          (fn []
+                                 (some-> @frame-ref js/cancelAnimationFrame)
+                                 (reset! frame-ref nil))
+        follow!                (fn [t0]
+                                 ;; Move the ribosome along with the tune: each frame, the
+                                 ;; last note whose time has come.
+                                 (stop-reading!)
+                                 (let [end (+ 0.4 (reduce max 0 (map :t notes)))]
+                                   ((fn frame []
+                                      (let [s (/ (- (js/performance.now) t0) 1000)]
+                                        (if (> s end)
+                                          (reset! frame-ref nil)
+                                          (do (set-head! (max 0 (dec (count (take-while #(<= (:t %) s) notes)))))
+                                              (reset! frame-ref (js/requestAnimationFrame frame)))))))))
+        step!                  (fn [d]
+                                 (stop-reading!)
+                                 (set-head! (fn [h] (let [n (count notes)]
+                                                      (when (pos? n)
+                                                        (-> (if h (+ h d) (if (pos? d) 0 (dec n)))
+                                                            (max 0) (min (dec n))))))))
         pick!                  (fn [o]
+                                 (set-head! nil)
+                                 (stop-reading!)
                                  (set-sel! o)
                                  (set-text! (genome-text (:genome o) (merge macros (:macros o)) code))
                                  (set-result! nil)
@@ -379,6 +406,12 @@
                       :set-macros! set-macros! :set-code! set-code! :set-status! set-status!})
        js/undefined)
      [env kind])
+    (uix/use-effect
+     (fn []
+       ;; A new or edited genome puts the ribosome back off the map.
+       (set-head! nil)
+       (fn [] (some-> @frame-ref js/cancelAnimationFrame)))
+     [genome])
     ($ :main {:class "lab"}
        ($ :section {:class "lab-left"}
           ($ :h2 "Pull from")
@@ -444,12 +477,17 @@
                               :title "Play the firmware: one note per instruction, as the ribosome reads it"
                               :on-click (fn []
                                           (if playing?
-                                            (do (sound/stop-score!) (set-playing! false))
+                                            (do (sound/stop-score!) (stop-reading!) (set-playing! false))
                                             (do (set-playing! true)
-                                                (-> (sound/play-score! (score genome my-macros code)
-                                                                       #(set-playing! false))
+                                                (-> (sound/play-score! notes #(set-playing! false))
+                                                    (.then #(follow! (+ 50 (js/performance.now))))
                                                     (.catch (fn [_] (set-playing! false)))))))}
                      (if playing? "Stop" "Listen"))
+                  ($ :span {:class "stepper" :role "group" :aria-label "Step the ribosome"}
+                     ($ :button {:class "quiet small" :disabled (or (not ok?) playing?) :on-click #(step! -1)
+                                 :aria-label "Back one instruction" :title "Back one instruction"} "‹")
+                     ($ :button {:class "quiet small" :disabled (or (not ok?) playing?) :on-click #(step! 1)
+                                 :aria-label "Read one instruction" :title "Read one instruction, as the ribosome does"} "›"))
                   ($ :button {:class "quiet" :disabled (not edited?)
                               :on-click #(set-text! (genome-text (:genome selected) my-macros code))}
                      "Undo edits")
@@ -465,7 +503,8 @@
                      (str "Release into " env)))
                (when status
                  ($ :p {:class (name (first status)) :role "status"} (second status)))
-               (when ok? ($ genome-ui/genome-map {:genome genome :macros my-macros :code code}))
+               (when ok? ($ genome-ui/genome-map {:genome genome :macros my-macros :code code
+                                                   :head (when head (get notes head))}))
                (when ok? ($ annotation {:genome genome :macros my-macros :code code :virus? (= "virus" bench-kind)})))))
        ($ :section {:class "lab-right"}
           ($ :h2 "Sandbox")
