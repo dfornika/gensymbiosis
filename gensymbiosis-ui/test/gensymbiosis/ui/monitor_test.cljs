@@ -17,6 +17,10 @@
   (let [line (monitor/log-line {:round 12 :by :algedonic :do :algedonic-alarm :env "marsh" :pain 0.23 :rounds 15})]
     (is (= "round 12, algedonic: algedonic-alarm marsh (infected share up 23 points, locked 15 rounds)" line))))
 
+(deftest an-escalation-says-every-world-is-locked
+  (let [line (monitor/log-line {:round 40 :by :algedonic :do :algedonic-escalation :env "marsh" :rounds 15})]
+    (is (= "round 40, algedonic: algedonic-escalation from marsh: it hurt again after its lockdown, so every world is locked 15 rounds" line))))
+
 (deftest the-scoreboard-names-the-leader-once-its-fair
   (is (str/starts-with? (monitor/score-verdict [{:setup "off" :rounds 50 :infected 0.3}] "off") "Running off."))
   (is (str/starts-with? (monitor/score-verdict [{:setup "rules" :rounds 30 :infected 0.12}

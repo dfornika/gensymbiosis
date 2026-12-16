@@ -314,6 +314,10 @@ try {
   check(true, 'and robots can be made aware');
   await page.getByLabel('Pain signal').click();
   await page.getByLabel('Pain jump').waitFor({ timeout: 10000 });
+  await page.getByLabel('Escalate').click();
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Escalate"]')?.checked, null, { timeout: 10000 });
+  await page.getByLabel('Escalate').click();
+  await page.waitForFunction(() => !document.querySelector('input[aria-label="Escalate"]')?.checked, null, { timeout: 10000 });
   await page.getByLabel('Pain signal').click();
   await page.waitForFunction(() => !document.querySelector('input[aria-label="Pain signal"]')?.checked, null, { timeout: 10000 });
   check(true, 'and the pain signal can be switched on and off');

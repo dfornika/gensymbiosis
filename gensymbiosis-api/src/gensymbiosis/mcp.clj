@@ -407,7 +407,9 @@
                                            :description (str "The pain signal (Beer's algedonic channel): when the true "
                                                              "share infected somewhere rises by more than jump over span "
                                                              "rounds, that place is locked down at once, free, skipping "
-                                                             "the samples and the controller: {on, jump, span, factor, rounds}.")}}}}
+                                                             "the samples and the controller. With escalate (off by default), a place that "
+                                                             "hurts again soon after its lockdown locks every world down: "
+                                                             "{on, jump, span, factor, rounds, escalate}.")}}}}
 
    {:name "define_controller"
     :description (str "Rewrite the controller, the namespace gensymbiosis.control: Clojure defining "

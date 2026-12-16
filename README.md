@@ -721,6 +721,16 @@ to 0.12-0.22 and the worst peak from 0.33-0.71 to about 0.23, with 3 to 9
 alarms per run. Over `set_watch` it's `{"algedonic": {"on": true, "jump":
 0.15, "span": 3, "factor": 0.3, "rounds": 15}}`.
 
+Beer's channel also escalates: if nothing lower down fixes the pain, it
+goes higher. Add `"escalate": true` and a place that hurts again within 15
+rounds of its lockdown lifting locks every world down, and the log says
+so in red. It's off by default because it didn't help. In three paired
+runs of 500 rounds with the pain signal on, escalation fired 9 or 10
+times per run, the mean infected share went from 0.006-0.11 to 0.08-0.21,
+and the worlds held about 140 robots rather than 146-172. Locking worlds
+that weren't hurting cost robots and bought nothing. A world that keeps
+hurting probably needs a patch, not more lockdown.
+
 ## The variety ledger
 
 Ashby's law of requisite variety says only variety in the responses can
