@@ -166,7 +166,9 @@
       (testing "and nonsense refused"
         (is (true? (:isError (tool c "express" {:genome "[(map inc) (eval 1)]"}))))))
     (testing "disassembling an organism or a genome"
-      (let [[o] (:organisms (:structuredContent (tool c "sample" {:kind "virus" :n 1})))
+      ;; Viruses can die out by now; a robot does as well then.
+      (let [[o] (or (seq (:organisms (:structuredContent (tool c "sample" {:kind "virus" :n 1}))))
+                    (:organisms (:structuredContent (tool c "sample" {:kind "host" :n 1}))))
             r   (:structuredContent (tool c "disassemble" {:id (:id o)}))]
         (is (= (:genome o) (:bytes r)))
         (is (vector? (:genes r)))

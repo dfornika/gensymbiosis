@@ -26,3 +26,14 @@
     (is (= g (lab/read-text "[start (coat 3) stop]" dna/default-macros ochre))
         "and assembles a coat with a byte the world reads as one")
     (is (= [4 144 3 12] (lab/read-text "[start (coat 3) stop]" dna/default-macros)))))
+
+(deftest firmware-as-music
+  (let [g  (dna/assemble '[nop start (map inc) (coat 3) stop nop])
+        sc (lab/score g dna/default-macros)]
+    (is (= (count (dna/decode g dna/default-macros)) (count sc)) "one note per instruction")
+    (is (= ["A2" "E2"] (map :note (filter #(#{"A2" "E2"} (:note %)) sc))) "start and stop are the bass")
+    (is (apply < (map :t sc)) "in order")
+    (is (= 0.25 (:vel (first sc))) "outside a gene it's quiet")
+    (is (= ["16n" "8n" "16n"] (map :dur (lab/score (dna/assemble '[start (coat 3) stop]) dna/default-macros)))
+        "an instruction with an operand lasts longer")
+    (is (= "G5" (:note (second (lab/score [4 144 3 12] dna/default-macros)))) "the upper half of a family goes up")))

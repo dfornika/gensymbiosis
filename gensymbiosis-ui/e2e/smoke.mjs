@@ -269,6 +269,10 @@ try {
   await sample.getByRole('button').first().click();
   await page.getByRole('table', { name: 'Genes' }).waitFor({ timeout: 10000 });
   check(true, 'and takes one apart into genes');
+  await page.getByRole('button', { name: 'Listen' }).click();
+  await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ timeout: 5000 });
+  check(true, 'and plays its firmware as a tune');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await page.getByRole('button', { name: 'Try in sandbox' }).click();
   await page.locator('.lab-chart svg').waitFor({ timeout: 20000 });
   check(true, 'and runs it in the sandbox');

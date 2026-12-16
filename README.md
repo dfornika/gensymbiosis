@@ -527,6 +527,13 @@ server's side is `GET /api/lab/organisms`, `GET /api/lab/organism`, `POST
 `search` and `sandbox` tools, while `disassemble` now says what each gene is
 for. The Workbench tab, for the server's own definitions, is still there.
 
+Press **Listen** on the bench to hear the firmware as the ribosome reads
+it, on a little square-wave chip: one note per instruction, the opcode's
+family picking the note of a pentatonic scale, the upper half of a family
+an octave up, instructions with operands held longer, start and stop in
+the bass, macros high, and the bytes between genes rushed through quietly.
+A silent mutation (a flip in the last two bits of an opcode) leaves the tune as it was.
+
 ## The monitoring centre
 
 The **Monitor** tab watches the environments the way a network operations
