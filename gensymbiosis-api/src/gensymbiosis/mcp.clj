@@ -497,19 +497,33 @@
 
 (defn- hexish [g] (if (dna/byte-genome? g) (dna/hex g) (pr-str g)))
 
+(defn- proteins-in
+  "The proteins `genome` makes in world state `s` (nil: the defaults), read
+  as that world's ribosomes read it: with its learnt words, any macros
+  `o` carries (a virus's, or one it brought), and its genetic code.
+  Without them a dreamt word reads as nothing."
+  ([s genome] (proteins-in s nil genome))
+  ([s o genome]
+   (if s
+     (binding [dna/*code* (world/code s)]
+       (dna/proteins (vec genome) (if o (world/organism-macros s o) (world/macros s))))
+     (dna/proteins (vec genome)))))
+
 (defn- life-data
   "An organism for an agent to read: bytes as hex and proteins as EDN
-  text, since JSON has no lists or symbols."
-  [o]
-  (cond-> o
-    (:genome o)    (-> (update :genome hexish)
-                       (assoc :proteins (pr-str (dna/proteins (vec (:genome o))))))
-    (:memory o)    (update :memory #(mapv hexish %))
-    (:infection o) (update-in [:infection :genes] hexish)
-    (:provirus o)  (update-in [:provirus :genes] hexish)
-    (:macros o)    (update :macros (fn [ms] (into {} (map (fn [[k m]] [(+ dna/macro-base k) (str (:name m))])) ms)))
-    (:kind o)      (update :kind name)
-    (:state o)     (update :state name)))
+  text, since JSON has no lists or symbols. Give the world state `s` so
+  the proteins are read with the world's words and code."
+  ([o] (life-data nil o))
+  ([s o]
+   (cond-> o
+     (:genome o)    (-> (update :genome hexish)
+                        (assoc :proteins (pr-str (proteins-in s o (:genome o)))))
+     (:memory o)    (update :memory #(mapv hexish %))
+     (:infection o) (update-in [:infection :genes] hexish)
+     (:provirus o)  (update-in [:provirus :genes] hexish)
+     (:macros o)    (update :macros (fn [ms] (into {} (map (fn [[k m]] [(+ dna/macro-base k) (str (:name m))])) ms)))
+     (:kind o)      (update :kind name)
+     (:state o)     (update :state name))))
 
 (def ^:private census-columns ["tick" "hosts" "S" "I" "R" "viruses" "genes" "bytes" "energy" "latent"])
 (def ^:private census-row (juxt :tick :hosts :S :I :R :viruses :genes :bytes :energy #(:latent % 0)))
@@ -652,16 +666,17 @@
 
       "strains"
       (if-let [w (:world ctx)]
-        {:data (update (world/strains (world/state w) (max 1 (min 100 (or (:n args) 10))))
-                       :strains (fn [rows] (mapv #(-> %
-                                                      (update :genome dna/hex)
-                                                      (assoc :proteins (pr-str (dna/proteins (:genome %)))))
-                                                 rows)))}
+        (let [s (world/state w)]
+          {:data (update (world/strains s (max 1 (min 100 (or (:n args) 10))))
+                         :strains (fn [rows] (mapv #(-> %
+                                                        (update :genome dna/hex)
+                                                        (assoc :proteins (pr-str (proteins-in s (:genome %)))))
+                                                   rows)))})
         {:data {:error "no world"} :error? true})
 
       "sample"
       (if-let [w (:world ctx)]
-        {:data {:organisms (mapv life-data (world/organisms w
+        {:data {:organisms (mapv (partial life-data (world/state w)) (world/organisms w
                                                             :kind (some-> (:kind args) keyword)
                                                             :state (some-> (:state args) keyword)
                                                             :n (max 1 (min 100 (or (:n args) 10)))))}}
@@ -669,7 +684,7 @@
 
       "organism"
       (if-let [o (some-> (:world ctx) (world/organism (str (:id args))))]
-        {:data (-> (life-data o)
+        {:data (-> (life-data (world/state (:world ctx)) o)
                    (cond-> (dna/byte-genome? (:genome o))
                      (assoc :listing (dna/listing (:genome o) (world/macros (world/state (:world ctx))))))
                    (update :ancestors (fn [as] (mapv #(cond-> % (:kind %) (update :kind name)) as))))}
@@ -793,7 +808,7 @@
                 (nil? (:world ctx)) "no world"
                 :else (world/release! (:world ctx) (keyword (:kind args)) genome))]
         (if (map? r)
-          {:data (if (:error r) r (life-data r)) :error? (contains? r :error)}
+          {:data (if (:error r) r (life-data (world/state (:world ctx)) r)) :error? (contains? r :error)}
           {:data {:error r} :error? true}))
 
       "vaccinate"

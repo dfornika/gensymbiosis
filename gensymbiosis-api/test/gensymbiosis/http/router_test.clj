@@ -204,7 +204,15 @@
     (testing "the UI page is served from the classpath"
       (let [r (request sys :get "/ui/index.html")]
         (is (= 200 (:status r)))
-        (is (re-find #"gensymbiosis" (slurp (:body r))))))))
+        (is (re-find #"gensymbiosis" (slurp (:body r))))
+        (testing "with the browser told to check before reusing it"
+          (is (= "no-cache" (get-in r [:headers "Cache-Control"]))))
+        (testing "and the check answered with 304 when nothing changed"
+          (let [lm (get-in r [:headers "Last-Modified"])
+                r2 (request sys :get "/ui/index.html" nil {"if-modified-since" lm})]
+            (is (string? lm))
+            (is (= 304 (:status r2)))
+            (is (= "no-cache" (get-in r2 [:headers "Cache-Control"])))))))))
 
 (deftest evolution-disabled
   (let [sys (test-system {:enabled? false})]

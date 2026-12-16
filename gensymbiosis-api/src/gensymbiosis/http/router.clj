@@ -15,7 +15,9 @@
             [reitit.ring.coercion :as coercion]
             [reitit.ring.middleware.exception :as exception]
             [reitit.ring.middleware.muuntaja :as muuntaja]
-            [reitit.ring.middleware.parameters :as parameters]))
+            [reitit.ring.middleware.parameters :as parameters]
+            [ring.middleware.not-modified :refer [wrap-not-modified]]
+            [ring.util.response :as response]))
 
 (defn routes [{:keys [store] :as system}]
   (into
@@ -52,6 +54,18 @@
    coercion/coerce-response-middleware
    coercion/coerce-request-middleware])
 
+(defn- wrap-revalidate
+  "Ask the browser to check with the server before reusing a cached copy
+  (`Cache-Control: no-cache`), and answer that check with 304 Not
+  Modified when the file hasn't changed. Without it a browser may guess
+  the built UI is fresh and run an old main.js after a rebuild."
+  [handler]
+  (let [handler (wrap-not-modified handler)
+        mark    #(some-> % (response/header "Cache-Control" "no-cache"))]
+    (fn
+      ([request] (mark (handler request)))
+      ([request respond raise] (handler request (comp respond mark) raise)))))
+
 (defn app
   "Build the Ring handler for `system`. `extra-middleware` (a vector, e.g.
   from the REPL) wraps everything else, so it sees raw requests and final
@@ -65,5 +79,5 @@
                          :middleware (into (vec extra-middleware) base-middleware)}})
     ;; The ClojureScript UI (see gensymbiosis-ui/), built into resources/public/ui.
     (ring/routes
-     (ring/create-resource-handler {:path "/ui" :root "public/ui"})
+     (wrap-revalidate (ring/create-resource-handler {:path "/ui" :root "public/ui"}))
      (ring/create-default-handler)))))

@@ -3,6 +3,7 @@
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [gensymbiosis.life.dna :as dna]
+            [gensymbiosis.life.lab :as lab]
             [gensymbiosis.life.modules :as modules]
             [gensymbiosis.life.schema :as schema]
             [gensymbiosis.world :as world]))
@@ -425,3 +426,17 @@
     (is (= 32 (world/cpu-budget (assoc p :slicer 1) small)))
     (is (= 128 (world/cpu-budget (assoc p :slicer 1) big)))
     (is (= 256 (world/cpu-budget (assoc p :slicer 3) big)) "never more than 4 times the budget")))
+
+(deftest spillover-viruses-can-copy-themselves
+  ;; A spillover virus sheds either with a tag on what its host eats or
+  ;; with a program that sheds on hungry ticks too. Either way it copies
+  ;; itself, and the shedding gene is never cut off by the length limit.
+  (let [w  (world/create)
+        s  (world/state w)
+        hs (vec (vals (:hosts s)))
+        gs (repeatedly 200 #(#'world/spillover-genome s (rand-nth hs)))
+        ps (map #(dna/proteins % (world/macros s)) gs)]
+    (is (every? #(<= (count %) dna/max-virus-bytes) gs))
+    (is (every? lab/replicator? ps) "none is a parasite")
+    (is (some (fn [p] (some #(re-find #"\(st shed\)" (pr-str %)) p)) ps) "some shed from a program")
+    (is (some (fn [p] (some #(re-find #":virion" (pr-str %)) p)) ps) "and some with a tag")))
