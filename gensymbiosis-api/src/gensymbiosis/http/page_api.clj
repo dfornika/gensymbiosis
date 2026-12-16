@@ -44,6 +44,7 @@
             [gensymbiosis.page.cells :as cells]
             [gensymbiosis.playground :as playground]
             [gensymbiosis.portals :as portals]
+            [gensymbiosis.environments :as envs]
             [gensymbiosis.world :as world]
             [muuntaja.core :as m]
             [ring.websocket :as ws]))
@@ -231,7 +232,7 @@
      (fn [_ e]
        (log/debug e "page websocket error"))}))
 
-(defn routes [{:keys [config page portals] w :world}]
+(defn routes [{:keys [config page portals environments] w :world}]
   (let [gate (evolve-api/wrap-writes (:evolve config))
         allowed-origins (mcp-api/parse-origins (get-in config [:http :allowed-origins]))]
     [["/api/page"
@@ -266,6 +267,12 @@
                                   :params    (world/params w)
                                   :organisms (pr-str (world/organisms w :n 12))}}
                           {:status 404 :body {:error "no world"}}))}}]
+     ["/api/environments"
+      {:get {:summary "Every environment, home first: about, params, census, links out"
+             :handler (fn [_]
+                        (if environments
+                          {:status 200 :body {:environments (envs/describe environments)}}
+                          {:status 404 :body {:error "no environments"}}))}}]
      ["/api/eval"
       {:post {:summary "Evaluate Clojure on the server (real eval: token only): {\"code\": \"...\"}"
               :middleware [gate]

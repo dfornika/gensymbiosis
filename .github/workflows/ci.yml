@@ -14,7 +14,7 @@ jobs:
     env:
       XTDB_URL: jdbc:postgresql://127.0.0.1:5432/xtdb?user=xtdb&password=xtdb
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # A real XTDB for the journal test and the restart check below. Started
       # by hand rather than as a service container: the image's health check
       # never turns healthy on the runner, and Actions waits on it. The test
@@ -22,7 +22,7 @@ jobs:
       - name: Start XTDB
         working-directory: .
         run: docker run -d --name xtdb -p 5432:5432 ghcr.io/xtdb/xtdb
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -30,13 +30,13 @@ jobs:
         run: |
           curl -fsSL -o /tmp/linux-install.sh https://github.com/clojure/brew-install/releases/latest/download/linux-install.sh
           sudo bash /tmp/linux-install.sh
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.m2/repository
             ~/.gitlibs
           key: clj-${{ hashFiles('gensymbiosis-api/deps.edn', 'gensymbiosis-ui/shadow-cljs.edn') }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -108,6 +108,12 @@ jobs:
             | jq -e '.result.structuredContent.to.tick - .result.structuredContent.from.tick >= 3'
           mcp '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"strains","arguments":{"n":3}}}' \
             | jq -e '.result.structuredContent.distinct >= 0 and (.result.structuredContent.strains | length <= 3)'
+          # Environments: home and the two starters, linked, each its own world
+          curl -fsS http://127.0.0.1:8080/api/environments | jq -e '[.environments[].id] == ["home","highlands","marsh"]'
+          mcp '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"define_environment","arguments":{"id":"reef","source":"(def params {:contact 0.2}) (defn food [t] (range 5 15))"}}}' \
+            | jq -e '.result.isError == false and .result.structuredContent.food == true'
+          mcp '{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"census","arguments":{"env":"reef"}}}' \
+            | jq -e '.result.structuredContent.census.hosts > 0'
           bash -n ../scripts/session-start.sh
           jq -e '.mcpServers.gensymbiosis.url == "http://127.0.0.1:8080/mcp"' ../.mcp.json
           # Drive the UI in headless Chrome: type, define, call, watch the log.
@@ -158,7 +164,7 @@ jobs:
   compose:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: docker compose up (XTDB and the app, built from the Dockerfile)
         env:
           GENSYMBIOSIS_TOKEN: ci-token

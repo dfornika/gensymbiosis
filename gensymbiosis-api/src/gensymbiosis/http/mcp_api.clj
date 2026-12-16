@@ -35,11 +35,12 @@
 (defn- encode-json [x]
   (slurp (m/encode "application/json" x)))
 
-(defn routes [{:keys [config genome store habitat world]}]
+(defn routes [{:keys [config genome store habitat world environments]}]
   (let [ctx {:genome genome
              :store store
              :habitat habitat
              :world world
+             :environments environments
              :equiv evolve-api/json-equiv
              :json-safe evolve-api/json-safe
              :encode encode-json}]

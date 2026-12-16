@@ -9,6 +9,7 @@
   anything you `def` stays for the next form."
   (:require [clojure.string :as str]
             [clojure.tools.logging :as log]
+            [gensymbiosis.environments :as envs]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.page :as page]
@@ -20,11 +21,11 @@
            [java.io StringReader StringWriter]
            [java.util.concurrent TimeUnit TimeoutException]))
 
-;; The running system ({:genome :habitat :page :portals :world}), set by install!.
+;; The running system ({:genome :habitat :page :portals :world :environments}), set by install!.
 (defonce system (atom nil))
 
 (defn install! [sys]
-  (reset! system (select-keys sys [:genome :habitat :page :portals :world]))
+  (reset! system (select-keys sys [:genome :habitat :page :portals :world :environments]))
   sys)
 
 (defn- sys [k]
@@ -128,27 +129,83 @@
 ;; ---------------------------------------------------------------------------
 ;; Hosts and viruses (gensymbiosis.world; the habitat above is another thing)
 
+(defonce ^:private !env (atom "home"))
+
+(defn- here
+  "The world of the environment the helpers act on (see in-env!)."
+  []
+  (if-let [es (get @system :environments)]
+    (or (envs/world-of es @!env)
+        (do (reset! !env envs/home) (envs/world-of es envs/home)))
+    (sys :world)))
+
+(defn in-env!
+  "Make the life helpers ((census), (organisms), (release! ...) and the
+  rest) act on environment `id`: (in-env! \"marsh\"). (in-env! \"home\")
+  goes back. Returns the id."
+  [id]
+  (if (envs/world-of (sys :environments) id)
+    (reset! !env id)
+    (throw (ex-info (str "no environment " (pr-str id) "; there are " (pr-str (sort (envs/ids (sys :environments)))))
+                    {}))))
+
+(defn environments
+  "Every environment, home first: what it's like, its params, census and
+  links out."
+  []
+  (envs/describe (sys :environments)))
+
+(defn environment
+  "One environment, with the source of its namespace."
+  [id]
+  (envs/describe-one (sys :environments) id))
+
+(defn define-environment!
+  "Create or rewrite an environment from the text of its namespace, which
+  may define `about`, `params` and (food [tick]) -> numbers:
+  (define-environment! \"reef\" \"(def params {:contact 0.2}) (defn food [t] (range 5 15))\")."
+  [id source]
+  (envs/define! (sys :environments) id source))
+
+(defn link-environments!
+  "Organisms move from one environment to another: rate is the chance per
+  half second that one does. 0 removes the link."
+  [from to rate]
+  (envs/link! (sys :environments) from to rate))
+
+(defn remove-environment! "Take an environment away (not home)." [id]
+  (envs/remove! (sys :environments) id))
+
+(defn reset-environments!
+  "Back to home and the starter environments, freshly seeded, with their
+  links."
+  []
+  (envs/reset-environments! (sys :environments)))
+
+(defn census-everywhere "The census of every environment, by id." []
+  (into (sorted-map) (map (juxt :id :census)) (envs/describe (sys :environments))))
+
 (defn census
   "How the world of hosts and viruses is doing: hosts by state (S, I, R),
   free viruses, mean genes and energy per host."
   []
-  (life/census (sys :world)))
+  (life/census (here)))
 
 (defn census-history
   "The census for each of the last few minutes of ticks, oldest first."
   []
-  (:history (life/state (sys :world))))
+  (:history (life/state (here))))
 
 (defn organisms
   "Some organisms, picked at random: (organisms), (organisms :kind :virus),
   (organisms :kind :host :state :I :n 5)."
   [& opts]
-  (apply life/organisms (sys :world) opts))
+  (apply life/organisms (here) opts))
 
 (defn organism
   "One organism by id, with its ancestors."
   [id]
-  (life/organism (sys :world) id))
+  (life/organism (here) id))
 
 (defn express
   "Run numbers through a genome, as a host would: (express '[(map inc)
@@ -160,39 +217,39 @@
   "The viral genomes going round, most common first, with how many free
   viruses and infected hosts carry each: (strains), (strains 20)."
   ([] (strains 10))
-  ([n] (life/strains (life/state (sys :world)) n)))
+  ([n] (life/strains (life/state (here)) n)))
 
 (defn phylogeny
   "A family tree, in Newick, of up to `n` living :host or :virus organisms."
   ([kind] (phylogeny kind 20))
-  ([kind n] (life/phylogeny (life/state (sys :world)) kind n)))
+  ([kind n] (life/phylogeny (life/state (here)) kind n)))
 
 (defn release!
   "Put a new :host or :virus with `genome` into the world:
   (release! :virus '[(tag even? :virion)])."
   [kind genome]
-  (life/release! (sys :world) kind genome))
+  (life/release! (here) kind genome))
 
 (defn cull! "Take an organism out of the world." [id]
-  (life/cull! (sys :world) id))
+  (life/cull! (here) id))
 
 (defn vaccinate!
   "Give a share (0-1) of hosts immunity to a virus (its id or its genome)."
   [virus share]
-  (life/vaccinate! (sys :world) virus share))
+  (life/vaccinate! (here) virus share))
 
 (defn life-params "The numbers that shape the world of hosts and viruses." []
-  (life/params (sys :world)))
+  (life/params (here)))
 
 (defn set-life-params!
   "Change some of them: (set-life-params! {:contact 0.1 :recovery 0.02})."
   [changes]
-  (life/set-params! (sys :world) changes))
+  (life/set-params! (here) changes))
 
 (defn reset-life!
   "Start the hosts and viruses over from the seeds (parameters stay)."
   []
-  (life/reset-world! (sys :world)))
+  (life/reset-world! (here)))
 
 ;; ---------------------------------------------------------------------------
 ;; Loops
@@ -288,7 +345,8 @@
     stop-all! loops reset-page! nudge portal-list portal-kinds add-portal!
     remove-portal! connect! set-portal! throw! auto! census census-history
     organisms organism strains phylogeny express release! cull! vaccinate! life-params
-    set-life-params! reset-life!])
+    set-life-params! reset-life! environments environment in-env! census-everywhere
+    define-environment! link-environments! remove-environment! reset-environments!])
 
 (defn help
   "What you can call here, with what each does."

@@ -1,5 +1,6 @@
 (ns gensymbiosis.mcp-test
   (:require [clojure.test :refer [deftest is testing]]
+            [gensymbiosis.environments :as environments]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.mcp :as mcp]
@@ -7,11 +8,13 @@
             [gensymbiosis.world :as world]))
 
 (defn- ctx []
-  (let [genome (evolve/create {:timeout-ms 500})]
+  (let [genome (evolve/create {:timeout-ms 500})
+        w      (world/create)]
     {:genome genome
      :habitat (habitat/start! (habitat/create genome))
      :store (store/create {:initial {:greeting "Hello"}})
-     :world (world/create)
+     :world w
+     :environments (doto (environments/create w) (environments/define! environments/home environments/home-source))
      :equiv =
      :encode pr-str}))
 
@@ -48,7 +51,8 @@
 (deftest tools-list
   (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"
            "list_starters" "load_starter" "habitat" "habitat_event" "set_world" "eval"
-           "census" "wait" "strains" "sample" "organism" "express" "phylogeny" "release" "vaccinate" "cull" "life_params"}
+           "census" "wait" "strains" "sample" "organism" "express" "phylogeny" "release" "vaccinate" "cull" "life_params"
+           "environments" "environment" "define_environment" "link_environments" "remove_environment"}
          (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
 
 (deftest driving-the-genome
@@ -158,3 +162,27 @@
           (is (= "culled" (:cause d))))))
     (testing "a tree of the viruses"
       (is (re-find #";$" (-> (tool c "phylogeny" {:kind "virus"}) :structuredContent :newick))))))
+
+(deftest environments-over-mcp
+  (let [c (ctx)
+        ok #(let [r (tool c %1 %2)] (is (false? (:isError r)) (pr-str [%1 r])) (:structuredContent r))]
+    (testing "define one, see it, and its source"
+      (let [r (ok "define_environment" {:id "reef" :source "(def about \"Warm\") (def params {:contact 0.2}) (defn food [t] (range 5 15))"})]
+        (is (= "reef" (:id r)))
+        (is (true? (:food r))))
+      (is (= ["home" "reef"] (map :id (:environments (ok "environments" {})))))
+      (is (re-find #"defn food" (:source (ok "environment" {:id "reef"}))))
+      (is (true? (:isError (tool c "define_environment" {:id "reef" :source "(def params {:bogus 1})"})))))
+    (testing "life tools take env"
+      (is (= 0.2 (-> (ok "life_params" {:env "reef"}) :params :contact)))
+      (is (= 0.05 (-> (ok "life_params" {}) :params :contact)) "home by default")
+      (is (= 3 (- (get-in (ok "wait" {:env "reef" :ticks 3}) [:to :tick])
+                  (get-in (ok "census" {:env "home"}) [:census :tick])))
+          "only reef ticked")
+      (is (true? (:isError (tool c "census" {:env "atlantis"})))))
+    (testing "links and removal"
+      (is (= [{:from "home" :to "reef" :rate 0.5 :moved 0}]
+             (:links (ok "link_environments" {:from "home" :to "reef" :rate 0.5}))))
+      (is (true? (:isError (tool c "link_environments" {:from "home" :to "atlantis" :rate 0.5}))))
+      (is (true? (:isError (tool c "remove_environment" {:id "home"}))))
+      (is (true? (:removed (ok "remove_environment" {:id "reef"})))))))

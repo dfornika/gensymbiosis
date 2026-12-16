@@ -6,7 +6,8 @@
   message (keyword keys) and returns the response map, or nil for a
   notification. gensymbiosis.http.mcp-api puts it on POST /mcp
   (MCP's Streamable HTTP transport, plain JSON responses only)."
-  (:require [gensymbiosis.evolve :as evolve]
+  (:require [gensymbiosis.environments :as environments]
+            [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.life.genes :as genes]
             [gensymbiosis.playground :as playground]
@@ -18,7 +19,7 @@
   "Newest first. We answer with the client's version when we know it."
   ["2025-11-25" "2025-06-18" "2025-03-26"])
 
-(def server-info {:name "gensymbiosis" :version "0.6.0"})
+(def server-info {:name "gensymbiosis" :version "0.7.0"})
 
 (def instructions
   (str "gensymbiosis is a running Clojure service whose behaviour lives in named definitions. "
@@ -50,7 +51,11 @@
        "`sample` and `organism` let you look closely (with ancestry; the recently dead too), `phylogeny` draws the family "
        "tree in Newick, `express` tries a genome on numbers "
        "without touching the world, and `release`, `vaccinate`, `cull` and `life_params` change it. "
-       "Organisms also leave through portals onto open pages and come back."))
+       "Organisms also leave through portals onto open pages and come back. "
+       "There are several environments, each its own world with its own numbers and food, defined by a "
+       "small Clojure namespace you can rewrite (`environments`, `environment`, `define_environment`), "
+       "joined by links that carry organisms between them (`link_environments`). The life tools take an "
+       "optional `env` (default home, the world the pages see)."))
 
 ;; ---------------------------------------------------------------------------
 ;; Tools
@@ -59,7 +64,7 @@
   {:type "string" :pattern (str evolve/name-pattern)
    :description "Definition name: lower-case letters, digits and dashes, starting with a letter."})
 
-(def tools
+(def ^:private base-tools
   [{:name "list_definitions"
     :description "List every definition with its active version and number of versions."
     :inputSchema {:type "object" :properties {}}
@@ -225,6 +230,45 @@
     :inputSchema {:type "object"
                   :properties {:changes {:type "object" :additionalProperties {:type "number"}}}}}
 
+   {:name "environments"
+    :description (str "Every environment, home first: what it's like, its parameter overrides, whether it has "
+                      "its own food, its census, and its links out (rate = chance per half second that one "
+                      "organism moves; moved = how many have).")
+    :inputSchema {:type "object" :properties {}}
+    :annotations {:readOnlyHint true}}
+
+   {:name "environment"
+    :description "One environment with the Clojure source of its namespace."
+    :inputSchema {:type "object" :properties {:id {:type "string"}} :required ["id"]}
+    :annotations {:readOnlyHint true}}
+
+   {:name "define_environment"
+    :description (str "Create an environment, or rewrite one while it runs, from the text of its namespace "
+                      "(real Clojure, evaluated on the server). It may define `about` (a string), `params` "
+                      "(overrides for the numbers life_params shows) and `(defn food [tick] ...)` returning "
+                      "the whole numbers the environment puts out that tick (hosts take their batches from "
+                      "them; default 0 to 19 evenly). A new environment starts with the seed organisms; link "
+                      "it to others to let organisms in. On an error nothing changes. At most "
+                      environments/max-environments " environments.")
+    :inputSchema {:type "object"
+                  :properties {:id {:type "string" :description "Lowercase letters, digits and dashes, like \"reef\"."}
+                               :source {:type "string"
+                                        :description "e.g. \"(def about \\\"Warm and shallow\\\")\n(def params {:contact 0.1})\n(defn food [tick] (range 5 15))\""}}
+                  :required ["id" "source"]}}
+
+   {:name "link_environments"
+    :description (str "Set how fast organisms move from one environment to another: rate is the chance per "
+                      "half second that one host or free virus moves (0 removes the link). Links go one way.")
+    :inputSchema {:type "object"
+                  :properties {:from {:type "string"} :to {:type "string"}
+                               :rate {:type "number" :minimum 0 :maximum 1}}
+                  :required ["from" "to" "rate"]}}
+
+   {:name "remove_environment"
+    :description "Take an environment away, with its organisms and links. Home can't be removed."
+    :inputSchema {:type "object" :properties {:id {:type "string"}} :required ["id"]}
+    :annotations {:destructiveHint true}}
+
    {:name "eval"
     :description (str "Evaluate Clojure on the server: real eval, no guard, in the gensymbiosis.playground "
                       "namespace, where (help) lists the helpers for the habitat, the genome, the canvas page's "
@@ -234,6 +278,19 @@
                   :properties {:code {:type "string" :description "One or more Clojure forms."}}
                   :required ["code"]}
     :annotations {:destructiveHint true}}])
+
+(def ^:private life-tools
+  #{"census" "wait" "strains" "sample" "organism" "phylogeny" "release" "vaccinate" "cull" "life_params"})
+
+(def tools
+  "The tools, with an optional `env` on every one that looks at or changes
+  a world of hosts and viruses."
+  (mapv (fn [t]
+          (if (life-tools (:name t))
+            (assoc-in t [:inputSchema :properties :env]
+                      {:type "string" :description "Which environment (default home); see `environments`."})
+            t))
+        base-tools))
 
 (defn- tool-result
   "Wrap a tool's data in an MCP CallToolResult. `encode` turns data into a
@@ -285,8 +342,24 @@
            (if (sequential? g) {:genome (vec g)} {:error "a genome is a vector of genes"}))
          (catch Exception e {:error (str "not EDN: " (ex-message e))}))))
 
+(declare call-tool*)
+
 (defn call-tool
-  "Run one tool. Returns {:data x :error? bool}."
+  "Run one tool. Returns {:data x :error? bool}. A life tool with `env`
+  acts on that environment's world."
+  [ctx tool-name args]
+  (let [env (:env args)]
+    (cond
+      (not (and (life-tools tool-name) (some? env))) (call-tool* ctx tool-name args)
+      (nil? (:environments ctx)) {:data {:error "no environments here"} :error? true}
+      :else
+      (if-let [w (environments/world-of (:environments ctx) (str env))]
+        (call-tool* (assoc ctx :world w) tool-name args)
+        {:data {:error (str "no environment " (pr-str env) "; there are "
+                            (pr-str (sort (environments/ids (:environments ctx)))))}
+         :error? true}))))
+
+(defn- call-tool*
   [{:keys [genome store equiv] hab :habitat :as ctx} tool-name {def-name :name :as args}]
   (let [genome-call
         (fn [f]
@@ -445,6 +518,38 @@
               r (if (seq changes) (world/set-params! w changes) (world/params w))]
           {:data (if (:error r) r {:params r}) :error? (contains? r :error)})
         {:data {:error "no world"} :error? true})
+
+      "environments"
+      (if-let [es (:environments ctx)]
+        {:data {:environments (environments/describe es)}}
+        {:data {:error "no environments here"} :error? true})
+
+      "environment"
+      (if-let [d (some-> (:environments ctx) (environments/describe-one (str (:id args))))]
+        {:data d}
+        {:data {:error (str "no environment " (pr-str (:id args)))} :error? true})
+
+      "define_environment"
+      (if-let [es (:environments ctx)]
+        (let [r (environments/define! es (:id args) (:source args))]
+          {:data r :error? (contains? r :error)})
+        {:data {:error "no environments here"} :error? true})
+
+      "link_environments"
+      (if-let [es (:environments ctx)]
+        (let [r (environments/link! es (str (:from args)) (str (:to args)) (:rate args))]
+          (if (:error r)
+            {:data r :error? true}
+            {:data {:links (environments/links es)}}))
+        {:data {:error "no environments here"} :error? true})
+
+      "remove_environment"
+      (if-let [es (:environments ctx)]
+        (let [r (environments/remove! es (str (:id args)))]
+          (if (map? r)
+            {:data r :error? true}
+            {:data {:removed r}}))
+        {:data {:error "no environments here"} :error? true})
 
       "eval"
       (if (string? (:code args))

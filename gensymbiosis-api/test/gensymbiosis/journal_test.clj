@@ -3,6 +3,7 @@
   one as a service container); otherwise it only checks that it's skipped."
   (:require [clojure.test :refer [deftest is testing]]
             [gensymbiosis.db :as db]
+            [gensymbiosis.environments :as envs]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.journal :as journal]
@@ -77,4 +78,28 @@
             summary (journal/replay! (db/connect {:url url}) g2 h2 p2 ps2 w2)]
         (is (:life? summary))
         (is (= (world/census w) (world/census w2)) "the same hosts and viruses, at the same tick")
+        (habitat/stop! h2)))))
+
+(deftest environments-come-back
+  (when (seq url)
+    (let [d   (db/connect {:url url})
+          {g :genome h :habitat p :page ps :portals} (fresh)
+          w   (world/create)
+          es  (doto (envs/create w) (envs/define! envs/home envs/home-source))
+          _   (envs/define! es "reef" "(def params {:contact 0.3}) (defn food [t] (range 3 13))")
+          _   (envs/link! es envs/home "reef" 0.25)
+          rec (journal/start! d g h p ps w es)]
+      (dotimes [_ 7] (world/tick! (envs/world-of es "reef")))
+      (journal/stop! rec)
+      (habitat/stop! h)
+      (let [{g2 :genome h2 :habitat p2 :page ps2 :portals} (fresh)
+            w2  (world/create)
+            es2 (doto (envs/create w2) (envs/define! envs/home envs/home-source))
+            summary (journal/replay! (db/connect {:url url}) g2 h2 p2 ps2 w2 es2)]
+        (is (:environments? summary))
+        (is (= #{"home" "reef"} (set (envs/ids es2))))
+        (is (= 0.3 (:contact (world/params (envs/world-of es2 "reef")))))
+        (is (= 7 (:tick (world/census (envs/world-of es2 "reef")))))
+        (is (= [3 4 5 6 7 8 9 10 11 12] (world/food-palette (world/state (envs/world-of es2 "reef")))))
+        (is (= [{:from "home" :to "reef" :rate 0.25 :moved 0}] (envs/links es2)))
         (habitat/stop! h2)))))

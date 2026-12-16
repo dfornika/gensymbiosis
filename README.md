@@ -146,6 +146,7 @@ hostname as the page.
 | GET | `/api/page` | the canvas page's shared program (cells as EDN text) |
 | PUT | `/api/page` | `{"cells": "<EDN>"}` → every open page runs it (token) |
 | POST | `/api/page/reset` | known-good program, server loops stopped (token) |
+| GET | `/api/environments` | every environment: about, params, census, links out |
 | POST | `/api/eval` | `{"code": "..."}` → real `eval` on the server (token) |
 | GET | `/api/page/ws` | WebSocket: code both ways (see "Code both ways") |
 | GET/POST | `/x/{name}` | call a definition |
@@ -328,6 +329,54 @@ simulation, nothing more.
   **life** cell can be rewritten like the rest. The canvas's Reset doesn't
   reset the server's world: `(reset-life!)` does.
 
+## Environments
+
+The world of hosts and viruses is one of several **environments**, each a
+world of its own ticking on the server, with its own numbers and its own
+food. `home` is the one the canvas pages see through their portals. A fresh
+server also has:
+
+- **marsh:** crowded and wet. Viruses meet hosts more than twice as often
+  and last longer, and the food comes in small numbers (0 to 11), so hosts
+  that add a lot to what they take do well.
+- **highlands:** cold and sparse. Half the food, numbers that drift with
+  four seasons of 50 seconds, and viruses that don't last.
+
+**Links** carry organisms between environments, one way: a link from A to B
+with rate r moves one host or free virus with chance r every half second.
+Home and each starter are linked both ways (0.05 and 0.03), so lineages and
+epidemics spread between places that select for different genomes. In a
+first run here the marsh grew dozens of viral strains, many with long
+genomes, while the highlands stayed nearly free of viruses: strains that
+moved there from the marsh, even many at once, didn't take off.
+
+Each environment is defined by a small Clojure namespace,
+`gensymbiosis.env.<id>`, that you can rewrite while it runs (real eval,
+token only). It may define:
+
+```clojure
+(def about "Warm and shallow: food from 5 to 14.")   ; a line saying what it's like
+(def params {:contact 0.1 :virus-ttl 20})            ; overrides for (life-params)
+(defn food [tick] (range 5 15))                      ; what it puts out each tick
+```
+
+Hosts take their batches from what `food` returns (whole numbers; without
+it, 0 to 19 evenly). Rewriting keeps the organisms; a new environment
+starts with the seed organisms, and each counts its ids from its own
+million so migrants never collide. A definition that doesn't evaluate,
+names an unknown parameter, or whose `food` doesn't return numbers within
+200 ms changes nothing. At most 8 environments. With XTDB, definitions,
+links and every world are saved with the hosts and viruses.
+
+From the server tab: `(environments)`, `(environment "marsh")`,
+`(define-environment! "reef" "(def params {:contact 0.2})")`,
+`(link-environments! "home" "reef" 0.1)`, `(remove-environment! "reef")`,
+`(census-everywhere)`, `(reset-environments!)`, and `(in-env! "marsh")` to
+point `(census)`, `(organisms)`, `(release! ...)` and the other life helpers
+at another environment. Over MCP: `environments`, `environment`,
+`define_environment`, `link_environments`, `remove_environment`, and an
+optional `env` on every life tool.
+
 ## The habitat
 
 A small world that lives on the server and is shaped by two definitions you
@@ -417,7 +466,9 @@ responses, no event stream). Its tools cover the genome of definitions
 (`list_definitions`, `get_definition`, `define` with `examples`, `call`,
 `rollback`, `log`), the habitat, server `eval`, and the world of hosts and
 viruses (`census`, `wait`, `strains`, `sample`, `organism`, `express`,
-`phylogeny`, `release`, `vaccinate`, `cull`, `life_params`), so an agent can
+`phylogeny`, `release`, `vaccinate`, `cull`, `life_params`, each with an
+optional `env`) and its environments (`environments`, `environment`,
+`define_environment`, `link_environments`, `remove_environment`), so an agent can
 play epidemiologist: take swabs, sequence every case, read genomes, try one
 on the bench, draw the virus family tree, intervene, and wait to see what it
 did. `organism` also finds the recently dead (the last 500), with when and
