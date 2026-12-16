@@ -15,7 +15,7 @@
 
 (deftest sketches-tell-near-from-far
   (let [s  (lab/sketch tinker)
-        m  (lab/sketch (dna/mutate tinker 2))
+        m  (lab/sketch (update (vec tinker) 10 bit-xor 1))
         far (lab/sketch (:worm modules/virus-genomes))]
     (is (= 0.0 (lab/distance s s)))
     (is (< (lab/distance s m) (lab/distance s far)))
