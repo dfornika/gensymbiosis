@@ -366,6 +366,8 @@
    {:errors (vec (vals (:errors @!ui)))
     :census (some? @!census)}))
 
+(declare !picked)
+
 (defn frame!
   "One frame: step, then draw. Returns {:shapes [...] :notes [...]
   :background colour}."
@@ -373,7 +375,8 @@
   (let [t      (+ (:t @!run) dt)
         _      (swap! !run assoc :t t)
         frame  {:t t :dt dt :width width :height height :pixel (or pixel 1)
-                :settings (settings-of @(:conn @!run))}
+                :settings (settings-of @(:conn @!run))
+                :picked (:eid @!picked)}
         back   (take-emerged! frame)
         result (guarded :step @(:conn @!run) frame)
         notes  (into back (if (keyword? result) [] (apply-result! :step result)))
