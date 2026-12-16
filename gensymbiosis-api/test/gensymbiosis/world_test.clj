@@ -240,6 +240,21 @@
         (is (some #(= '(tag pos? :virion) %) (:proteins host))
             "the host's ribosome reads the virus's byte with the virus's macro")))))
 
+(deftest a-tournament-duels-every-pair-and-leaves-the-world-alone
+  (let [w (world/create)
+        s (world/state w)
+        before (world/census w)
+        r (world/tournament s (select-keys (world/entrants) [:imp :worm :gemini]) :runs 1 :ticks 40)]
+    (is (= #{:imp :worm :gemini} (set (:names r))))
+    (is (= 3 (count (:games r))) "every pair once")
+    (is (every? #(and (number? (:a-score %)) (number? (:b-score %))) (:games r)))
+    (is (every? #(or (nil? (:winner %)) (#{(:a %) (:b %)} (:winner %))) (:games r)))
+    (is (= 40 (:ticks r)))
+    (is (= before (world/census w)) "the world didn't move")
+    (testing "with no contact nobody gets in, so it's a draw"
+      (let [d (world/duel (assoc-in s [:params :contact] 0) (:imp (world/entrants)) (:worm (world/entrants)) 20)]
+        (is (= (:a d) (:b d)))))))
+
 (deftest the-sandbox-leaves-the-world-alone
   (let [w (world/create)
         s (world/state w)

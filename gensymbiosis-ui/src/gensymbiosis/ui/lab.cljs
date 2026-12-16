@@ -34,6 +34,53 @@
   (api/request "POST" "/api/lab/sandbox"
                {:body {:env env :kind kind :genome (pr-str genome) :ticks ticks}}))
 
+(defn run-tournament [env]
+  (api/request "POST" "/api/lab/tournament" {:body {:env env}}))
+
+(defn tournament-verdict
+  "What a tournament's games (each {:a :b :a-score :b-score :winner}, names
+  as strings) came to, in a sentence: an outright winner, a loop where
+  each beats the next, or who won most."
+  [names games]
+  (let [wins (frequencies (keep :winner games))
+        beats (set (for [{:keys [a b winner]} games :when winner] [winner (if (= winner a) b a)]))
+        loop3 (first (for [x names y names z names
+                           :when (and (beats [x y]) (beats [y z]) (beats [z x]))]
+                       [x y z]))
+        best (when (seq wins) (apply max-key val wins))
+        n (dec (count names))]
+    (cond
+      (empty? games) "No games."
+      (empty? wins) "Every game was a draw: none of them got going well enough to beat another here."
+      loop3 (let [[x y z] loop3] (str x " beats " y ", " y " beats " z " and " z " beats " x ": rock, paper, scissors."))
+      (= n (val best)) (str (key best) " beats every other here.")
+      :else (str (key best) " won the most games here (" (val best) " of " n ")."))))
+
+(defui tournament-view [{:keys [result]}]
+  (let [{:keys [names games ticks runs]} result
+        names (map name names)
+        games (map #(-> % (update :a name) (update :b name) (update :winner (fn [w] (some-> w name)))) games)
+        cell (fn [x y]
+               (some (fn [{:keys [a b a-score b-score winner]}]
+                       (cond (and (= a x) (= b y)) [a-score b-score winner]
+                             (and (= a y) (= b x)) [b-score a-score winner]))
+                     games))]
+    ($ :div {:data-testid "tournament"}
+       ($ :table {:class "ledger"}
+          ($ :thead ($ :tr ($ :th "") (for [y names] ($ :th {:key y} y))))
+          ($ :tbody
+             (for [x names]
+               ($ :tr {:key x}
+                  ($ :th x)
+                  (for [y names :let [[mine theirs winner] (cell x y)]]
+                    ($ :td {:key y :class (cond (= x y) "muted" (= winner x) "ok" (= winner y) "bad")
+                            :title (when mine (str x " scored " mine ", " y " scored " theirs))}
+                       (if (= x y) "·" (str mine " to " theirs))))))))
+       ($ :p {:class "muted"} (tournament-verdict names games))
+       ($ :p {:class "muted"}
+          (str "Twenty of each pair let loose together among a copy of the robots, " runs " times for " ticks
+               " ticks; a score is free viruses plus robots infected, averaged over the second half.")))))
+
 (defn release! [token env kind genome]
   (api/request "POST" "/api/lab/release"
                {:token token :body {:env env :kind kind :genome (pr-str genome)}}))
@@ -272,6 +319,7 @@
         [busy? set-busy!]      (uix/use-state false)
         [playing? set-playing!] (uix/use-state false)
         [tree? set-tree!]      (uix/use-state false)
+        [duels set-duels!]     (uix/use-state nil)
         my-macros              (merge macros (:macros selected))
         ;; The text as it was when the organism was picked: while it's
         ;; unchanged the bench holds the organism's own bytes, since
@@ -424,6 +472,20 @@
                ($ sandbox-chart {:result result})
                ($ :p {:class "muted"} (summary result)))
             ($ :p {:class "muted"} "A host goes in alone; a virus goes in among a copy of the environment's robots. Nothing leaves the sandbox."))
+          ($ :h2 {:style {:margin-top "1rem"}} "Tournament")
+          ($ :button {:class "quiet" :disabled (= :running duels)
+                      :title "Duel the classic viruses and the worm in pairs, among a copy of this environment's robots"
+                      :on-click (fn []
+                                  (set-duels! :running)
+                                  (-> (run-tournament env)
+                                      (.then (fn [{:keys [status body]}]
+                                               (set-duels! (if (= 200 status) body {:error (or (:error body) (str "status " status))}))))
+                                      (.catch (fn [e] (set-duels! {:error (str e)})))))}
+             (if (= :running duels) "Duelling…" (str "Run a tournament in " env)))
+          (cond
+            (:error duels) ($ :p {:class "bad"} (:error duels))
+            (map? duels) ($ tournament-view {:result duels})
+            (nil? duels) ($ :p {:class "muted"} "imp, dwarf, gemini and the worm, in pairs: who beats whom in this world?"))
           ($ :h2 {:style {:margin-top "1rem"}} "Search")
           (if hits
             ($ hits-view {:hits hits :on-select pick! :sample sample})
