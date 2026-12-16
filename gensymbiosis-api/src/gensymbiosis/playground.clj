@@ -272,9 +272,10 @@
     (if (:error g) g (dna/proteins g (life/macros (life/state (here)))))))
 
 (defn starters
-  "The hand-written starter genomes, as assembly, by name."
+  "The hand-written starter genomes, and the lab's classic viruses, as
+  assembly, by name."
   []
-  (merge modules/host-asm modules/virus-asm))
+  (merge modules/host-asm modules/virus-asm (update-vals modules/classics :asm)))
 
 (defn strains
   "The viral genomes going round, most common first, with how many free

@@ -280,6 +280,9 @@ try {
   await page.getByRole('button', { name: 'Try in sandbox' }).click();
   await page.locator('.lab-chart svg').waitFor({ timeout: 20000 });
   check(true, 'and runs it in the sandbox');
+  await page.getByLabel('Classic virus').selectOption('dwarf');
+  await page.getByText(/a classic virus: A castrator/).waitFor({ timeout: 10000 });
+  check(true, 'and puts a classic virus on the bench');
   await page.getByRole('button', { name: 'Tree', exact: true }).click();
   await page.getByRole('group', { name: 'Family tree' }).waitFor({ timeout: 10000 });
   check(true, 'and draws the sample as a family tree');
