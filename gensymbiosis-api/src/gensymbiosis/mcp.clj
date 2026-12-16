@@ -258,6 +258,22 @@
                                :ticks {:type "integer" :minimum 10 :maximum 400}}}
     :annotations {:readOnlyHint true}}
 
+   {:name "sweep"
+    :description (str "Where does a world tip? Tries one setting (param: contact, mutation, virus-mutation, "
+                      "fit-bits, recovery or virus-ttl) at several values (default a spread of them, at "
+                      "most 8), runs a few futures of a copy of the world for each (runs default 4, ticks "
+                      "default 150), and returns how each ends: mean infected share and spread. wildest is "
+                      "the value whose futures scatter most, the closest to the edge of chaos. The world "
+                      "itself isn't changed.")
+    :inputSchema {:type "object"
+                  :properties {:param {:type "string" :enum ["contact" "mutation" "virus-mutation" "fit-bits"
+                                                             "recovery" "virus-ttl"]}
+                               :values {:type "array" :items {:type "number" :minimum 0} :maxItems 8}
+                               :runs {:type "integer" :minimum 2 :maximum 8}
+                               :ticks {:type "integer" :minimum 10 :maximum 400}}
+                  :required ["param"]}
+    :annotations {:readOnlyHint true}}
+
    {:name "phylogeny"
     :description (str "A family tree of living organisms in Newick: up to n hosts or viruses picked at "
                       "random, joined through their remembered ancestors. Branch lengths are in ticks; "
@@ -418,7 +434,7 @@
 
 (def ^:private life-tools
   #{"census" "wait" "strains" "sample" "organism" "disassemble" "search" "sandbox" "phylogeny" "release"
-    "vaccinate" "cull" "life_params" "dreams" "dream" "forecast"})
+    "vaccinate" "cull" "life_params" "dreams" "dream" "forecast" "sweep"})
 
 (def tools
   "The tools, with an optional `env` on every one that looks at or changes
@@ -638,6 +654,13 @@
                      (assoc :listing (dna/listing (:genome o) (world/macros (world/state (:world ctx))))))
                    (update :ancestors (fn [as] (mapv #(cond-> % (:kind %) (update :kind name)) as))))}
         {:data {:error (str "no organism " (pr-str (:id args)) " (not alive, and not among the recently dead)")} :error? true})
+
+      "sweep"
+      (if-let [w (:world ctx)]
+        (let [r (world/sweep (world/state w) (:param args) :values (:values args)
+                             :runs (:runs args) :ticks (:ticks args))]
+          {:data r :error? (boolean (:error r))})
+        {:data {:error "no world"} :error? true})
 
       "forecast"
       (if-let [w (:world ctx)]

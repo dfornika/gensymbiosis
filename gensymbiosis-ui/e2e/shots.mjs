@@ -44,6 +44,10 @@ try {
     await page.getByRole('img', { name: 'Five futures of the share infected' }).or(page.locator('svg[aria-label="Five futures of the share infected"]')).first().waitFor({ timeout: 60000 });
     await page.waitForTimeout(500);
     await shot('02b-futures-marsh', 'five futures of marsh, each with its own luck');
+    await page.getByTestId('sweep').getByRole('button', { name: 'Sweep' }).click();
+    await page.locator('svg[aria-label="Sweep of contact"]').waitFor({ timeout: 120000 });
+    await page.waitForTimeout(300);
+    await shot('02c-sweep-marsh', 'marsh swept over contact: where it tips');
   } catch (e) {
     console.log(`futures shot failed: ${e.message.split('\n')[0]}`);
   }

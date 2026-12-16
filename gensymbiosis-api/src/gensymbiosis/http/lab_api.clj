@@ -59,6 +59,17 @@
                            (if-let [w (world-for system env)]
                              {:status 200 :body (world/forecast (world/state w) :runs runs :ticks ticks)}
                              no-world)))}}]
+     ["/api/lab/sweep"
+      {:post {:summary "Try one setting at several values, a few futures each, and see where the world tips"
+              :parameters {:body [:map [:env {:optional true} :string] [:param :string]
+                                  [:values {:optional true} [:vector number?]]
+                                  [:runs {:optional true} :int] [:ticks {:optional true} :int]]}
+              :handler (fn [req]
+                         (let [{:keys [env param values runs ticks]} (-> req :parameters :body)]
+                           (if-let [w (world-for system env)]
+                             (let [r (world/sweep (world/state w) param :values values :runs runs :ticks ticks)]
+                               {:status (if (:error r) 400 200) :body r})
+                             no-world)))}}]
      ["/api/lab/release"
       {:post {:summary "Put an organism made on the bench into an environment (token)"
               :middleware [gate]

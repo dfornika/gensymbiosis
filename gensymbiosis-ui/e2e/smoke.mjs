@@ -149,6 +149,9 @@ try {
   await page.getByTestId('environment-detail').getByRole('button', { name: 'Five futures' }).click();
   await page.locator('svg[aria-label="Five futures of the share infected"]').waitFor({ timeout: 60000 });
   check(true, 'the panel runs five futures of a world');
+  await page.getByTestId('environment-detail').getByTestId('sweep').getByRole('button', { name: 'Sweep' }).click();
+  await page.locator('svg[aria-label="Sweep of contact"]').waitFor({ timeout: 120000 });
+  check(true, 'and sweeps a setting to see where it tips');
   await envMap(page).getByRole('button', { name: /^highlands:/ }).click();
   await page.getByTestId('environment-detail').getByTestId('genetic-code').getByText('Genetic code: ochre', { exact: false }).waitFor({ timeout: 5000 });
   check(true, 'the highlands read with their own genetic code');

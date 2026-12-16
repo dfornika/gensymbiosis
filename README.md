@@ -661,6 +661,20 @@ The same thing is `POST /api/lab/forecast {"env": "marsh", "runs": 5,
 "ticks": 200}` and the MCP tool `forecast`. Runs go from 2 to 8 and ticks
 from 10 to 400.
 
+## Sweeps
+
+Five futures says how unsettled a world is now; a **sweep** says where it
+tips. Pick a setting under the futures in the Environments panel (contact,
+mutation, virus-mutation, fit-bits, recovery or virus-ttl) and press
+**Sweep**: for each of a handful of values it runs four futures of a copy
+of the world for 150 ticks, and draws a bar for the mean share infected,
+with a line from the lowest future to the highest. The red bar is the
+value whose futures scatter most, the closest to the edge of chaos. The
+world itself isn't touched. The same is `POST /api/lab/sweep {"env":
+"marsh", "param": "contact"}` (with `values`, `runs` and `ticks` if you
+like) and the MCP tool `sweep`. In one local trial on a crowded world (five
+futures at each value), the spread grew with contact, from 3% at 0.01 to 17% at 0.5.
+
 ## Genetic codes
 
 Each world can read a few bytes its own way, like mitochondria reading a

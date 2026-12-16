@@ -21,3 +21,9 @@
   (is (re-find #"agree" (envs/verdict 0.01)))
   (is (re-find #"differ" (envs/verdict 0.05)))
   (is (re-find #"chaos" (envs/verdict 0.2))))
+
+(deftest a-sweep-says-where-it-tips
+  (is (= "Futures scatter most at contact 0.25, spread 17% (close to chaos)"
+         (envs/sweep-summary {:param "contact" :wildest 0.25
+                             :points [{:value 0.01 :spread 0.02} {:value 0.25 :spread 0.17}]})))
+  (is (nil? (envs/sweep-summary {:param "contact" :points []}))))

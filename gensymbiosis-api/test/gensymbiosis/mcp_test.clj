@@ -51,7 +51,7 @@
 (deftest tools-list
   (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"
            "list_starters" "load_starter" "habitat" "habitat_event" "set_world" "eval"
-           "census" "wait" "strains" "sample" "organism" "express" "disassemble" "search" "sandbox" "phylogeny" "release" "vaccinate" "cull" "life_params" "dreams" "dream" "forecast"
+           "census" "wait" "strains" "sample" "organism" "express" "disassemble" "search" "sandbox" "phylogeny" "release" "vaccinate" "cull" "life_params" "dreams" "dream" "forecast" "sweep"
            "watch" "intervene" "set_watch" "define_controller"
            "environments" "environment" "define_environment" "link_environments" "remove_environment" "show_on_canvas"}
          (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
@@ -145,6 +145,13 @@
         (is (<= 0 (get-in r [:end :low]) (get-in r [:end :mean]) (get-in r [:end :high]) 1))
         (is (= 30 (get-in r [:futures 0 0 0])) "each future starts where the world is")
         (is (= 30 (:tick (world/census (:world c)))) "and the world itself hasn't moved")))
+    (testing "a sweep"
+      (let [r (:structuredContent (tool c "sweep" {:param "contact" :values [0 0.3] :runs 2 :ticks 20}))]
+        (is (= [0 0.3] (map :value (:points r))))
+        (is (every? #(<= 0 (:mean %) 1) (:points r)))
+        (is (contains? #{0 0.3} (:wildest r)))
+        (is (= 30 (:tick (world/census (:world c)))) "and the world itself hasn't moved"))
+      (is (:error (:structuredContent (tool c "sweep" {:param "tick-ms"})))))
     (testing "expressing a genome by hand"
       (let [r (:structuredContent (tool c "express" {:genome "[(map inc) (tag (> 6) :divide)]" :inputs [5 6]}))]
         (is (= [6 7 :divide] (map #(if (string? %) (keyword (subs % 1)) %) (:out r))))
