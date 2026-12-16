@@ -152,8 +152,13 @@
 (defn read-organism
   "Read `o`'s genome with the ribosome: its proteins and what they add up to."
   [s o]
-  (let [{:keys [proteins]} (dna/translate (:genome o) {:macros (organism-macros s o)})]
-    (assoc o :proteins proteins :traits (traits-with proteins (or (:expressing o) #{})))))
+  (let [{:keys [proteins]} (dna/translate (:genome o) {:macros (organism-macros s o)})
+        ;; A new reading (a virus's macros, say) can change the timed genes:
+        ;; keep only the switches that still name one.
+        n  (count (filter timed? proteins))
+        on (into #{} (filter #(< % n)) (when (set? (:expressing o)) (:expressing o)))]
+    (cond-> (assoc o :proteins proteins :traits (traits-with proteins on))
+      (contains? o :expressing) (assoc :expressing on))))
 
 (defn express-timers
   "Switch `o`'s timed genes on or off for this tick (see dna/window)."
@@ -176,7 +181,8 @@
                  proteins)))
 
 (defn- waking? [host]
-  (some #(viral-group? (nth (get-in host [:traits :timed]) %)) (:expressing host)))
+  (let [ts (get-in host [:traits :timed])]
+    (some #(some-> (get ts %) viral-group?) (:expressing host))))
 
 (defn clean-macros
   "Macros from outside (a page, an environment's namespace): at most `n`

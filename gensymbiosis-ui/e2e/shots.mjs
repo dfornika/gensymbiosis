@@ -75,7 +75,20 @@ try {
 
   // The lab: pull from marsh, take the first robot apart, try it, search.
   await page.getByRole('tab', { name: 'Lab' }).click();
-  await page.getByLabel('Environment', { exact: true }).selectOption('marsh');
+  const envSelect = page.getByLabel('Environment', { exact: true });
+  try {
+    await envSelect.locator('option[value="marsh"]').waitFor({ state: 'attached', timeout: 30000 });
+  } catch (e) {
+    // Say what the page had, so a failure here can be read from the log.
+    const seen = await page.evaluate(async () => {
+      const r = await fetch('/api/environments');
+      const t = await r.text();
+      return { status: r.status, body: t.slice(0, 300), options: [...document.querySelectorAll('select[aria-label="Environment"] option')].map(o => o.value) };
+    });
+    console.log('lab environments:', JSON.stringify(seen));
+    throw e;
+  }
+  await envSelect.selectOption('marsh');
   const sample = page.getByRole('list', { name: 'Organisms pulled' });
   await sample.getByRole('button').first().waitFor({ timeout: 15000 });
   await sample.getByRole('button').first().click();
