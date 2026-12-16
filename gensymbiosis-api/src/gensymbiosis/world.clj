@@ -923,10 +923,16 @@
           site (some-> (get-in donor [:traits :receptors]) seq rand-nth)
           coat (when site (in-local-code s (dna/assemble [(modules/coat site)])))
           shed (in-local-code s (dna/assemble [(shedding-gene)]))
-          ;; The donor's gene goes in only if it fits whole: cutting it, or
-          ;; the shedding gene after it, would leave a virus that can't copy.
-          gene (when (<= (+ (count coat) (count gene) (count shed)) dna/max-virus-bytes) gene)]
-      (vec (take dna/max-virus-bytes (concat coat gene shed))))
+          ;; The donor's gene goes in only if it fits whole (cutting it, or
+          ;; the shedding gene after it, would leave a virus that can't
+          ;; copy) and doesn't stop the shedding gene being read: a donor
+          ;; gene can hold a halt that jams the reader, or an opcode left
+          ;; waiting for an operand that eats the next gene's start.
+          copies? #(lab/replicator? (binding [dna/*code* (code s)] (dna/proteins % (macros s))))
+          with (vec (concat coat gene shed))]
+      (if (and gene (<= (count with) dna/max-virus-bytes) (copies? with))
+        with
+        (vec (concat coat shed))))
     (in-local-code s (rand-nth seed-viruses))))
 
 (defn- spawn [{:keys [params hosts viruses] :as s}]
