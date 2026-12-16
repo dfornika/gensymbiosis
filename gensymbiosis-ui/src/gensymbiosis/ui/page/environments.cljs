@@ -211,7 +211,7 @@
                 ($ :polyline {:key i :fill "none" :stroke "#ef5350" :stroke-opacity 0.7 :stroke-width 1.2
                               :points (str/join " " (map (fn [[t v]] (str (px t) "," (py v))) f))}))))))))
 
-(def sweep-params ["contact" "mutation" "virus-mutation" "fit-bits" "recovery" "virus-ttl" "stress-mutation" "graze" "cycle-theft"])
+(def sweep-params ["contact" "mutation" "virus-mutation" "fit-bits" "recovery" "virus-ttl" "stress-mutation" "graze" "cycle-theft" "slicer"])
 
 (defn- hex-byte [b] (let [h (.toString b 16)] (if (< b 16) (str "0" h) h)))
 

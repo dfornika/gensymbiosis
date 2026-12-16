@@ -115,6 +115,9 @@
                          ; under stress (its essential variable out of bounds, as Ashby put it)
    :stress-mutation 0    ; how much more a stressed robot's children mutate: up to 1 + this times
                          ; as much, after a few dozen hungry ticks; 0 is no ultrastability
+   :slicer         0     ; Tierra's slicer: a robot's CPU budget is :cpu-budget times (its genome
+                         ; bytes / 32) to this power, so 1 gives CPU in proportion to size and 0
+                         ; gives everyone the same; capped at 4 times :cpu-budget
    :cycle-theft    0     ; share of an infected robot's CPU budget its virus takes, for a virus as
                          ; long as dna/max-virus-bytes (a shorter one takes less): virulence as
                          ; cycle theft, free to evolve with the virus's length; 0 is none
@@ -371,6 +374,16 @@
 (defn- reward-of [p host]
   (reduce + 0 (for [t (:solved host)] (get p (keyword (str "reward-" (name t))) 0))))
 
+(defn cpu-budget
+  "The CPU steps a host gets each tick before any are stolen: :cpu-budget,
+  scaled by its genome's size to the power :slicer (see default params)."
+  [p host]
+  (let [k (:slicer p 0)
+        b (:cpu-budget p)]
+    (if (zero? k)
+      b
+      (long (min (* 4 b) (Math/round (* b (Math/pow (/ (max 1 (count (:genome host))) 32.0) k))))))))
+
 (defn theft
   "How many of an infected host's CPU steps its virus takes this tick:
   :cycle-theft of the budget for a virus of dna/max-virus-bytes, less for
@@ -394,7 +407,7 @@
                         'viruses (byte-of (count (:viruses s))) 'clock (bit-and (:tick s) 255)
                         'crowd (byte-of (count (:hosts s))) 'random (rand-int 256)
                         'eat (:batch p) 'move 0 'divide 0 'shed 0 'rest 0})
-            {:keys [mem steps]} (cpu/run programs mem (max 0 (- (:cpu-budget p) (theft p host))))]
+            {:keys [mem steps]} (cpu/run programs mem (max 0 (- (cpu-budget p host) (theft p host))))]
         [(assoc host :ram (select-keys mem cpu/ram) :solved (solved mem)) mem steps]))))
 
 (defn- feed
@@ -1278,6 +1291,7 @@
    :virus-ttl      [5 15 30 60 120]
    :stress-mutation [0 1 2 4 8]
    :cycle-theft    [0 0.25 0.5 0.75 1]
+   :slicer         [0 0.5 1 1.5 2]
    :graze          [0.01 0.02 0.03 0.04 0.05 0.07]})
 
 (defn sweep
