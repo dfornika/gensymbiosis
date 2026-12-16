@@ -3,6 +3,7 @@
             [gensymbiosis.environments :as environments]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
+            [gensymbiosis.life.dna :as dna]
             [gensymbiosis.mcp :as mcp]
             [gensymbiosis.store :as store]
             [gensymbiosis.world :as world]))
@@ -220,6 +221,30 @@
           (is (= "culled" (:cause d))))))
     (testing "a tree of the viruses"
       (is (re-find #";$" (-> (tool c "phylogeny" {:kind "virus"}) :structuredContent :newick))))))
+
+(deftest proteins-read-with-the-worlds-words
+  ;; A word the world learnt (here put in by hand at byte 255) stands for a
+  ;; whole gene. sample, organism, release and strains must read it as the
+  ;; world's ribosomes do, as disassemble does, not as nothing.
+  (let [c    (ctx)
+        w    (:world c)
+        word (vec (concat [4] (dna/assemble '[(receptor 9)]) [12]))]
+    (world/set-params! w {:min-hosts 0 :spillover 100000})
+    (swap! (:state w) assoc :macros (assoc (world/macros (world/state w))
+                                           15 {:name 'dream1 :doc "a test word" :bytes word}))
+    (let [h (:structuredContent (tool c "release" {:kind "host" :genome "ff"}))
+          v (:structuredContent (tool c "release" {:kind "virus" :genome "[(gene (coat 9))]"}))]
+      (testing "release"
+        (is (re-find #"\(receptor 9\)" (:proteins h))))
+      (testing "organism"
+        (is (re-find #"\(receptor 9\)" (:proteins (:structuredContent (tool c "organism" {:id (:id h)}))))))
+      (testing "sample"
+        (let [os (:organisms (:structuredContent (tool c "sample" {:kind "host" :n 100})))]
+          (is (re-find #"\(receptor 9\)" (:proteins (first (filter #(= (:id h) (:id %)) os))))))))
+    (testing "strains"
+      (world/release! w :virus (vec (concat (dna/assemble '[(gene (coat 9))]) [255])))
+      (let [rows (:strains (:structuredContent (tool c "strains" {:n 100})))]
+        (is (some #(and (re-find #"\(coat 9\)" (:proteins %)) (re-find #"\(receptor 9\)" (:proteins %))) rows))))))
 
 (deftest environments-over-mcp
   (let [c (ctx)
