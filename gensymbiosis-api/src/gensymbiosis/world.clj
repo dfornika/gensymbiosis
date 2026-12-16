@@ -900,6 +900,18 @@
      s
      (vals (:viruses s)))))
 
+(defn- shedding-gene
+  "A way for a spillover virus to make virions. Half the time a tag on
+  what the host eats, as it always was; half the time a program that sheds
+  while the host has energy to spare. A tag only fires on ticks the host
+  gets food, and when robots race for food most of them eat nothing most
+  ticks, so a virus that only tags can barely spread. The program sheds on
+  hungry ticks too, and its threshold keeps it from draining the host dry."
+  []
+  (if (< (rand) 0.5)
+    (list 'gene (list 'tag (genes/random-pred) :virion))
+    (list 'gene (list 'program '(ld energy) (list 'cmpi (+ 4 (rand-int 13))) '(blt 2) '(ldi 1) '(st shed)))))
+
 (defn- spillover-genome
   "A new virus from a host: one of its genes, a way to make virions, and
   a coat for one of its receptors (if it has any)."
@@ -908,11 +920,13 @@
     (let [g    (:genome donor)
           orfs (dna/orfs g (macros s))
           gene (when (seq orfs) (let [[a b] (rand-nth orfs)] (subvec g a b)))
-          site (some-> (get-in donor [:traits :receptors]) seq rand-nth)]
-      (vec (take dna/max-virus-bytes
-                 (concat (when site (in-local-code s (dna/assemble [(modules/coat site)])))
-                         gene
-                         (in-local-code s (dna/assemble [(list 'gene (list 'tag (genes/random-pred) :virion))]))))))
+          site (some-> (get-in donor [:traits :receptors]) seq rand-nth)
+          coat (when site (in-local-code s (dna/assemble [(modules/coat site)])))
+          shed (in-local-code s (dna/assemble [(shedding-gene)]))
+          ;; The donor's gene goes in only if it fits whole: cutting it, or
+          ;; the shedding gene after it, would leave a virus that can't copy.
+          gene (when (<= (+ (count coat) (count gene) (count shed)) dna/max-virus-bytes) gene)]
+      (vec (take dna/max-virus-bytes (concat coat gene shed))))
     (in-local-code s (rand-nth seed-viruses))))
 
 (defn- spawn [{:keys [params hosts viruses] :as s}]
