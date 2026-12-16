@@ -746,6 +746,37 @@ in one, and made no difference in the other, where the viruses got
 through anyway. The Environments panel names a world's code when it isn't
 the standard one.
 
+## Sums
+
+As Avida pays its digital organisms for logic tasks, a world can pay its
+robots for sums. At the end of each tick a robot's CPU memory is checked,
+and a world pays the energy in its `reward-<task>` setting, every tick, to
+each robot whose `m0` holds the answer:
+
+- **echo**: this tick's `random` byte.
+- **double**: twice the `random` byte (wrapping at 256).
+- **sum**: `food` + `clock` (wrapping).
+
+The rewards are 0 everywhere but the highlands, which pay 2 for `sum`: on a
+cold moon with little food, a robot that can do sums can live on them. The
+Environments panel says what a world pays for and how many robots are doing
+one (the census's `solvers`); an organism's `solved` lists its tasks.
+
+Nobody evolves it from scratch. In local runs of 3,000 to 4,000 ticks with
+every reward at 3, no robot ever wrote to `m0`, and the odd one that
+matched did so by chance. A robot written for it takes over, though. This
+one, released six times into the highlands, filled the moon to its cap of
+200 within 300 ticks in both of two runs, nearly all of them doing the sum;
+with no reward the same six died out:
+
+```clojure
+[(map (+ 5)) (program (ld energy) (cmpi 22) (blt 2) (ldi 1) (st divide))
+ (program (ld food) (add clock) (st m0)) (part :wheel) (receptor 3)]
+```
+
+Paste it into the Lab, or `POST /api/lab/release` with
+`{"kind": "host", "env": "highlands", "genome": "<that text>"}`.
+
 ## The habitat
 
 A small world that lives on the server and is shaped by two definitions you

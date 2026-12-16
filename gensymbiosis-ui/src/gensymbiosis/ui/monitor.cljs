@@ -212,6 +212,7 @@
   ($ :section {:data-testid "variety"}
      ($ :h2 "Variety ledger")
      ($ :table {:class "ledger"}
+        ($ :colgroup ($ :col {:style {:width "28%"}}) ($ :col) ($ :col) ($ :col) ($ :col))
         ($ :thead ($ :tr ($ :th "World")
                      ($ :th {:title "Bits of variety in the kinds of virus seen in samples (mutants making the same proteins count as one), last 40 rounds"} "Threats")
                      ($ :th {:title "Bits of variety in the kinds of response made there"} "Responses")

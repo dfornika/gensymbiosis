@@ -323,3 +323,29 @@
     (world/set-params! w {:boredom-decay 0.5 :contact 0})
     (dotimes [_ 30] (world/tick! w))
     (is (empty? (world/boredom (world/state w))) "and rested, it forgets")))
+
+(def ^:private abacus
+  "A robot that eats, divides, and leaves food + clock in m0."
+  "[(map (+ 5)) (program (ld energy) (cmpi 22) (blt 2) (ldi 1) (st divide))
+    (program (ld food) (add clock) (st m0)) (part :wheel) (receptor 3)]")
+
+(deftest worlds-can-pay-for-sums
+  (testing "the tasks read the memory at the end of a tick"
+    (is (= #{:echo} (world/solved {'m0 7 'random 7 'food 1 'clock 1})))
+    (is (= #{:double} (world/solved {'m0 14 'random 7 'food 1 'clock 1})))
+    (is (= #{:sum} (world/solved {'m0 4 'random 200 'food 1 'clock 3})))
+    (is (= #{:double :sum} (world/solved {'m0 0 'random 128 'food 255 'clock 1})) "both wrap"))
+  (doseq [code [0 1]]
+    (testing (str "a robot whose firmware does the sum is paid for it, in code " code)
+      (let [paid (world/create)
+            unpaid (world/create)]
+        (doseq [w [paid unpaid]]
+          (world/set-params! w {:code code :food-value 0 :metabolism 1 :gene-cost 0 :byte-cost 0 :cpu-cost 0 :step-cost 0}))
+        (world/set-params! paid {:reward-sum 5})
+        (let [ids (mapv #(:id (world/release! % :host abacus)) [paid unpaid])
+              _ (doseq [w [paid unpaid]] (world/tick! w))
+              [p u] (map (fn [w id] (get-in (world/state w) [:hosts id])) [paid unpaid] ids)]
+          (is (= #{:sum} (:solved p) (:solved u)))
+          (is (= ["sum"] (:solved (world/public p))))
+          (is (pos? (:solvers (world/census paid))))
+          (is (< 4.9 (- (:energy p) (:energy u)) 5.1) "the reward, and nothing else"))))))

@@ -76,7 +76,12 @@
 ;; four seasons of 50 seconds; viruses don't last long in the cold.
 (def about \"Cold and sparse: little food, numbers that drift with the seasons, short-lived viruses.\")
 
-(def params {:nutrients 120 :virus-ttl 12 :contact 0.03 :code 1})
+(def params {:nutrients 120 :virus-ttl 12 :contact 0.03 :code 1 :reward-sum 2})
+
+;; :reward-sum 2 pays 2 energy a tick to a robot whose firmware leaves
+;; food + clock in m0, as Avida pays for logic tasks: on a cold moon with
+;; little food, a robot that can do sums can live on them. Nobody here
+;; does it yet; write one in the Lab and release it.
 
 ;; :code 1 is the ochre genetic code (dna/codes): the moon's ribosomes read
 ;; coat bytes 144-147 as receptors. Robots and viruses born here are
@@ -373,6 +378,10 @@
                   {:id id :about about :params params :food food :census census
                    :code (get-in dna/codes [(get-in s [:params :code] 0) :name] "standard")
                    :code-doc (get-in dna/codes [(get-in s [:params :code] 0) :doc])
+                   :rewards (into (sorted-map) (for [t (keys world/tasks)
+                                                     :let [r (get-in s [:params (keyword (str "reward-" (name t)))] 0)]
+                                                     :when (pos? r)]
+                                                 [t r]))
                    :bored (mapv #(update % :signature dna/hex) (take 3 (world/boredom s)))
                    :running (world/running? (world-of es id))
                    :night (world/night? s)
