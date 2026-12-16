@@ -52,9 +52,19 @@ try {
     console.log(`futures shot failed: ${e.message.split('\n')[0]}`);
   }
 
+  // Six robots that do the sum the highlands pay for (see README, Sums).
+  const abacus = '[(map (+ 5)) (program (ld energy) (cmpi 22) (blt 2) (ldi 1) (st divide)) (program (ld food) (add clock) (st m0)) (part :wheel) (receptor 3)]';
+  for (let i = 0; i < 6; i++) {
+    const r = await fetch(`${base}/api/lab/release`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ kind: 'host', env: 'highlands', genome: abacus }),
+    });
+    if (!r.ok) console.log(`release failed: ${r.status} ${await r.text()}`);
+  }
   await pick('highlands');
-  await page.waitForTimeout(1500);
-  await shot('03-panel-highlands', 'highlands picked in the panel');
+  await page.waitForTimeout(8000);
+  await shot('03-panel-highlands', 'highlands picked in the panel, with six robots that do sums released there');
 
   await pick('marsh');
   await page.getByRole('button', { name: 'Show on canvas' }).click();

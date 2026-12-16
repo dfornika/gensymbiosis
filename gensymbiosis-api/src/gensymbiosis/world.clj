@@ -107,6 +107,10 @@
    :bloom          0     ; food made each tick per unit of a Lenia bloom (gensymbiosis.life.bloom)
                          ; growing here; 0 is no bloom, and the food is :nutrients
    :graze          0.3   ; how much of the bloom each number eaten takes off, per unit of :bloom
+   :reward-echo    0     ; energy a tick for a robot whose m0 holds this tick's random byte, as
+                         ; Avida rewards logic tasks; 0 is no reward
+   :reward-double  0     ; ... for m0 = twice the random byte (wrapping)
+   :reward-sum     0     ; ... for m0 = food + clock (wrapping)
    :fit-bits       1     ; bits a coat may differ from a receptor and still fit: 0 is a lock and
                          ; key (endless cycling, the Red Queen), 4 any coat fits any receptor
    :pickup         0.1   ; chance a virion takes a host gene with it
@@ -263,7 +267,8 @@
     (seq (:patches o)) (assoc :patches (count (:patches o)))
     (:macros o)    (assoc :macros (:macros o))
     (:provirus o)  (assoc :provirus (select-keys (:provirus o) [:virus :genes]))
-    (seq (:expressing o)) (assoc :expressing (count (:expressing o)))))
+    (seq (:expressing o)) (assoc :expressing (count (:expressing o)))
+    (seq (:solved o)) (assoc :solved (vec (sort (map name (:solved o)))))))
 
 ;; ---------------------------------------------------------------------------
 ;; A tick
@@ -332,12 +337,28 @@
 
 (defn- byte-of [x] (max 0 (min 255 (long (Math/round (double x))))))
 
+(def tasks
+  "Sums a robot's firmware can do, Avida-style: each, given the memory at
+  the end of its tick, says whether m0 holds the answer. A world pays the
+  energy in its :reward-<task> parameter, every tick, to robots that do it."
+  {:echo   (fn [m] (= (get m 'm0 0) (get m 'random 0)))
+   :double (fn [m] (= (get m 'm0 0) (bit-and 255 (* 2 (get m 'random 0)))))
+   :sum    (fn [m] (= (get m 'm0 0) (bit-and 255 (+ (get m 'food 0) (get m 'clock 0)))))})
+
+(defn solved
+  "The tasks (see `tasks`) the memory `m` shows done."
+  [m]
+  (into #{} (keep (fn [[k f]] (when (f m) k))) tasks))
+
+(defn- reward-of [p host]
+  (reduce + 0 (for [t (:solved host)] (get p (keyword (str "reward-" (name t))) 0))))
+
 (defn- think
   "Run a host's programs. -> [host' motors cpu-steps]"
   [p s host]
   (let [programs (get-in host [:traits :programs])]
     (if (empty? programs)
-      [host {} 0]
+      [(dissoc host :solved) {} 0]
       (let [mem (merge (:ram host)
                        {'energy (byte-of (:energy host)) 'food (byte-of (:fed host 0))
                         'age (byte-of (quot (:age host) 8)) 'infected (if (:infection host) 1 0)
@@ -345,7 +366,7 @@
                         'crowd (byte-of (count (:hosts s))) 'random (rand-int 256)
                         'eat (:batch p) 'move 0 'divide 0 'shed 0 'rest 0})
             {:keys [mem steps]} (cpu/run programs mem (:cpu-budget p))]
-        [(assoc host :ram (select-keys mem cpu/ram)) mem steps]))))
+        [(assoc host :ram (select-keys mem cpu/ram) :solved (solved mem)) mem steps]))))
 
 (defn- feed
   "One host takes a batch of numbers and runs them through its enzymes.
@@ -360,7 +381,7 @@
                   (min (:max-virions p) (+ (count (filter #{:virion} out)) (if (pos? (get motors 'shed 0)) 1 0)))
                   0)
         bonus   (+ 1 (* (:receptor-bonus p) (min 2 (count (get-in host [:traits :receptors])))))
-        gain    (* food (:food-value p) bonus)
+        gain    (+ (* food (:food-value p) bonus) (reward-of p host))
         cost    (+ (* (:metabolism p) (if rest? 0.5 1))
                    (* (:gene-cost p) (count (:proteins host)))
                    (* (:byte-cost p) (count (:genome host)))
@@ -720,6 +741,8 @@
      ;; Free viruses that can't make virions themselves (Tierra-style
      ;; parasites): they live off hosts whose firmware does the copying.
      :parasites (count (remove (comp lab/replicator? :proteins) (vals viruses)))
+     ;; Robots whose firmware did a sum this tick (see `tasks`).
+     :solvers (count (filter (comp seq :solved) hs))
      :genes (avg (comp count :proteins)) :bytes (avg (comp count :genome)) :energy (avg :energy)}
     ;; How much of the Lenia bloom there is, when there is one.
     (:field s) (assoc :bloom (/ (Math/round (* 10.0 (bloom/mass (:field s)))) 10.0)))))
