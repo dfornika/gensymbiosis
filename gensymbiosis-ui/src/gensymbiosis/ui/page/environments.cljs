@@ -11,7 +11,7 @@
             [uix.core :as uix :refer [defui $]]))
 
 (def width 320)
-(def height 200)
+(def height 220)
 
 (def series
   "The census lines: which column of a history row, its colour, its name."
@@ -102,7 +102,8 @@
         n    (count rows)
         px   (fn [i] (* w (/ i (max 1 (dec n)))))
         py   (fn [v] (- h (* (- h 2) (/ v top))))]
-    ($ :svg {:class "spark" :width w :height h :view-box (str "0 0 " w " " h) :aria-hidden true}
+    ($ :svg {:class "spark" :width w :height h :view-box (str "0 0 " w " " h)
+             :preserve-aspect-ratio "none" :aria-hidden true}
        (when (> n 1)
          (for [[k colour] series]
            ($ :polyline {:key k :fill "none" :stroke colour :stroke-width 1.5
@@ -147,7 +148,7 @@
                         :fill (str "hsl(" (infected-hue census) ", 70%, 45%)")
                         :stroke (if sel? "#fff" "rgba(255,255,255,.35)") :stroke-width (if sel? 2.5 1)})
             ($ :text {:x x :y (+ y 4) :text-anchor "middle" :class "env-count"} (:hosts census))
-            ($ :text {:x x :y (+ y r 13) :text-anchor "middle" :class "env-name"} id))))))
+            ($ :text {:x x :y (+ y r (if cv? 19 13)) :text-anchor "middle" :class "env-name"} id))))))
 
 (defn- pct [x] (str (js/Math.round (* 100 x)) "%"))
 
