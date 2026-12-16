@@ -318,9 +318,11 @@
 
 ;; == step ==
 ;; Move every mote, bounce it off the edges, and sing on each bounce (a
-;; mote with a melody sings the next note of it). A mote in a portal's
-;; mouth is thrown in. Viruses infect the hosts they touch. The number of
-;; plain motes drifts one per frame toward the Motes slider.
+;; mote with a melody sings the next note of it). Robots walk in short
+;; bursts and pause in between; the robot whose profile is open (frame
+;; :picked) stands still. A mote in a portal's mouth is thrown in. Viruses
+;; infect the hosts they touch. The number of plain motes drifts one per
+;; frame toward the Motes slider.
 
 (defn motes [db]
   (d/q '[:find [(pull ?e [*]) ...] :where [?e :mote/x]] db))
@@ -331,20 +333,62 @@
     (> p 1) [(- 2 p) (- (Math/abs v)) true]
     :else   [p v false]))
 
+(def walk
+  "How robots walk: bursts and pauses as [shortest longest] seconds, and
+  how fast a burst goes, in canvas heights a second."
+  {:burst [0.3 1.1] :pause [0.4 1.8] :speed 0.12})
+
+(defn robot? [m]
+  (= :host (keyword (:kind (:mote/organism m)))))
+
+(defn between [[lo hi]] (+ lo (rand (- hi lo))))
+
+(defn next-leg
+  "A robot's next leg. After a burst comes a pause. After a pause comes a
+  burst in a new direction: half the time straight along an axis, and
+  otherwise its last heading turned by up to a quarter turn either way."
+  [{:mote/keys [vx vy paused]} t]
+  (if paused
+    (let [a (if (< (rand) 0.5)
+              (* 0.5 Math/PI (rand-int 4))
+              (+ (Math/atan2 (or vy 0) (or vx 0)) (* (- (rand) 0.5) Math/PI)))
+          v (* (:speed walk) (+ 0.6 (rand 0.8)))]
+      {:mote/vx (* v (cos a)) :mote/vy (* v (sin a))
+       :mote/paused false :mote/until (+ t (between (:burst walk)))})
+    {:mote/paused true :mote/until (+ t (between (:pause walk)))}))
+
+(defn walk-step
+  "Where a robot is after dt: standing still while picked or paused,
+  otherwise moving along its heading, the same speed across and down."
+  [{:mote/keys [x y until] :as m} {:keys [t dt width height picked settings]}]
+  (let [leg   (if (>= t (or until 0)) (next-leg m t) {})
+        m     (merge m leg)
+        still (or (= picked (:db/id m)) (:mote/paused m))
+        k     (* (:speed settings) dt (if still 0 1))
+        side  (min width height)
+        [x vx hit-x] (bounce (+ x (* k (:mote/vx m) (/ side (max 1 width)))) (:mote/vx m))
+        [y vy hit-y] (bounce (+ y (* k (:mote/vy m) (/ side (max 1 height)))) (:mote/vy m))]
+    {:tx  (merge leg {:db/id (:db/id m) :mote/x x :mote/y y :mote/vx vx :mote/vy vy})
+     :hit (or hit-x hit-y)}))
+
 (defn step [db {:keys [dt height settings] :as frame}]
   (let [ms     (motes db)
         ps     (portals db)
         speed  (:speed settings)
         sick   (infections db frame)
         moved  (for [{:keys [db/id mote/x mote/y mote/vx mote/vy mote/notes] :as m} ms]
-                 (if-let [p (falls-into ps m frame)]
+                 (if-let [p (and (not= id (:picked frame)) (falls-into ps m frame))]
                    {:tx [:db/retractEntity id] :throw [(:portal/id p) (mote->data m)]}
-                   (let [[x vx hit-x] (bounce (+ x (* vx speed dt)) vx)
-                         [y vy hit-y] (bounce (+ y (* vy speed dt)) vy)
-                         hit (or hit-x hit-y)]
-                     {:tx   (cond-> {:db/id id :mote/x x :mote/y y :mote/vx vx :mote/vy vy}
+                   (let [{:keys [tx hit]}
+                         (if (robot? m)
+                           (walk-step m frame)
+                           (let [[x vx hit-x] (bounce (+ x (* vx speed dt)) vx)
+                                 [y vy hit-y] (bounce (+ y (* vy speed dt)) vy)]
+                             {:tx  {:db/id id :mote/x x :mote/y y :mote/vx vx :mote/vy vy}
+                              :hit (or hit-x hit-y)}))]
+                     {:tx   (cond-> tx
                               (and hit (seq notes)) (assoc :mote/notes (conj (vec (rest notes)) (first notes))))
-                      :note (when hit (or (first notes) (note-at (* y height) height)))})))
+                      :note (when hit (or (first notes) (note-at (* (:mote/y tx) height) height)))})))
         plain  (remove :mote/organism ms)
         extra  (- (count plain) (int (:count settings)))]
     {:tx    (concat (map :tx moved)
