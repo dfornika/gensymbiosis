@@ -77,17 +77,20 @@
 
 (defn genome-text
   "Assembly, one instruction a line, that assembles back to `genome`."
-  [genome macros]
-  (str "[" (str/join "\n " (map pr-str (dna/disassemble-asm genome macros))) "]"))
+  ([genome macros] (genome-text genome macros nil))
+  ([genome macros code]
+   (binding [dna/*code* (not-empty code)]
+     (str "[" (str/join "\n " (map pr-str (dna/disassemble-asm genome macros))) "]"))))
 
 (defn read-text
   "Bytes from the bench's text (assembly, hex, or bytes), or {:error ...}."
-  [text macros]
-  (let [g (dna/as-bytes text macros)]
-    (cond
-      (:error g) g
-      (> (count g) dna/max-bytes) {:error (str "a genome is at most " dna/max-bytes " bytes")}
-      :else g)))
+  ([text macros] (read-text text macros nil))
+  ([text macros code]
+   (let [g (binding [dna/*code* (not-empty code)] (dna/as-bytes text macros))]
+     (cond
+       (:error g) g
+       (> (count g) dna/max-bytes) {:error (str "a genome is at most " dna/max-bytes " bytes")}
+       :else g))))
 
 ;; ---------------------------------------------------------------------------
 ;; The sandbox as a chart
@@ -132,10 +135,11 @@
 
 (defn- load-sample!
   "Pull a sample into the bench's state."
-  [{:keys [env kind set-busy! set-sample! set-macros! set-status!]}]
+  [{:keys [env kind set-busy! set-sample! set-macros! set-code! set-status!]}]
   (set-busy! true)
   (-> (pull env kind 60)
-      (.then (fn [{:keys [organisms macros]}]
+      (.then (fn [{:keys [organisms macros code]}]
+               (set-code! (or code {}))
                (set-sample! (vec (sort-by (comp - count :genome) organisms)))
                (set-macros! macros)
                (set-status! [:ok (str "Pulled " (count organisms) " from " env ".")])))
@@ -157,8 +161,8 @@
                (when d ($ :span {:class "lab-dist" :title "Mash distance from the genome on the bench"}
                           (.toFixed d 2)))))))))
 
-(defui annotation [{:keys [genome macros virus?]}]
-  (let [fs (uix/use-memo #(lab/annotate genome macros) [genome macros])]
+(defui annotation [{:keys [genome macros code virus?]}]
+  (let [fs (uix/use-memo #(binding [dna/*code* (not-empty code)] (lab/annotate genome macros)) [genome macros code])]
     ($ :<>
      (when (and virus? (not (lab/replicator? (mapcat :proteins fs))))
        ($ :p {:class "muted" :data-testid "parasite-note"}
@@ -194,6 +198,7 @@
         [kind set-kind!]       (uix/use-state "")
         [sample set-sample!]   (uix/use-state [])
         [macros set-macros!]   (uix/use-state dna/default-macros)
+        [code set-code!]       (uix/use-state {})
         [selected set-sel!]    (uix/use-state nil)
         [text set-text!]       (uix/use-state "")
         [status set-status!]   (uix/use-state nil)
@@ -204,19 +209,19 @@
         ;; The text as it was when the organism was picked: while it's
         ;; unchanged the bench holds the organism's own bytes, since
         ;; assembly spells synonyms one way and wouldn't give them back.
-        picked-text            (uix/use-memo #(when selected (genome-text (:genome selected) my-macros))
-                                             [selected my-macros])
+        picked-text            (uix/use-memo #(when selected (genome-text (:genome selected) my-macros code))
+                                             [selected my-macros code])
         genome                 (uix/use-memo #(cond (and selected (= text picked-text)) (vec (:genome selected))
-                                                    (seq text) (read-text text my-macros))
-                                             [text my-macros selected picked-text])
+                                                    (seq text) (read-text text my-macros code))
+                                             [text my-macros code selected picked-text])
         ok?                    (and genome (not (:error genome)))
         edited?                (boolean (and ok? selected (not= text picked-text)))
         bench-kind             (name (or (:kind selected) :host))
         pull!                  #(load-sample! {:env env :kind kind :set-busy! set-busy! :set-sample! set-sample!
-                                               :set-macros! set-macros! :set-status! set-status!})
+                                               :set-macros! set-macros! :set-code! set-code! :set-status! set-status!})
         pick!                  (fn [o]
                                  (set-sel! o)
-                                 (set-text! (genome-text (:genome o) (merge macros (:macros o))))
+                                 (set-text! (genome-text (:genome o) (merge macros (:macros o)) code))
                                  (set-result! nil)
                                  (set-hits! nil)
                                  (set-status! nil))]
@@ -255,7 +260,7 @@
     (uix/use-effect
      (fn []
        (load-sample! {:env env :kind kind :set-busy! set-busy! :set-sample! set-sample!
-                      :set-macros! set-macros! :set-status! set-status!})
+                      :set-macros! set-macros! :set-code! set-code! :set-status! set-status!})
        js/undefined)
      [env kind])
     ($ :main {:class "lab"}
@@ -304,7 +309,7 @@
                               :on-click #(set-hits! (lab/search genome sample {:n 8}))}
                      "Search sample")
                   ($ :button {:class "quiet" :disabled (not edited?)
-                              :on-click #(set-text! (genome-text (:genome selected) my-macros))}
+                              :on-click #(set-text! (genome-text (:genome selected) my-macros code))}
                      "Undo edits")
                   ($ :span {:class "spacer"})
                   ($ :button {:class "quiet" :disabled (or busy? (not ok?) (empty? token))
@@ -318,7 +323,7 @@
                      (str "Release into " env)))
                (when status
                  ($ :p {:class (name (first status)) :role "status"} (second status)))
-               (when ok? ($ annotation {:genome genome :macros my-macros :virus? (= "virus" bench-kind)})))))
+               (when ok? ($ annotation {:genome genome :macros my-macros :code code :virus? (= "virus" bench-kind)})))))
        ($ :section {:class "lab-right"}
           ($ :h2 "Sandbox")
           (if result

@@ -26,7 +26,8 @@
                             {:status 200
                              :body {:edn (pr-str {:organisms (world/organisms w :kind (kind-of kind)
                                                                               :n (max 1 (min 200 (or n 40))))
-                                                  :macros (world/macros (world/state w))})}}
+                                                  :macros (world/macros (world/state w))
+                                                  :code (world/code (world/state w))})}}
                             no-world)))}}]
      ["/api/lab/organism"
       {:get {:summary "One organism by id, alive or lately dead, with its ancestors, as EDN text in :edn"

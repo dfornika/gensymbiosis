@@ -673,6 +673,7 @@
                      cpu (assoc :cpu (update cpu :motors update-keys str)))})))
 
       "disassemble"
+      (binding [dna/*code* (some-> (:world ctx) world/state world/code)]
       (let [w      (:world ctx)
             macros (or (some-> w world/state world/macros) dna/default-macros)
             from-id (when-let [id (:id args)]
@@ -688,7 +689,7 @@
                         :macros (mapv (fn [[id {:keys [name doc] :as m}]]
                                         {:byte (+ dna/macro-base id) :name (str name) :doc doc
                                          :holes (count (filter #{:_} (:bytes m)))})
-                                      (sort-by key macros)))}))
+                                      (sort-by key macros)))})))
 
       ("search" "sandbox")
       (if-let [w (:world ctx)]
