@@ -59,7 +59,13 @@
       (let [strain (-> (world/state (envs/world-of es "marsh")) :viruses vals first :genome
                        gensymbiosis.life.dna/hex)
             r (sv/intervene! es {:do :signature :env "marsh" :strain strain :share 0.5})]
-        (is (pos? (get-in r [:result :patched])))))
+        (is (pos? (get-in r [:result :patched])))
+        (is (false? (get-in r [:result :leaky])))
+        (sv/set-patch! es :leaky)
+        (is (true? (get-in (sv/intervene! es {:do :signature :env "marsh" :strain strain :share 0.5}) [:result :leaky]))
+            "a leaky patch when that's the setting")
+        (is (= :leaky (:patch (sv/report es))))
+        (sv/set-patch! es :blocking)))
     (testing "the budget limits what can be done"
       (sv/set-budget! es {:points 1})
       (is (re-find #"not enough budget" (:error (sv/intervene! es {:do :close-gate :from "home" :to "marsh"})))))

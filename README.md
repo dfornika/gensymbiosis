@@ -576,6 +576,31 @@ knobs, ultrastable; token), `POST /api/watch/intervene` (token), `GET` and
 MCP: `watch`, `intervene`, `set_watch` and `define_controller`. The settings
 are saved with the rest of the state.
 
+## The Red Queen and leaky patches
+
+Two knobs from the research notes, for seeing how arms races and patches
+shape the viruses:
+
+- **Coat fit** (`:fit-bits`, default 1): how many of the 4 bits a virus's
+  coat may differ from a robot's receptor and still get in. At 0 it's a lock
+  and key, so robots and viruses can chase each other's sites round and
+  round (the Red Queen); at 4 any coat fits any receptor. Set it per world
+  in an environment's `params`, with `(set-life-params! {:fit-bits 0})` on
+  the server tab, or with `life_params` over MCP.
+- **Leaky patches**: a signature update is blocking by default (the robot
+  is immune to the strain). A leaky one only stops the crash: the strain
+  still gets in and copies itself, but making virions costs the robot no
+  energy, so it lives to spread it. With Marek's disease, leaky vaccines let
+  the harshest strains spread. Switch it on the Monitor tab (Leaky patches),
+  with `{"patch": "leaky"}` on `POST /api/watch`, `set_watch` over MCP, or
+  `(vaccinate! v 0.5 :leaky)` and `vaccinate` with `leaky` for one go.
+
+The census now counts `shed`, the virions made in the last tick, which the
+Environments panel shows. In a few local runs the leaky patch made no clear
+difference yet: robots make at most one virion a tick (`:max-virions`), so
+there's little room for a harsher strain, and runs varied a lot. Raising
+`:max-virions` is the next thing to try.
+
 ## The habitat
 
 A small world that lives on the server and is shaped by two definitions you

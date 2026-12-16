@@ -141,8 +141,15 @@ try {
     // look at the canvas and what home has learnt in its dreams.
     await page.getByRole('tab', { name: 'Canvas' }).click();
     await pick('home');
-    await page.getByTestId('environment-detail').getByTestId('night').waitFor({ timeout: 150000 });
-    await page.waitForTimeout(5000);
+    // Wait for the next nightfall unless it's early in the night already
+    // (192 ticks of day, 64 of night, two ticks a second).
+    const envs = await (await fetch(`${base}/api/environments`, { headers: { accept: 'application/json' } })).json();
+    const hour = envs.environments.find((e) => e.id === 'home').census.tick % 256;
+    const wait = hour >= 192 && hour < 220 ? 0 : ((192 - hour + 256) % 256) * 500;
+    console.log(`waiting ${wait / 1000}s for night on home (hour ${hour})`);
+    await page.waitForTimeout(wait);
+    await page.getByTestId('environment-detail').getByTestId('night').waitFor({ timeout: 20000 });
+    await page.waitForTimeout(6000);
     await shot('11-canvas-night', 'night on home: the canvas darkens, and the panel lists its learnt words');
   } catch (e) {
     console.log(`night shots failed: ${e.message.split('\n')[0]}`);

@@ -22,12 +22,13 @@
                 :parameters {:body [:map
                                     [:scheme {:optional true} [:map-of :keyword number?]]
                                     [:fog {:optional true} :boolean]
+                                    [:patch {:optional true} [:enum "blocking" "leaky"]]
                                     [:income {:optional true} number?]
                                     [:mode {:optional true} :string]
                                     [:knobs {:optional true} [:map-of :keyword number?]]
                                     [:ultrastable {:optional true} [:map-of :keyword number?]]]}
                 :handler (fn [req]
-                           (let [{:keys [scheme fog income mode knobs ultrastable]} (-> req :parameters :body)
+                           (let [{:keys [scheme fog income mode knobs ultrastable patch]} (-> req :parameters :body)
                                  r (or (when scheme (let [r (surveillance/set-scheme! es scheme)] (when (:error r) r)))
                                        (when (or mode knobs ultrastable)
                                          (let [r (surveillance/set-controller! es {:mode mode :knobs knobs :ultrastable ultrastable})]
@@ -35,6 +36,7 @@
                              (if r
                                (answer r)
                                (do (when (some? fog) (surveillance/set-fog! es fog))
+                                   (when patch (surveillance/set-patch! es patch))
                                    (when income (surveillance/set-budget! es {:income income}))
                                    (answer (surveillance/report es))))))}}]
        ["/api/watch/intervene"

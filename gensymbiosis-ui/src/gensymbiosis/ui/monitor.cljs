@@ -92,7 +92,7 @@
                (str "Open gate to " to)))))))
 
 (defui settings [{:keys [report token refresh! set-status!]}]
-  (let [{:keys [scheme fog budget controller]} report
+  (let [{:keys [scheme fog budget controller patch]} report
         [form set-form!] (uix/use-state nil)
         f (or form {:rate (:rate scheme) :delay (:delay scheme) :window (:window scheme)
                     :income (:income budget) :mode (name (:mode controller "off"))
@@ -130,7 +130,13 @@
              ($ :input {:type "checkbox" :checked (boolean fog) :disabled (empty? token) :aria-label "Fog of war"
                         :on-change #(post! token "/api/watch" {:fog (.. % -target -checked)}
                                            (fn [err] (set-status! err) (refresh!)))})
-             " Fog of war"))
+             " Fog of war")
+          ($ :label {:class "inline" :title "Leaky: a patched robot still catches the strain and spreads it, but doesn't crash"}
+             ($ :input {:type "checkbox" :checked (= "leaky" (some-> patch name)) :disabled (empty? token)
+                        :aria-label "Leaky patches"
+                        :on-change #(post! token "/api/watch" {:patch (if (.. % -target -checked) "leaky" "blocking")}
+                                           (fn [err] (set-status! err) (refresh!)))})
+             " Leaky patches"))
        ($ :div {:class "watch-knobs muted"}
           (str "knobs " (str/join ", " (for [[k v] (:knobs controller)] (str (name k) " " (fmt v))))
                (when (pos? (:steps controller 0)) (str " · " (:steps controller) " uniselector steps"))
@@ -159,7 +165,7 @@
 (defn- log-line [{:keys [round by cost result] kind :do :as e}]
   (str "round " round ", " (name (or by "")) ": " (name kind)
        (case (some-> kind name)
-         "signature" (str " " (:env e) " (" (:patched result) " patched)")
+         "signature" (str " " (:env e) " (" (:patched result) " patched" (when (:leaky result) ", leaky") ")")
          ("close-gate" "open-gate" "throttle") (str " " (:from e) " → " (:to e))
          ("lockdown" "lockdown-lifted") (str " " (:env e))
          "uniselector-step" (str " " (pr-str (:knobs e)))
