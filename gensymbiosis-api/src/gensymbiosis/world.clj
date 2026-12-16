@@ -965,6 +965,40 @@
      :futures (mapv (fn [f] (mapv (fn [[t i h]] [t (r3 i) h]) f)) futures)
      :end {:mean (r3 mean) :spread (r3 sd) :low (r3 (apply min ends)) :high (r3 (apply max ends))}}))
 
+(def sweeps
+  "The settings a sweep can vary, with the values it tries by default."
+  {:contact        [0.01 0.03 0.06 0.12 0.25 0.5]
+   :mutation       [0.1 0.4 0.8 1.6 3.2]
+   :virus-mutation [0.1 0.25 0.5 1 2 4]
+   :fit-bits       [0 1 2 3 4]
+   :recovery       [0.01 0.02 0.04 0.08 0.16]
+   :virus-ttl      [5 15 30 60 120]})
+
+(defn sweep
+  "Where does this world tip? For each value of setting `param` (at most
+  8 values; by default those in `sweeps`), run a forecast of a copy of
+  the world with that value (fewer ticks and runs than usual unless
+  asked) and keep how the futures end. The world itself isn't touched.
+  -> {:param :runs :ticks :points [{:value :mean :spread :low :high}]
+  :wildest value} (the value whose futures scatter most), or {:error ...}."
+  [s param & {:keys [values runs ticks]}]
+  (let [k (keyword (name (or param "")))]
+    (if-not (contains? sweeps k)
+      {:error (str "can't sweep " (pr-str param) "; try one of " (pr-str (sort (map name (keys sweeps)))))}
+      (let [vs     (->> (or (seq values) (sweeps k))
+                        (filter #(and (number? %) (not (neg? %))))
+                        distinct (take 8) vec)
+            runs   (max 2 (min 8 (long (or runs 4))))
+            ticks  (max 10 (min max-sandbox-ticks (long (or ticks 150))))
+            points (mapv (fn [v]
+                           (assoc (:end (forecast (assoc-in s [:params k] v) :runs runs :ticks ticks :every ticks))
+                                  :value v))
+                         vs)]
+        (if (empty? points)
+          {:error "give some non-negative numbers to try"}
+          {:param (name k) :runs runs :ticks ticks :points points
+           :wildest (:value (apply max-key :spread points))})))))
+
 (defn sandbox
   "Try `genome` out on the bench, away from the world: a :host alone (with
   the world's numbers, food and macros, no viruses), or a :virus let

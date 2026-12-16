@@ -162,6 +162,53 @@
                 ($ :polyline {:key i :fill "none" :stroke "#ef5350" :stroke-opacity 0.7 :stroke-width 1.2
                               :points (str/join " " (map (fn [[t v]] (str (px t) "," (py v))) f))}))))))))
 
+(def sweep-params ["contact" "mutation" "virus-mutation" "fit-bits" "recovery" "virus-ttl"])
+
+(defn sweep-summary
+  "Words for a sweep: where the futures scatter most, and how much."
+  [{:keys [param points wildest]}]
+  (when-let [p (some #(when (= wildest (:value %)) %) points)]
+    (let [sp (:spread p)]
+      (str "Futures scatter most at " param " " wildest ", spread " (pct sp) " ("
+           (cond (< sp 0.03) "still orderly" (< sp 0.1) "unsettled" :else "close to chaos") ")"))))
+
+(defui sweep-view [{:keys [env]}]
+  (let [[r set-r!] (uix/use-state nil)
+        [param set-param!] (uix/use-state "contact")
+        [busy? set-busy!] (uix/use-state false)
+        w 290 h 64 lab 12]
+    (uix/use-effect (fn [] (set-r! nil) js/undefined) [env])
+    ($ :div {:class "env-futures" :data-testid "sweep"}
+       ($ :div {:class "row"}
+          ($ :select {:value param :aria-label "Setting to sweep" :disabled busy?
+                      :on-change #(set-param! (.. % -target -value))}
+             (for [p sweep-params] ($ :option {:key p :value p} p)))
+          ($ :button {:class "quiet small" :disabled busy?
+                      :title "Try this setting at several values, four futures each, on copies of the world"
+                      :on-click (fn []
+                                  (set-busy! true)
+                                  (-> (api/request "POST" "/api/lab/sweep" {:body {:env env :param param}})
+                                      (.then (fn [{:keys [status body]}]
+                                               (set-busy! false)
+                                               (when (= 200 status) (set-r! body))))
+                                      (.catch (fn [_] (set-busy! false)))))}
+             (if busy? "Sweeping…" "Sweep")))
+       (when-let [ps (seq (:points r))]
+         (let [n  (count ps)
+               bw (/ w n)
+               py (fn [v] (- h lab 1 (* (- h lab 2) v)))]
+           ($ :<>
+              ($ :svg {:class "spark" :width w :height h :view-box (str "0 0 " w " " h)
+                       :preserve-aspect-ratio "none" :aria-label (str "Sweep of " (:param r))}
+                 (for [[i {:keys [value mean low high]}] (map-indexed vector ps)
+                       :let [x (* i bw) cx (+ x (/ bw 2))]]
+                   ($ :g {:key i}
+                      ($ :rect {:x (+ x 3) :width (- bw 6) :y (py mean) :height (- (py 0) (py mean))
+                                :fill (if (= value (:wildest r)) "#ef5350" "#90a4ae") :fill-opacity 0.7})
+                      ($ :line {:x1 cx :x2 cx :y1 (py low) :y2 (py high) :stroke "#eceff1" :stroke-width 1})
+                      ($ :text {:x cx :y (- h 1) :text-anchor "middle" :font-size 9 :fill "#b0bec5"} (str value)))))
+              ($ :div {:class "env-sub"} (sweep-summary r))))))))
+
 (defui env-map [{:keys [view selected on-select]}]
   (let [{:keys [envs links canvas fog]} view
         ids    (mapv :id envs)
@@ -251,6 +298,7 @@
                " " label)))
        ($ sparkline {:history history :w 290 :h 40})
        ($ futures {:env id})
+       ($ sweep-view {:env id})
        (when (seq top)
          ($ :div {:class "env-strains"}
             ($ :div {:class "env-sub"} "Commonest strains")
