@@ -100,6 +100,9 @@
    :cross-immunity 0.5   ; how alike (0-1) a virus must be to one remembered to be stopped
    :distancing     0     ; how far robots keep apart (0-1): contact is cut by this share
    :code           0     ; the genetic code (dna/codes): 0 standard, 1 ochre, 2 mirror
+   :habituation    0     ; how fast antivirus signatures get bored of firing (0 never, as Pask's
+                         ; Musicolour did): each stop makes that signature likelier to let the next by
+   :boredom-decay  0.02  ; how much of its boredom a signature loses each tick it rests
    :fit-bits       1     ; bits a coat may differ from a receptor and still fit: 0 is a lock and
                          ; key (endless cycling, the Red Queen), 4 any coat fits any receptor
    :pickup         0.1   ; chance a virion takes a host gene with it
@@ -285,10 +288,43 @@
   (when-let [vg (get-in host [:infection :genes])]
     (some #(>= (dna/similarity % vg) (:cross-immunity p)) (:patches host))))
 
-(defn- immune? [p host vgenome]
-  (or (= :R (:state host))
-      (some #(dna/contains-run? vgenome %) (get-in host [:traits :signatures]))
-      (some #(>= (dna/similarity % vgenome) (:cross-immunity p)) (:memory host))))
+(defn alertness
+  "The chance a signature still fires when it has `boredom` (recent stops,
+  fading) and the world habituates at `h`: 1 / (1 + h x boredom)."
+  [h boredom]
+  (/ 1.0 (+ 1.0 (* (double h) (double boredom)))))
+
+(defn- guard
+  "Does `host` keep out a virus with genome `vg`? Recovered hosts do, as
+  do signatures it carries that the virus has a run of (unless the
+  signature is too bored to fire) and viruses it remembers.
+  -> [stopped? s], s with the signature's boredom raised when it fired."
+  [s p host vg]
+  (if (= :R (:state host))
+    [true s]
+    (let [h   (:habituation p 0)
+          sig (some #(when (dna/contains-run? vg %) %) (get-in host [:traits :signatures]))]
+      (cond
+        (and sig (or (zero? h) (< (rand) (alertness h (get-in s [:boredom sig] 0)))))
+        [true (cond-> s (pos? h) (update-in [:boredom sig] (fnil inc 0)))]
+
+        (some #(>= (dna/similarity % vg) (:cross-immunity p)) (:memory host)) [true s]
+        :else [false s]))))
+
+(defn- rest-signatures
+  "Every signature's boredom fades by `d` a tick; the faint are forgotten."
+  [m d]
+  (not-empty (into {} (keep (fn [[k v]] (let [v (* v (- 1.0 d))] (when (> v 0.05) [k v])))) m)))
+
+(defn boredom
+  "The signatures this world's antivirus is bored of, most bored first:
+  [{:signature [a b c] :boredom x :alert chance-it-fires}]."
+  [s]
+  (let [h (get-in s [:params :habituation] 0)]
+    (->> (:boredom s)
+         (sort-by (comp - val))
+         (mapv (fn [[sig b]] {:signature sig :boredom (/ (Math/round (* 10.0 b)) 10.0)
+                              :alert (/ (Math/round (* 100.0 (alertness h b))) 100.0)})))))
 
 (defn- byte-of [x] (max 0 (min 255 (long (Math/round (double x))))))
 
@@ -626,8 +662,11 @@
              (cond
                (not (binds? p host v)) (assoc-in s [:viruses id] v)
                (= :I (:state host)) (assoc-in s [:viruses id] v)
-               (immune? p host (:genome v)) (update s :viruses dissoc id)
-               :else (-> s (update :viruses dissoc id) (infect v host))))
+               :else
+               (let [[stopped? s] (guard s p host (:genome v))]
+                 (if stopped?
+                   (update s :viruses dissoc id)
+                   (-> s (update :viruses dissoc id) (infect v host))))))
 
            :else (assoc-in s [:viruses id] v))))
      s
@@ -713,6 +752,9 @@
           s' (update s' :hosts update-vals #(express-timers s' %))
           s' (cond-> s' (nightfall? s') dream)
           s' (-> s' step-hosts step-viruses spawn)
+          s' (if (:boredom s')
+               (update s' :boredom rest-signatures (get-in s' [:params :boredom-decay] 0.02))
+               s')
           s' (record-deaths (assoc s :tick (:tick s')) s')]
       (update s' :history #(vec (take-last history-size (conj % (census-of s'))))))))
 

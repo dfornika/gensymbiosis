@@ -373,6 +373,7 @@
                   {:id id :about about :params params :food food :census census
                    :code (get-in dna/codes [(get-in s [:params :code] 0) :name] "standard")
                    :code-doc (get-in dna/codes [(get-in s [:params :code] 0) :doc])
+                   :bored (mapv #(update % :signature dna/hex) (take 3 (world/boredom s)))
                    :running (world/running? (world-of es id))
                    :night (world/night? s)
                    :words (mapv (comp str :name) (vals (world/words s)))
