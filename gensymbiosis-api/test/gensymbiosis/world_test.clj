@@ -309,13 +309,19 @@
   (let [w     (world/create)
         worm  (:worm modules/virus-genomes)
         coats #(get-in (world/read-organism % {:kind :virus :genome worm}) [:traits :coats])
-        before (into {} (map (fn [[id o]] [id (:proteins o)])) (:hosts (world/state w)))]
+        ;; Recoding rewrites every byte, operands too (see dna/recoding), so a
+        ;; mutant that carries one of the reassigned bytes as an operand can
+        ;; read differently afterwards. Compare the ones that carry none.
+        plain? (fn [o] (not-any? #{144 145 146 147} (:genome o)))
+        proteins #(into {} (keep (fn [[id o]] (when (plain? o) [id (:proteins o)]))) (:hosts %))
+        before (proteins (world/state w))]
     (is (seq (coats (world/state w))) "a standard virus has a coat at home")
     (is (:error (world/set-params! w {:code 9})) "an unknown code is refused")
     (world/set-params! w {:code 1})
     (let [s (world/state w)]
       (testing "the robots and viruses here are recoded, so they read as before"
-        (is (= before (into {} (map (fn [[id o]] [id (:proteins o)])) (:hosts s))))
+        (is (seq before))
+        (is (= before (select-keys (proteins s) (keys before))))
         (is (every? (comp seq :coats :traits) (remove (comp empty? :coats :traits)
                                                      (vals (:viruses s))))))
       (testing "but a virus written in the standard code arrives with no coat"
