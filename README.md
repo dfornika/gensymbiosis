@@ -530,8 +530,8 @@ for. The Workbench tab, for the server's own definitions, is still there.
 **Tree** above the sample draws it as a family tree instead of a list:
 UPGMA on the Mash distances between genomes, the root on the left, each
 leaf the organism's picture and id (click one to put it on the bench).
-Robots and viruses share few runs of bytes, so they should mostly fall
-into separate branches.
+Robots and viruses mostly form clumps of their own, and a virus that has
+picked up robot genes can sit near robots.
 
 Press **Listen** on the bench to hear the firmware as the ribosome reads
 it, on a little square-wave chip: one note per instruction, the opcode's
@@ -695,6 +695,21 @@ is a sign the world sits near the edge of chaos.
 The same thing is `POST /api/lab/forecast {"env": "marsh", "runs": 5,
 "ticks": 200}` and the MCP tool `forecast`. Runs go from 2 to 8 and ticks
 from 10 to 400.
+
+## Bored antivirus
+
+Gordon Pask's Musicolour got bored: a filter that kept firing raised its
+own threshold and went quiet until it had rested. Set `:habituation` above
+0 (with `life_params` or an environment's `params`) and the robots'
+antivirus signatures do the same. Each time a signature stops a virus it
+gets more bored, and fires with chance 1 / (1 + habituation x boredom);
+boredom fades by `:boredom-decay` (0.02) each tick. So a strain that is
+common can slip past signatures that were made for it, and a rare one
+can't. The Environments panel says when a world's antivirus is bored. In
+two local runs of 1,500 ticks at habituation 1 the worm got into the
+signature-carrying wardens a little more often in one and no more in the
+other, so the effect is small with the starters; it should matter more
+once signatures are common.
 
 ## Sweeps
 

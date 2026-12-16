@@ -310,3 +310,16 @@
           (is (every? #(not-any? #{144 145 146 147} (:genome %))
                       (filter #(= :virus (:kind %)) (vals (:viruses s')))))))
       (is (= 50 (:tick (run w 50))) "and it goes on living"))))
+
+(deftest antivirus-can-get-bored
+  (is (= 1.0 (world/alertness 0 100)) "with no habituation a signature always fires")
+  (is (< (world/alertness 1 10) 0.1) "a bored one seldom does")
+  (let [w (world/create)]
+    (world/set-params! w {:habituation 1 :contact 1})
+    (dotimes [_ 60] (world/tick! w))
+    (let [b (world/boredom (world/state w))]
+      (is (seq b) "the wardens' worm signature has fired, and got bored")
+      (is (every? #(< 0 (:alert %) 1) b)))
+    (world/set-params! w {:boredom-decay 0.5 :contact 0})
+    (dotimes [_ 30] (world/tick! w))
+    (is (empty? (world/boredom (world/state w))) "and rested, it forgets")))
