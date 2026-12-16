@@ -51,7 +51,7 @@
 (deftest tools-list
   (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"
            "list_starters" "load_starter" "habitat" "habitat_event" "set_world" "eval"
-           "census" "wait" "strains" "sample" "organism" "express" "disassemble" "search" "sandbox" "phylogeny" "release" "vaccinate" "cull" "life_params"
+           "census" "wait" "strains" "sample" "organism" "express" "disassemble" "search" "sandbox" "phylogeny" "release" "vaccinate" "cull" "life_params" "dreams" "dream"
            "watch" "intervene" "set_watch" "define_controller"
            "environments" "environment" "define_environment" "link_environments" "remove_environment" "show_on_canvas"}
          (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
@@ -173,6 +173,14 @@
         (is (= "host" (:kind r))))
       (is (true? (:isError (tool c "sandbox" {:genome "[(gene (part :dish))]"}))))
       (is (true? (:isError (tool c "search" {})))))
+    (testing "dreams"
+      (let [d (:structuredContent (tool c "dream" {}))
+            r (:structuredContent (tool c "dreams" {}))]
+        (is (contains? d :looked))
+        (is (vector? (:words r)))
+        (is (= (count (:log r)) 1) "one dream so far")
+        (when (:learnt d)
+          (is (= (:learnt d) (:name (first (:words r))))))))
     (testing "interventions"
       (is (true? (:isError (tool c "release" {:kind "host" :genome "[(eval 1)]"}))))
       (is (false? (:isError (tool c "release" {:kind "virus" :genome "[(tag odd? :virion)]"}))))

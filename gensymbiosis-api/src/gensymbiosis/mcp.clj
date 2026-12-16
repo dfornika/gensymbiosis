@@ -273,6 +273,18 @@
                                :share {:type "number" :minimum 0 :maximum 1}}
                   :required ["virus" "share"]}}
 
+   {:name "dreams"
+    :description (str "What the world has learnt in its dreams: at each nightfall it looks over its robots' "
+                      "genomes for the run of instructions that would save the most bytes as one macro, names it "
+                      "with gensym and rewrites the robots that say it. Lists the words (slot, assembly, how many "
+                      "robots say them) and the last nights' dreams.")
+    :inputSchema {:type "object" :properties {}}
+    :annotations {:readOnlyHint true}}
+
+   {:name "dream"
+    :description "Make the world dream now, whatever the hour. Returns what it learnt (or that it found nothing worth a word)."
+    :inputSchema {:type "object" :properties {}}}
+
    {:name "cull"
     :description "Take one organism out of the world."
     :inputSchema {:type "object" :properties {:id {:type "string"}} :required ["id"]}
@@ -384,7 +396,7 @@
 
 (def ^:private life-tools
   #{"census" "wait" "strains" "sample" "organism" "disassemble" "search" "sandbox" "phylogeny" "release"
-    "vaccinate" "cull" "life_params"})
+    "vaccinate" "cull" "life_params" "dreams" "dream"})
 
 (def tools
   "The tools, with an optional `env` on every one that looks at or changes
@@ -718,6 +730,16 @@
         (if (number? r)
           {:data {:vaccinated r}}
           {:data (or r {:error "no world"}) :error? true}))
+
+      "dreams"
+      (if-let [w (:world ctx)]
+        {:data (world/dreams (world/state w))}
+        {:data {:error "no world"} :error? true})
+
+      "dream"
+      (if-let [w (:world ctx)]
+        {:data (let [d (world/dream! w)] (cond-> d (:learnt d) (update :learnt str) (:forgot d) (update :forgot str)))}
+        {:data {:error "no world"} :error? true})
 
       "cull"
       {:data {:culled (boolean (some-> (:world ctx) (world/cull! (str (:id args)))))}}

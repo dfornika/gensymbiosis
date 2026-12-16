@@ -200,6 +200,18 @@
   []
   (life/census (here)))
 
+(defn dreams
+  "What this world has learnt in its dreams: its words (macros named with
+  gensym), how many robots say each, and the last nights' dreams."
+  []
+  (life/dreams (life/state (here))))
+
+(defn dream!
+  "Make this world dream now, whatever the hour: learn the run of
+  instructions that would save the most bytes as one word."
+  []
+  (life/dream! (here)))
+
 (defn census-history
   "The census for each of the last few minutes of ticks, oldest first."
   []
@@ -396,7 +408,7 @@
     stop-all! loops reset-page! nudge portal-list portal-kinds add-portal!
     remove-portal! connect! set-portal! throw! auto! census census-history
     organisms organism strains phylogeny express disassemble assemble translate starters release! cull! vaccinate! life-params
-    set-life-params! reset-life! environments environment in-env! census-everywhere
+    set-life-params! reset-life! environments environment in-env! census-everywhere dreams dream!
     define-environment! link-environments! remove-environment! reset-environments! show-on-canvas!])
 
 (defn help

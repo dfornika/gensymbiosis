@@ -144,6 +144,8 @@ try {
   await envMap(page).getByRole('button', { name: /^marsh:/ }).click();
   await page.getByTestId('environment-detail').getByText('Crowded and wet', { exact: false }).waitFor({ timeout: 5000 });
   check(true, 'picking an environment shows what it is like');
+  await page.getByTestId('environment-detail').getByTestId('words').getByText('Learnt in dreams').waitFor({ timeout: 5000 });
+  check(true, 'and what it has learnt in its dreams');
   check(await watcher.getByRole('button', { name: 'Show on canvas' }).count() === 0
         || await watcher.getByRole('button', { name: 'Show on canvas' }).isDisabled(),
         'without the token, Show on canvas is off');
