@@ -5,6 +5,7 @@
   (:require [datascript.core :as d]
             [gensymbiosis.page.cells :as cells]
             [gensymbiosis.life.dna :as dna]
+            [gensymbiosis.life.sprites :as sprites]
             [gensymbiosis.life.genes :as genes]
             [sci.core :as sci]))
 
@@ -38,6 +39,21 @@
    'touch d/touch 'datoms d/datoms 'entid d/entid
    'db-with d/db-with 'empty-db d/empty-db 'tempid d/tempid})
 
+(defn- memo-bounded
+  "Memoize `f`, forgetting everything once it holds `n` answers."
+  [f n]
+  (let [cache (atom {})]
+    (fn [& args]
+      (let [c @cache]
+        (if (contains? c args)
+          (get c args)
+          (let [v (apply f args)]
+            (swap! cache #(assoc (if (>= (count %) n) {} %) args v))
+            v))))))
+
+(def sprite-of (memo-bounded sprites/of 600))
+(def backdrop-of (memo-bounded sprites/backdrop 8))
+
 (def life-ns
   "The server's genome code, for the page to use on the organisms that
   come out of its portals: their genomes are bytes (gensymbiosis.life.dna),
@@ -47,7 +63,8 @@
    'hex dna/hex 'boundaries dna/boundaries 'orfs dna/orfs
    'mutate dna/mutate 'crossover dna/crossover 'similarity dna/similarity
    'splice dna/splice 'excise dna/excise 'express genes/express
-   'random-gene genes/random-gene 'dud? genes/dud? 'describe genes/describe})
+   'random-gene genes/random-gene 'dud? genes/dud? 'describe genes/describe
+   'sprite sprite-of 'backdrop backdrop-of 'palette sprites/palette})
 
 (def page-names
   "Every helper the engine puts in `page`. A context made without the

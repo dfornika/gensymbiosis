@@ -14,10 +14,17 @@
 ;;   (tap db frame)       a click or touch: like step; frame has :x and :y
 ;;   (emerge db frame)    motes coming out of a portal: like step; frame
 ;;                        has :portal (its id) and :motes (as data)
-;; frame is {:t :dt :width :height :settings}; settings maps each control's
-;; :id to its value. A shape is {:shape :circle :x :y :r :color :alpha},
-;; {:shape :rect :x :y :w :h :color :alpha} or
-;; {:shape :line :x1 :y1 :x2 :y2 :width :color :alpha}.
+;; frame is {:t :dt :width :height :pixel :settings}; settings maps each
+;; control's :id to its value, and :pixel is how many screen pixels make
+;; one canvas pixel (1 with Pixels off). A shape is
+;; {:shape :circle :x :y :r :color :alpha},
+;; {:shape :rect :x :y :w :h :color :alpha},
+;; {:shape :line :x1 :y1 :x2 :y2 :width :color :alpha} or
+;; {:shape :sprite :x :y :sprite s :scale :alpha :glitch :flip :layer},
+;; where s is {:w :h :data [index ...] :palette [colour ...]} (index 0 is
+;; see-through), :scale is canvas pixels per sprite pixel, :glitch (0-1)
+;; makes it jitter, and :layer :back puts it under everything else.
+;; life/sprite and life/backdrop make sprites.
 ;; Colours are numbers like 0xff8800; (hsl hue saturation lightness) makes
 ;; one from 0-360, 0-1, 0-1. Notes are names like "C4", played when Sound
 ;; is on. d is datascript.core; Math is JavaScript's Math.
@@ -157,30 +164,57 @@
      :hue   (finite-or (:hue o) 0)
      :alpha (max 0.05 (min 1 (finite-or (:alpha o) 0.9)))}))
 
-(defn draw-portals [db {:keys [t width height]}]
+(defn px-rect
+  "A canvas-pixel square at x, y (screen pixels), `n` canvas pixels wide."
+  [x y n pixel color alpha]
+  (let [s (* n pixel)]
+    {:shape :rect :x (- x (/ s 2)) :y (- y (/ s 2)) :w s :h s :color color :alpha alpha}))
+
+(defn draw-portals
+  "Each portal is a wormhole: a dark throat, a swirl of bright pixels
+  turning around it, and a small far mouth where things come out. A link
+  from one portal's far side to the next is a shuttle route, with a
+  shuttle running along it."
+  [db {:keys [t width height pixel]}]
   (let [ps    (portals db)
+        pixel (or pixel 1)
         by-id (into {} (map (juxt :portal/id identity)) ps)
         r     (* mouth (min width height))
         px    (fn [p kx ky] [(* width (kx p)) (* height (ky p))])]
     (concat
-     ;; A faint thread from each portal's far side to the portal it feeds.
      (for [p ps
            :let [nxt (get by-id (:portal/to p))]
            :when nxt
            :let [[x1 y1] (px p :portal/ox :portal/oy)
-                 [x2 y2] (px nxt :portal/x :portal/y)]]
-       {:shape :line :x1 x1 :y1 y1 :x2 x2 :y2 y2 :width 2
-        :color (hsl (portal-hue p) 0.8 0.6) :alpha 0.4})
+                 [x2 y2] (px nxt :portal/x :portal/y)
+                 c       (hsl (portal-hue p) 0.8 0.6)
+                 n       (max 1 (int (/ (Math/hypot (- x2 x1) (- y2 y1)) (* 6 pixel))))]
+           k (range (inc n))
+           :let [f (/ k n)
+                 ship (< (Math/abs (- f (mod (* 0.15 t) 1))) (/ 1.5 n))]
+           :when (or ship (even? k))]
+       (px-rect (+ x1 (* f (- x2 x1))) (+ y1 (* f (- y2 y1)))
+                (if ship 3 1) pixel (if ship 0xffffff c) (if ship 0.95 0.45)))
      (mapcat (fn [p]
-               (let [c       (hsl (portal-hue p) 0.9 0.62)
+               (let [hue     (portal-hue p)
+                     c       (hsl hue 0.9 0.62)
                      [x y]   (px p :portal/x :portal/y)
                      [ox oy] (px p :portal/ox :portal/oy)
                      wobble  (+ 1 (* 0.08 (sin (* 3 t))))]
-                 [{:shape :line :x1 x :y1 y :x2 ox :y2 oy :width 1 :color c :alpha 0.12}
-                  {:shape :circle :x x :y y :r (* 1.5 r) :color c :alpha 0.1}
-                  {:shape :ring :x x :y y :r (* r wobble) :width 3 :color c :alpha 0.9}
-                  {:shape :ring :x ox :y oy :r (* 0.45 r) :width 2 :color c :alpha 0.7}
-                  {:shape :circle :x ox :y oy :r (* 0.15 r) :color c :alpha 0.9}]))
+                 (concat
+                  [{:shape :circle :x x :y y :r (* 1.6 r) :color c :alpha 0.08}
+                   {:shape :circle :x x :y y :r (* 0.8 r) :color 0x000000 :alpha 0.9}
+                   {:shape :ring :x x :y y :r (* r wobble) :width (* 2 pixel) :color c :alpha 0.9}
+                   {:shape :ring :x ox :y oy :r (* 0.45 r) :width pixel :color c :alpha 0.7}
+                   (px-rect ox oy 2 pixel 0xffffff 0.9)]
+                  ;; The swirl: three arms of pixels, turning, brighter
+                  ;; toward the middle.
+                  (for [arm (range 3) i (range 9)
+                        :let [f (/ i 9)
+                              a (+ (* 2.1 arm) (* 2.5 t) (* 4 f))
+                              d (* r wobble (- 1.25 (* 0.95 f)))]]
+                    (px-rect (+ x (* d (cos a))) (+ y (* d (sin a))) 1 pixel
+                             (hsl (+ hue (* 40 f)) 0.9 (+ 0.45 (* 0.45 f))) (+ 0.4 (* 0.6 f)))))))
              ps))))
 
 ;; == life ==
@@ -189,9 +223,10 @@
 ;; one that falls into a portal goes back into the server's world. Here
 ;; they drift, and a virus that touches a host that isn't infected or
 ;; immune infects it, splicing its genes into the host's genome, as on the
-;; server. A host is a disc in its family's colour with a ring for its
-;; state: green susceptible, red infected, blue recovered. A virus is a
-;; small square. life/... is the server's genome code: genomes are bytes
+;; server. A host is a little robot built from its genome's body parts,
+;; in its family's colours, with lights for its state: green susceptible,
+;; red infected (and glitching), blue recovered. A virus is a small
+;; flickering packet. life/... is the server's genome code: genomes are bytes
 ;; (life/listing shows one, life/proteins reads it, life/splice and
 ;; life/mutate change it), and page/census is the server's count of
 ;; its world, drawn as the chart in the corner.
@@ -243,18 +278,26 @@
   (let [os (sort-by :db/id (organisms db))]
     (for [o (drop-last max-organisms os)] [:db/retractEntity (:db/id o)])))
 
-(defn draw-organism [{:mote/keys [x y vx vy r organism]} {:keys [width height settings]}]
-  (let [px (* x width) py (* y height)
-        size (:size settings)
-        c  (hsl (or (:hue organism) 0) 0.75 0.6)]
-    (if (= :virus (:kind organism))
-      (let [s (* 1.6 size r)]
-        [{:shape :rect :x (- px (/ s 2)) :y (- py (/ s 2)) :w s :h s :color c :alpha 0.95}])
-      (let [radius (* size r)]
-        [{:shape :circle :x px :y py :r (* 2.2 radius) :color c :alpha 0.12}
-         {:shape :circle :x px :y py :r radius :color c :alpha 0.95}
-         {:shape :ring :x px :y py :r (* 1.4 radius) :width 2
-          :color (hsl (get state-hues (or (:state organism) :S) 130) 0.9 0.55) :alpha 0.9}]))))
+(defn draw-organism
+  "A robot or a virus as a pixel sprite from its genome (life/sprite): a
+  robot's parts come from its body proteins and its colours from its
+  family, with lights green, red or blue for its state; infected robots
+  glitch. A virus is a small hot packet that flickers."
+  [{:mote/keys [x y vx organism]} {:keys [t width height pixel]}]
+  (let [pixel  (or pixel 1)
+        s      (life/sprite organism)
+        virus? (= :virus (:kind organism))
+        k      (if (> pixel 1) 1 2)
+        sw     (* k pixel (:w s))
+        sh     (* k pixel (:h s))
+        bob    (if virus? 0 (* pixel (Math/round (sin (+ (* 4 t) (* 10 x))))))
+        px     (- (* x width) (/ sw 2))
+        py     (+ bob (- (* y height) (/ sh 2)))
+        glow   (if virus? 0xff44cc (hsl (or (:hue organism) 0) 0.8 0.6))]
+    [{:shape :circle :x (* x width) :y (* y height) :r (* 0.8 (max sw sh))
+      :color glow :alpha (if virus? (+ 0.1 (* 0.08 (sin (* 9 t)))) 0.1)}
+     {:shape :sprite :x px :y py :sprite s :scale k :flip (neg? (or vx 0))
+      :glitch (cond virus? 0.3 (= :I (:state organism)) 0.25 :else 0)}]))
 
 (defn draw-census
   "The server's census, lately: susceptible, infected and recovered hosts,
@@ -316,15 +359,27 @@
               {:portal portal :motes (mapv second thrown)})}))
 
 ;; == draw ==
-;; The portals, then each mote as a soft halo and a bright core, coloured
+;; The environment's floor, the portals, then each mote as a soft halo and a bright core, coloured
 ;; by its speed (and by its own hue, once a portal has given it one). A
 ;; mote with a program of its own runs it every frame to pulse and shift.
 ;; Hosts and viruses are drawn as the life cell says, over the census.
+
+(defn draw-backdrop
+  "The floor of the environment the canvas shows, in canvas pixels: deck
+  plates on the home station, sea and jungle on the marsh planet, ice
+  and craters on the highlands moon, open space anywhere else."
+  [{:keys [width height pixel]}]
+  (let [pixel (or pixel 1)
+        env   (or (:canvas (page/environments)) "home")]
+    (when (> pixel 1)
+      [{:shape :sprite :layer :back :x 0 :y 0 :scale 1
+        :sprite (life/backdrop env (Math/ceil (/ width pixel)) (Math/ceil (/ height pixel)))}])))
 
 (defn draw [db {:keys [t width height settings] :as frame}]
   (let [hue  (:hue settings)
         size (:size settings)]
     (concat
+     (draw-backdrop frame)
      (draw-portals db frame)
      (draw-census frame)
      (for [{:mote/keys [x y vx vy r form organism] mote-hue :mote/hue :as m} (motes db)
