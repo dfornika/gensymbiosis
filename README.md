@@ -527,6 +527,12 @@ server's side is `GET /api/lab/organisms`, `GET /api/lab/organism`, `POST
 `search` and `sandbox` tools, while `disassemble` now says what each gene is
 for. The Workbench tab, for the server's own definitions, is still there.
 
+**Tree** above the sample draws it as a family tree instead of a list:
+UPGMA on the Mash distances between genomes, the root on the left, each
+leaf the organism's picture and id (click one to put it on the bench).
+Robots and viruses share few runs of bytes, so they should mostly fall
+into separate branches.
+
 Press **Listen** on the bench to hear the firmware as the ribosome reads
 it, on a little square-wave chip: one note per instruction, the opcode's
 family picking the note of a pentatonic scale, the upper half of a family

@@ -276,6 +276,10 @@ try {
   await page.getByRole('button', { name: 'Try in sandbox' }).click();
   await page.locator('.lab-chart svg').waitFor({ timeout: 20000 });
   check(true, 'and runs it in the sandbox');
+  await page.getByRole('button', { name: 'Tree', exact: true }).click();
+  await page.getByRole('group', { name: 'Family tree' }).waitFor({ timeout: 10000 });
+  check(true, 'and draws the sample as a family tree');
+  await page.getByRole('button', { name: 'List', exact: true }).click();
 
   // The monitoring centre: estimates per world, a controller to switch on,
   // and fog of war for the canvas page.

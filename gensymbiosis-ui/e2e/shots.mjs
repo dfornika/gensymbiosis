@@ -119,6 +119,12 @@ try {
     await page.getByRole('button', { name: 'Try in sandbox' }).click();
     await page.waitForTimeout(3000);
     await shot('08-lab-virus', 'a marsh virus on the bench, let loose in the sandbox');
+    await page.getByLabel('Kind', { exact: true }).selectOption('');
+    await sample.getByRole('button').first().waitFor({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Tree', exact: true }).click();
+    await page.getByRole('group', { name: 'Family tree' }).waitFor({ timeout: 10000 });
+    await page.waitForTimeout(300);
+    await shot('08b-lab-tree', 'the marsh sample as a family tree');
   } catch (e) {
     console.log(`lab shots failed: ${e.message.split('\n')[0]}`);
   }

@@ -184,6 +184,32 @@
       (.catch (fn [e] (set-status! [:bad (str "Couldn't pull: " (.-message e))])))
       (.finally #(set-busy! false))))
 
+(defui family-tree
+  "The sample as a family tree: UPGMA on Mash distances, the root on the
+  left, each leaf a little picture and an id you can pick."
+  [{:keys [sample selected on-select]}]
+  (let [lay (uix/use-memo (fn []
+                            (let [sk (mapv (comp lab/sketch :genome) sample)]
+                              (lab/tree-layout (lab/upgma (count sk) #(lab/distance (sk %1) (sk %2))))))
+                          [sample])
+        row 14 tw 150 lw 110 w (+ tw lw) h (* row (max 1 (count (:leaves lay))))
+        H   (max 1e-6 (:height lay 0))
+        px  (fn [ht] (* tw (- 1 (/ ht H))))
+        py  (fn [r] (+ (/ row 2) (* r row)))]
+    ($ :svg {:class "lab-tree" :width w :height h :view-box (str "0 0 " w " " h)
+             :role "group" :aria-label "Family tree"}
+       (for [[i [h1 r1 h2 r2]] (map-indexed vector (:lines lay))]
+         ($ :line {:key i :x1 (px h1) :y1 (py r1) :x2 (px h2) :y2 (py r2) :stroke "#90a4ae" :stroke-width 1}))
+       (for [[i r] (:leaves lay)
+             :let [o (nth sample i) s (sprites/of o) sel? (= (:id o) (:id selected))]]
+         ($ :g {:key (:id o) :class "lab-leaf" :role "button" :aria-label (str "Pick " (:id o))
+                :style {:cursor "pointer"} :on-click #(on-select o)}
+            ($ :image {:href (sprite-url s) :x (+ tw 3) :y (- (py r) 5) :width 10 :height 10
+                       :style {:image-rendering "pixelated"}})
+            ($ :text {:x (+ tw 16) :y (+ (py r) 4) :font-size 10
+                      :fill (if sel? "#1e88e5" "currentColor") :font-weight (if sel? "bold" "normal")}
+               (str (:id o) " · " (count (:genome o)) "b")))))))
+
 (defui sample-list [{:keys [sample selected on-select query]}]
   (let [qs (when (and query (not (:error query))) (lab/sketch query))]
     ($ :ul {:class "plain lab-sample" :aria-label "Organisms pulled"}
@@ -244,6 +270,7 @@
         [hits set-hits!]       (uix/use-state nil)
         [busy? set-busy!]      (uix/use-state false)
         [playing? set-playing!] (uix/use-state false)
+        [tree? set-tree!]      (uix/use-state false)
         my-macros              (merge macros (:macros selected))
         ;; The text as it was when the organism was picked: while it's
         ;; unchanged the bench holds the organism's own bytes, since
@@ -312,8 +339,14 @@
                 ($ :option {:value ""} "all")
                 ($ :option {:value "host"} "robots")
                 ($ :option {:value "virus"} "viruses"))
-             ($ :button {:class "quiet" :disabled busy? :on-click pull!} "Pull"))
-          ($ sample-list {:sample sample :selected selected :on-select pick! :query (when ok? genome)}))
+             ($ :button {:class "quiet" :disabled busy? :on-click pull!} "Pull")
+             ($ :button {:class "quiet" :aria-pressed tree? :disabled (< (count sample) 2)
+                         :title "Show the sample as a family tree, by how alike their genomes are"
+                         :on-click #(set-tree! (not tree?))}
+                (if tree? "List" "Tree")))
+          (if tree?
+            ($ family-tree {:sample sample :selected selected :on-select pick!})
+            ($ sample-list {:sample sample :selected selected :on-select pick! :query (when ok? genome)})))
        ($ :section {:class "lab-bench"}
           ($ :h2 "Bench")
           (if-not selected
