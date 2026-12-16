@@ -175,7 +175,7 @@
   (let [{:keys [id about census history strains top params food running estimate sampled lag estimates seen
                night words dream]} env
         fog (:fog view)
-        {:keys [S I R viruses genes bytes energy tick shed]} census
+        {:keys [S I R viruses genes bytes energy tick shed parasites]} census
         canvas (:canvas view)
         outs   (filter #(= id (:from %)) (:links view))
         ins    (filter #(= id (:to %)) (:links view))]
@@ -205,7 +205,8 @@
        ($ :div {:class "env-numbers"}
           (for [[label v colour] [["S" S "#66bb6a"] ["I" I "#ef5350"] ["R" R "#64b5f6"] ["viruses" viruses "#ce93d8"]
                                   ["strains" strains nil] ["proteins" genes nil] ["bytes" bytes nil]
-                                  ["energy" energy nil] ["shed" (or shed 0) nil] ["tick" tick nil]]]
+                                  ["energy" energy nil] ["shed" (or shed 0) nil] ["parasites" (or parasites 0) nil]
+                                  ["tick" tick nil]]]
             ($ :span {:key label}
                ($ :b {:style (when colour {:color colour})} (str v))
                " " label)))
@@ -213,9 +214,12 @@
        (when (seq top)
          ($ :div {:class "env-strains"}
             ($ :div {:class "env-sub"} "Commonest strains")
-            (for [{:keys [genome proteins share]} top]
+            (for [{:keys [genome proteins share parasite]} top]
               ($ :div {:key genome :class "env-strain" :title (str genome "\n" proteins)}
                  ($ :span {:class "share"} (pct share)) " " ($ :code genome)
+                 (when parasite
+                   ($ :span {:class "env-tag parasite" :title "Can't copy itself: it lives off hosts whose firmware does"}
+                      "parasite"))
                  (when proteins ($ :div {:class "env-proteins"} proteins))))))))
        ($ :div {:class "env-words" :data-testid "words"}
           ($ :div {:class "env-sub"} "Learnt in dreams")

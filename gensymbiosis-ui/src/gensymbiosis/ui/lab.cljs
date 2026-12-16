@@ -157,9 +157,13 @@
                (when d ($ :span {:class "lab-dist" :title "Mash distance from the genome on the bench"}
                           (.toFixed d 2)))))))))
 
-(defui annotation [{:keys [genome macros]}]
+(defui annotation [{:keys [genome macros virus?]}]
   (let [fs (uix/use-memo #(lab/annotate genome macros) [genome macros])]
-    ($ :table {:class "lab-genes" :aria-label "Genes"}
+    ($ :<>
+     (when (and virus? (not (lab/replicator? (mapcat :proteins fs))))
+       ($ :p {:class "muted" :data-testid "parasite-note"}
+          "A parasite: none of its genes make virions, so it spreads only from hosts whose own firmware (or another virus in them) does the copying."))
+     ($ :table {:class "lab-genes" :aria-label "Genes"}
        ($ :thead ($ :tr ($ :th "bytes") ($ :th "gene") ($ :th "what it makes")))
        ($ :tbody
           (if (empty? fs)
@@ -168,7 +172,7 @@
               ($ :tr {:key from}
                  ($ :td (str from "-" (dec to)))
                  ($ :td (if macro (str "macro " macro) function))
-                 ($ :td ($ :code (str/join " " (map pr-str proteins)))))))))))
+                 ($ :td ($ :code (str/join " " (map pr-str proteins))))))))))))
 
 (defui hits-view [{:keys [hits on-select sample]}]
   ($ :div {:class "lab-hits"}
@@ -314,7 +318,7 @@
                      (str "Release into " env)))
                (when status
                  ($ :p {:class (name (first status)) :role "status"} (second status)))
-               (when ok? ($ annotation {:genome genome :macros my-macros})))))
+               (when ok? ($ annotation {:genome genome :macros my-macros :virus? (= "virus" bench-kind)})))))
        ($ :section {:class "lab-right"}
           ($ :h2 "Sandbox")
           (if result

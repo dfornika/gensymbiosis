@@ -41,3 +41,11 @@
     (is (= "same" (:id (first hits))))
     (is (some #(= "mutant" (:id %)) hits))
     (is (apply >= (map :score hits)))))
+
+(deftest parasites-cant-copy-themselves
+  (let [mods gensymbiosis.life.modules/virus-genomes
+        macros (merge dna/default-macros (gensymbiosis.life.modules/virus-macros :phage))]
+    (is (lab/replicator? (dna/proteins (:worm mods))))
+    (is (lab/replicator? (dna/proteins (:rootkit mods))))
+    (is (lab/replicator? (dna/proteins (:phage mods) macros)) "the phage's macro makes virions")
+    (is (not (lab/replicator? (dna/proteins (:satellite mods)))) "the satellite is only a coat")))
