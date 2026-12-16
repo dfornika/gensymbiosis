@@ -15,7 +15,8 @@
 
   A sprite is {:w :h :data [index ...] :palette [colour ...]}: row by row,
   index 0 is transparent and the rest index into :palette."
-  (:require [gensymbiosis.life.dna :as dna]))
+  (:require [gensymbiosis.life.dna :as dna]
+            [gensymbiosis.life.station :as station]))
 
 (def w 12)
 (def h 14)
@@ -226,6 +227,20 @@
       (and (> plate 0.88) (< 8 ty 15)) (if (even? (quot (+ tx ty) 3)) 8 9)
       :else (if (> (noise-at x y seed) 0.93) 3 (if (> plate 0.5) 2 1)))))
 
+(defn- station-plan-pixel
+  "Home: the station's floor plan (gensymbiosis.life.station) over the
+  deck plates, with bulkheads where there's no floor and a bright rim
+  where a bulkhead meets the floor."
+  [w h]
+  (let [tw (/ w (double station/cols)) th (/ h (double station/rows))
+        floor-at (fn [x y] (station/floor? [(int (Math/floor (/ x tw))) (int (Math/floor (/ y th)))]))]
+    (fn [x y seed]
+      (if (floor-at x y)
+        (station-pixel x y seed)
+        (if (some (fn [[dx dy]] (floor-at (+ x dx) (+ y dy))) [[2 0] [-2 0] [0 2] [0 -2]])
+          5
+          (if (> (noise-at x y (+ 4 seed)) 0.9) 3 4))))))
+
 (defn- ocean-pixel [x y seed]
   (let [v (field x y seed)
         d (noise-at x y (+ 5 seed))]
@@ -267,14 +282,14 @@
 
 (defn backdrop
   "The floor of environment `env` (an id) as a `w` by `h` sprite: a
-  space station's deck plates for home, an ocean and jungle planet for
+  space station's rooms and corridors for home, an ocean and jungle planet for
   marsh, an ice moon for highlands, open space anywhere else."
   [env w h]
   (let [kind  (get env-backdrops (str env) :void)
         seed  (inc (mod (hash-bytes (map int (str env))) 997))
-        px    (case kind :station station-pixel :ocean ocean-pixel :ice ice-pixel void-pixel)
         w     (max 1 (min 640 (long w)))
-        h     (max 1 (min 400 (long h)))]
+        h     (max 1 (min 400 (long h)))
+        px    (case kind :station (station-plan-pixel w h) :ocean ocean-pixel :ice ice-pixel void-pixel)]
     {:w w :h h :kind kind
      :data (vec (for [y (range h) x (range w)] (px x y seed)))
      ;; Index 0 is see-through, so the palette starts at 1.
