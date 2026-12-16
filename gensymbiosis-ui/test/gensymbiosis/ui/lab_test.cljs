@@ -18,3 +18,11 @@
   (let [g (:tinker modules/host-genomes)]
     (is (= (* 3 (count g)) (:score (life-lab/align g g))))
     (is (seq (life-lab/annotate g)))))
+
+(deftest the-bench-reads-in-the-worlds-code
+  (let [ochre (dna/reassignments 1)
+        g     [4 148 3 12]]
+    (is (= "[start\n (coat 3)\n stop]" (lab/genome-text g dna/default-macros ochre)))
+    (is (= g (lab/read-text "[start (coat 3) stop]" dna/default-macros ochre))
+        "and assembles a coat with a byte the world reads as one")
+    (is (= [4 144 3 12] (lab/read-text "[start (coat 3) stop]" dna/default-macros)))))

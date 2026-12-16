@@ -476,9 +476,10 @@
 (declare assemble-item)
 
 (defn- op-byte
-  "The plain byte for an opcode: the first byte of its first slot."
+  "The plain byte for an opcode: the first byte of its first slot (in
+  the code in force)."
   [op]
-  (or (index-of opcode op)
+  (or (if *code* (first (filter #(= op (op-of %)) (range 256))) (index-of opcode op))
       (throw (ex-info (str "no opcode " op) {:op op}))))
 
 (defn- ins [op & args]
