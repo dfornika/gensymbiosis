@@ -6,6 +6,7 @@
             [gensymbiosis.page.cells :as cells]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.sprites :as sprites]
+            [gensymbiosis.life.station :as station]
             [gensymbiosis.life.genes :as genes]
             [sci.core :as sci]))
 
@@ -64,7 +65,9 @@
    'mutate dna/mutate 'crossover dna/crossover 'similarity dna/similarity
    'splice dna/splice 'excise dna/excise 'express genes/express
    'random-gene genes/random-gene 'dud? genes/dud? 'describe genes/describe
-   'sprite sprite-of 'backdrop backdrop-of 'palette sprites/palette})
+   'sprite sprite-of 'backdrop backdrop-of 'palette sprites/palette
+   'walkable? station/walkable? 'path station/path 'random-spot station/random-spot
+   'room-at station/room-at})
 
 (def page-names
   "Every helper the engine puts in `page`. A context made without the
