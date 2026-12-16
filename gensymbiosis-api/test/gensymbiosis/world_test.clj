@@ -253,3 +253,13 @@
     (is (= before (world/census w)) "the world didn't move")
     (is (:error (world/sandbox s :host "(bogus" 10)))
     (is (= world/max-sandbox-ticks (count (:rows (world/sandbox s :host (:tinker modules/host-genomes) 99999)))))))
+
+(deftest a-stale-timer-switch-is-dropped
+  ;; A host re-read with fewer timed genes (a virus's macros can do that)
+  ;; mustn't keep switches for genes it no longer has.
+  (let [w (world/create)
+        s (world/state w)
+        h (world/read-organism s (assoc (world/new-host (:tinker modules/host-genomes)) :expressing #{0 3}))]
+    (is (= #{} (:expressing h)))
+    (swap! (:state w) assoc-in [:hosts "h1"] (assoc h :id "h1" :expressing #{0 3}))
+    (is (map? (world/tick! w)) "and a tick with one doesn't fail")))
