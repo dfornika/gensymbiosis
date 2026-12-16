@@ -6,6 +6,7 @@
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.names :as names]
             [gensymbiosis.life.sprites :as sprites]
+            [gensymbiosis.life.thoughts :as thoughts]
             [gensymbiosis.ui.lab :as lab]
             [gensymbiosis.ui.names :as player-names]
             [gensymbiosis.ui.page.code-view :as code-view]
@@ -108,6 +109,18 @@
        ($ :span {:class "profile-reading" :data-testid "profile-reading"}
           (if note (str "byte " (:at note) " of " (count genome)) "")))))
 
+(defui thought-line
+  "What it's thinking, a new line every few seconds."
+  [{:keys [organism traits]}]
+  (let [[n set-n!] (uix/use-state 0)]
+    (uix/use-effect
+     (fn []
+       (let [id (js/setInterval #(set-n! inc) 7000)]
+         #(js/clearInterval id)))
+     [])
+    (when-let [t (thoughts/thought organism traits n)]
+      ($ :p {:class "profile-thought" :data-testid "profile-thought"} (str "“" t "”")))))
+
 (defui card [{:keys [eid on-close]}]
   (let [o (use-live-organism eid)]
     (when o
@@ -129,6 +142,7 @@
               (str (player-names/display-name o) " is " (get state-words st "healthy") " and "
                    (names/mood o) "."
                    (when (:gone o) " It has left the canvas.")))
+           ($ thought-line {:organism o :traits (map :word traits)})
            ($ :ul {:class "profile-traits" :aria-label "Traits"}
               (for [{:keys [word why]} traits]
                 ($ :li {:key word :title why}
