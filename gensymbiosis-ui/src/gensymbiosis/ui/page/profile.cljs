@@ -62,7 +62,7 @@
            ($ :button {:class "quiet small profile-close" :aria-label "Close" :on-click on-close} "×")
            ($ :div {:class "profile-top"}
               ($ :img {:class "profile-portrait" :alt "" :src (lab/sprite-url s)
-                       :width (* 8 (:w s)) :height (* 8 (:h s))})
+                       :width (* 6 (:w s)) :height (* 6 (:h s))})
               ($ :div
                  ($ name-line {:organism o})
                  ($ :dl {:class "profile-facts"}

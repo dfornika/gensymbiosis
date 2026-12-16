@@ -24,7 +24,7 @@
 ;; where s is {:w :h :data [index ...] :palette [colour ...]} (index 0 is
 ;; see-through), :scale is canvas pixels per sprite pixel, :glitch (0-1)
 ;; makes it jitter, and :layer :back puts it under everything else.
-;; life/sprite and life/backdrop make sprites.
+;; life/sprite, life/rig and life/backdrop make sprites.
 ;; Colours are numbers like 0xff8800; (hsl hue saturation lightness) makes
 ;; one from 0-360, 0-1, 0-1. Notes are names like "C4", played when Sound
 ;; is on. d is datascript.core; Math is JavaScript's Math.
@@ -279,25 +279,35 @@
     (for [o (drop-last max-organisms os)] [:db/retractEntity (:db/id o)])))
 
 (defn draw-organism
-  "A robot or a virus as a pixel sprite from its genome (life/sprite): a
-  robot's parts come from its body proteins and its colours from its
-  family, with lights green, red or blue for its state; infected robots
-  glitch. A virus is a small hot packet that flickers."
+  "A robot or a virus as pixel sprites from its genome. A robot is a rig
+  of parts (life/rig): head, body, arms and what it stands on, each its
+  own sprite, from its body proteins, in its family's colours, with eyes
+  green, red or blue for its state; infected robots glitch. A virus is a
+  small hot packet that flickers (life/sprite)."
   [{:mote/keys [x y vx organism]} {:keys [t width height pixel]}]
   (let [pixel  (or pixel 1)
-        s      (life/sprite organism)
         virus? (= :virus (:kind organism))
+        rig    (when-not virus? (life/rig organism))
+        s      (or rig (life/sprite organism))
         k      (if (> pixel 1) 1 2)
-        sw     (* k pixel (:w s))
-        sh     (* k pixel (:h s))
+        u      (* k pixel)
+        sw     (* u (:w s))
+        sh     (* u (:h s))
         bob    (if virus? 0 (* pixel (Math/round (sin (+ (* 4 t) (* 10 x))))))
         px     (- (* x width) (/ sw 2))
         py     (+ bob (- (* y height) (/ sh 2)))
+        flip   (neg? (or vx 0))
+        glitch (cond virus? 0.3 (= :I (:state organism)) 0.25 :else 0)
         glow   (if virus? 0xff44cc (hsl (or (:hue organism) 0) 0.8 0.6))]
-    [{:shape :circle :x (* x width) :y (* y height) :r (* 0.8 (max sw sh))
+    (cons
+     {:shape :circle :x (* x width) :y (* y height) :r (* 0.6 (max sw sh))
       :color glow :alpha (if virus? (+ 0.1 (* 0.08 (sin (* 9 t)))) 0.1)}
-     {:shape :sprite :x px :y py :sprite s :scale k :flip (neg? (or vx 0))
-      :glitch (cond virus? 0.3 (= :I (:state organism)) 0.25 :else 0)}]))
+     (if rig
+       (for [{:keys [part sprite] ox :x oy :y} (:parts rig)]
+         {:shape :sprite :sprite sprite :scale k :flip flip :glitch glitch
+          :x (if flip (+ px (- sw (* u (+ ox (:w sprite))))) (+ px (* u ox)))
+          :y (+ py (* u oy) (if (= part :head) (* pixel (Math/round (sin (+ (* 4 t) (* 10 x) 0.8)))) 0))})
+       [{:shape :sprite :x px :y py :sprite s :scale k :flip flip :glitch glitch}]))))
 
 (defn draw-census
   "The server's census, lately: susceptible, infected and recovered hosts,
