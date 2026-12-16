@@ -104,6 +104,12 @@ jobs:
             | jq -e '.result.isError == true'
           mcp '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"phylogeny","arguments":{"kind":"virus"}}}' \
             | jq -e '.result.structuredContent.newick | endswith(";")'
+          mcp '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"wait","arguments":{"ticks":3}}}' \
+            | jq -e '.result.structuredContent.to.tick - .result.structuredContent.from.tick >= 3'
+          mcp '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"strains","arguments":{"n":3}}}' \
+            | jq -e '.result.structuredContent.distinct >= 0 and (.result.structuredContent.strains | length <= 3)'
+          bash -n ../scripts/session-start.sh
+          jq -e '.mcpServers.gensymbiosis.url == "http://127.0.0.1:8080/mcp"' ../.mcp.json
           # Drive the UI in headless Chrome: type, define, call, watch the log.
           (cd ../gensymbiosis-ui && BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN npm run e2e)
 

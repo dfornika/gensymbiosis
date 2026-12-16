@@ -320,7 +320,7 @@ simulation, nothing more.
   Newick (`phylogeny`). With XTDB, the world is saved every minute and on
   shutdown, and comes back on start.
 - **Playing.** From the server tab: `(census)`, `(organisms :kind :virus)`,
-  `(organism "h12")`, `(express '[(map inc) (tag even? :divide)] [1 2 3])`,
+  `(organism "h12")`, `(strains)`, `(express '[(map inc) (tag even? :divide)] [1 2 3])`,
   `(phylogeny :virus)`, `(release! :virus '[(tag even? :virion)])`,
   `(vaccinate! "v40" 0.5)`, `(cull! "h12")`, `(life-params)`,
   `(set-life-params! {:contact 0.1})`, `(reset-life!)`. The page program
@@ -416,10 +416,12 @@ always carries it.
 responses, no event stream). Its tools cover the genome of definitions
 (`list_definitions`, `get_definition`, `define` with `examples`, `call`,
 `rollback`, `log`), the habitat, server `eval`, and the world of hosts and
-viruses (`census`, `sample`, `organism`, `express`, `phylogeny`, `release`,
-`vaccinate`, `cull`, `life_params`), so an agent can play epidemiologist:
-take swabs, read genomes, try one on the bench, draw the virus family tree,
-and intervene.
+viruses (`census`, `wait`, `strains`, `sample`, `organism`, `express`,
+`phylogeny`, `release`, `vaccinate`, `cull`, `life_params`), so an agent can
+play epidemiologist: take swabs, sequence every case, read genomes, try one
+on the bench, draw the virus family tree, intervene, and wait to see what it
+did. `organism` also finds the recently dead (the last 500), with when and
+why they died.
 Tool failures such as a failing example or a guard rejection come back as
 tool errors the agent can read and fix. Every change is logged with author
 `mcp`.
@@ -441,18 +443,22 @@ tool errors the agent can read and fix. Every change is logged with author
      --header "Authorization: Bearer $GENSYMBIOSIS_TOKEN"
    ```
 
-   Or check in a project-level `.mcp.json`, which reads the token from the
-   environment:
-
-   ```json
-   {"mcpServers": {"gensymbiosis": {"type": "http",
-                                    "url": "http://127.0.0.1:8080/mcp",
-                                    "headers": {"Authorization": "Bearer ${GENSYMBIOSIS_TOKEN}"}}}}
-   ```
+   Or use the repo's own `.mcp.json`, which reads the token from
+   `GENSYMBIOSIS_TOKEN` (`dev-token` if unset). Claude Code asks once
+   before it trusts a project's MCP server.
 
 3. In Claude Code, `/mcp` should list gensymbiosis as connected. Then ask
    for something like "define `word-count` that counts the words in the
    body's text, with three examples, and call it on this paragraph".
+
+**In Claude Code cloud sessions** the repo's SessionStart hook
+(`.claude/settings.json`, `scripts/session-start.sh`) starts the server on
+127.0.0.1 with evolution on, and waits for it, so `.mcp.json` gives the
+session the tools natively. It only does this when `CLAUDE_CODE_REMOTE` is
+`true`; set `GENSYMBIOSIS_AUTOSTART=1` to have it start the server in local
+sessions too. The first start downloads dependencies, so Maven Central and
+Clojars (repo.clojars.org) must be reachable. The log is
+`/tmp/gensymbiosis-server.log`.
 
 `/mcp` needs both evolution on and the token, even for read-only tools, and
 answers 403 to requests whose `Origin` header isn't localhost, so a web page

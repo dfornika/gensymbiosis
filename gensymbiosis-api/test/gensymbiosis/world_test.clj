@@ -70,3 +70,43 @@
         t (world/phylogeny (world/state w) :virus 10)]
     (is (str/ends-with? t ";"))
     (is (= (count (filter #{\(} t)) (count (filter #{\)} t))))))
+
+(deftest it-remembers-the-recently-dead
+  (let [w (world/create)]
+    (run w 200)
+    (let [dead (vals (:dead (world/state w)))]
+      (is (seq dead) "organisms die, and are remembered")
+      (is (<= (count dead) (+ world/dead-size 50)))
+      (is (every? (comp #{"old age" "starved" "infected a host" "expired" "stopped by an immune host"
+                          "left through a portal" "culled"} :cause) dead))
+      (let [d (first dead)
+            o (world/organism w (:id d))]
+        (is (false? (:alive o)))
+        (is (= (:died d) (:died o)))
+        (is (vector? (:ancestors o))))
+      (when-let [v (first (filter :infected dead))]
+        (is (= "infected a host" (:cause v)))))
+    (is (true? (:alive (world/organism w (first (keys (:hosts (world/state w))))))))))
+
+(deftest waiting-and-strains
+  (let [w (world/create)]
+    (testing "a world that isn't running is ticked while you wait"
+      (let [{:keys [from to history]} (world/wait-ticks! w 7)]
+        (is (= 7 (- (:tick to) (:tick from))))
+        (is (= (range (inc (:tick from)) (inc (:tick to))) (map :tick history)))))
+    (testing "a running world is waited on"
+      (swap! (:state w) assoc-in [:params :tick-ms] 5)
+      (world/start! w)
+      (try
+        (is (world/running? w))
+        (let [{:keys [from to]} (world/wait-ticks! w 4 5000)]
+          (is (<= 4 (- (:tick to) (:tick from)))))
+        (finally (world/stop! w)))
+      (is (not (world/running? w))))
+    (testing "strains count free viruses and infections"
+      (let [s (world/state w)
+            {:keys [strains distinct viruses infected]} (world/strains s 100)]
+        (is (= (count (:viruses s)) viruses))
+        (is (= (count (filter :infection (vals (:hosts s)))) infected))
+        (is (= distinct (count strains)))
+        (is (= (+ viruses infected) (reduce + (map #(+ (:free %) (:infecting %)) strains))))))))
