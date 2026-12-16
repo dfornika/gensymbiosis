@@ -158,6 +158,8 @@ try {
     await shot('09-monitor', 'the monitor after a while with the rules controller, awareness and the pain signal on, after a deep scan of marsh');
     await page.getByTestId('variety').scrollIntoViewIfNeeded();
     await shot('09b-variety', 'the variety ledger: threats, responses and the gap per world');
+    await page.getByTestId('scoreboard').scrollIntoViewIfNeeded();
+    await shot('09c-scoreboard', 'the scoreboard: each setup of the centre, raced');
     await page.getByLabel('Fog of war').click();
     await page.getByText('fog of war: pages see only estimates').waitFor({ timeout: 10000 });
     await page.getByRole('tab', { name: 'Canvas' }).click();

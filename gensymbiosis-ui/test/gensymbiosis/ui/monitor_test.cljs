@@ -16,3 +16,12 @@
 (deftest a-pain-alarm-says-where-it-hurts
   (let [line (monitor/log-line {:round 12 :by :algedonic :do :algedonic-alarm :env "marsh" :pain 0.23 :rounds 15})]
     (is (= "round 12, algedonic: algedonic-alarm marsh (infected share up 23 points, locked 15 rounds)" line))))
+
+(deftest the-scoreboard-names-the-leader-once-its-fair
+  (is (str/starts-with? (monitor/score-verdict [{:setup "off" :rounds 50 :infected 0.3}] "off") "Running off."))
+  (is (str/starts-with? (monitor/score-verdict [{:setup "rules" :rounds 30 :infected 0.12}
+                                                {:setup "off" :rounds 5 :infected 0.05}] "rules")
+                        "Running rules.") "five rounds aren't a race")
+  (is (= "rules + pain leads: 12% infected on average over 30 rounds, against 31% for off."
+         (monitor/score-verdict [{:setup "rules + pain" :rounds 30 :infected 0.12}
+                                 {:setup "off" :rounds 50 :infected 0.31}] "off"))))
