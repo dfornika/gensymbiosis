@@ -66,3 +66,55 @@
             (is (empty? (world/words s')))
             (doseq [[id h] (:hosts s')]
               (is (= (:proteins (get-in s [:hosts id])) (:proteins h)) "forgetting changes no one"))))))))
+
+(deftest a-word-copied-means-the-same-until-it-drifts
+  (let [w (world/create)]
+    (dotimes [_ 200] (world/tick! w))
+    (let [s     (world/state w)
+          [slot m] (first (world/words s))]
+      (when slot
+        (let [[s' note] (world/copy-word s slot 1)
+              copy (:slot note)
+              ms' (world/macros s')]
+          (is (= (str (:name m)) (:copied note)))
+          (is (= (:name m) (get-in ms' [copy :copy-of])))
+          (is (= (:bytes m) (get-in ms' [copy :bytes])) "the copy means the same")
+          (doseq [[id h] (:hosts s')]
+            (is (= (:proteins (get-in s [:hosts id])) (:proteins h)) "so nobody changes"))
+          (is (= (:moved note) (count (filter #(pos? (dream/uses (:genome %) ms' copy)) (vals (:hosts s'))))))
+          (is (nil? (second (world/drift-word s' slot))) "the original never drifts")
+          (let [[s'' d] (world/drift-word s' copy)
+                ms''    (world/macros s'')]
+            (is (= (:as note) (:drifted d)))
+            (is (= (:bytes m) (get-in ms'' [slot :bytes])) "the original is as it was")
+            (is (= (:to d) (nth (get-in ms'' [copy :bytes]) (:at d))))
+            (is (< (:to d) dna/macro-base))
+            (doseq [[id h] (:hosts s'')
+                    :when (zero? (dream/uses (:genome h) ms'' copy))]
+              (is (= (:proteins (get-in s' [:hosts id])) (:proteins h)) "only the copy's speakers can change"))))))))
+
+(deftest paralogs-happen-at-their-rates
+  (let [w (world/create)]
+    (world/set-params! w {:paralogs 1 :word-drift 1})
+    (dotimes [_ 600] (world/tick! w))
+    (let [s (world/state w)]
+      (when (seq (world/words s))
+        (is (some :copied (:dreams s)) "a word was copied")
+        (is (some :drifted (:dreams s)) "and a copy drifted")))))
+
+(deftest fantasies-are-tried-and-the-best-may-walk-out
+  (let [s (world/state (world/create))
+        g (:genome (first (vals (:hosts s))))]
+    (is (vector? (world/fantasy s g)))
+    (is (= s (world/dream-world s)) "off by default")
+    (let [s' (world/dream-world (assoc-in s [:params :fantasies] 4))
+          d  (last (:dreams s'))]
+      (is (= 4 (:fantasies d)))
+      (is (number? (:best d)))
+      (is (= (some? (:walked-out d)) (boolean (:out d))))
+      (is (= (:viruses s) (:viruses s')) "the dream world leaves the real one's viruses alone")
+      (if (:out d)
+        (do (is (= (inc (count (:hosts s))) (count (:hosts s'))))
+            (is (= 1 (:dreamt (world/census-of s'))))
+            (is (some? (:dreamt (world/public (get-in s' [:hosts (:walked-out d)]))))))
+        (is (= (:hosts s) (:hosts s')) "nobody new")))))

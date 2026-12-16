@@ -66,13 +66,18 @@
 ;; what they take do well.
 (def about \"Crowded and wet: viruses spread easily and last; food comes in small numbers.\")
 
-(def params {:contact 0.12 :virus-ttl 45 :nutrients 300 :bloom 1.4 :graze 0.03})
+(def params {:contact 0.12 :virus-ttl 45 :nutrients 300 :bloom 1.4 :graze 0.03
+             :paralogs 0.5 :word-drift 0.3})
 
 ;; The food grows in a Lenia bloom (gensymbiosis.life.bloom), a drifting
 ;; pattern of algae: each tick it makes 1.4 numbers of food per unit of
 ;; bloom (about 300 when it's full grown, so :nutrients goes unused), and
 ;; each number eaten takes 0.03 / 1.4 of a unit off it. Graze it harder
 ;; (0.05 or more) and robots strip it bare, starve and leave it to regrow.
+;;
+;; Its words breed: half the nights a learnt word is copied under a new
+;; gensym, and each night a copy may have a byte changed (see
+;; world/paralogs).
 
 (defn food [tick]
   (range 0 12))
@@ -83,7 +88,13 @@
 ;; four seasons of 50 seconds; viruses don't last long in the cold.
 (def about \"Cold and sparse: little food, numbers that drift with the seasons, short-lived viruses.\")
 
-(def params {:nutrients 120 :virus-ttl 12 :contact 0.03 :code 1 :reward-sum 2})
+(def params {:nutrients 120 :virus-ttl 12 :contact 0.03 :code 1 :reward-sum 2
+             :fantasies 8})
+
+;; :fantasies 8: at each nightfall the moon dreams up 8 robots (real
+;; genomes with one of its words written in and extra mutations) and tries
+;; them in a dream world beside its 8 best; the best fantasy walks out if
+;; it did as well as the middle real one (world/dream-world).
 
 ;; :reward-sum 2 pays 2 energy a tick to a robot whose firmware leaves
 ;; food + clock in m0, as Avida pays for logic tasks: on a cold moon with
@@ -394,8 +405,15 @@
                    :running (world/running? (world-of es id))
                    :night (world/night? s)
                    :words (mapv (comp str :name) (vals (world/words s)))
-                   :dream (some-> (last (:dreams s)) (select-keys [:learnt :night :gain :uses :forgot])
+                   :dream (some-> (last (remove #(or (:copied %) (:drifted %) (:fantasies %)) (:dreams s)))
+                                  (select-keys [:learnt :night :gain :uses :forgot])
                                   (update :learnt #(some-> % str)) (update :forgot #(some-> % str)))
+                   ;; Words copied and copies drifting (see world/paralogs).
+                   :paralogs (->> (:dreams s) (filter #(or (:copied %) (:drifted %))) (take-last 2)
+                                  (mapv #(select-keys % [:night :copied :as :moved :drifted :at :from :to])))
+                   ;; The last night in the dream world (see world/dream-world).
+                   :fantasy (some-> (last (filter :fantasies (:dreams s)))
+                                    (select-keys [:night :fantasies :best :bar :walked-out]))
                    :history (mapv (juxt :S :I :R :viruses) (take-last view-points (:history s)))
                    :strains (:distinct st)
                    :top     (mapv #(-> % (select-keys [:share :free :infecting :parasite])

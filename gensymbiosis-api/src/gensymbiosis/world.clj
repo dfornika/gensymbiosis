@@ -130,7 +130,9 @@
    :fantasies      0     ; robots dreamt up each nightfall and tried in a dream world (see `dream-world`)
    :dream-ticks    60    ; how long the dream world runs
    :dream-sample   60    ; genomes looked over when a world dreams, at nightfall
-   :dream-gain     12})  ; bytes a new word must save, net, to be learnt
+   :dream-gain     12    ; bytes a new word must save, net, to be learnt
+   :paralogs       0     ; chance each night that a learnt word is copied (see `paralogs`)
+   :word-drift     0})   ; chance each night that each copy changes a byte
 
 (def param-keys (set (keys default-params)))
 
@@ -652,6 +654,84 @@
                        [s note])]
         (update s :dreams #(vec (take-last 20 (conj (or % []) (assoc note :night night :tick (:tick s))))))))))
 
+;; Paralogs: a gene duplicated is free to change, since its twin keeps the
+;; old job. Here a word is copied under a fresh gensym into a free slot,
+;; and half the robots that say it switch to the copy, which means the
+;; same, so nobody changes. Then, night by night, a copy may drift: one of
+;; its fixed bytes becomes another, and every robot that says it is read
+;; again. The original never drifts, so the old meaning survives somewhere
+;; while selection tries out the new one.
+
+(defn- switch-word
+  "`genome` saying the macro in slot `to` wherever it said the one in `from`."
+  [genome ms from to]
+  (into [] (mapcat (fn [ins]
+                     (if (and (= 'macro (:op ins)) (= from (:id ins)))
+                       (assoc (vec (:bytes ins)) 0 (+ dna/macro-base to))
+                       (:bytes ins))))
+        (dna/decode genome ms)))
+
+(defn copy-word
+  "Copy the learnt word in `from` into a free slot under a fresh name, and
+  move half its speakers over. -> [s' note], or [s nil] when there's no
+  room or no such word."
+  [s from night]
+  (let [ms   (macros s)
+        m    (get (words s) from)
+        slot (free-slot s)]
+    (if-not (and m slot)
+      [s nil]
+      (let [nm  (gensym "dream")
+            ms' (assoc ms slot (assoc m :name nm :copy-of (:name m)
+                                      :doc (str "a copy of " (:name m) ", made on night " night)))
+            s'  (assoc s :macros ms')
+            who (->> (vals (:hosts s)) (filter #(pos? (dream/uses (:genome %) ms from))) shuffle
+                     (take-nth 2) (map :id) set)
+            s'  (update s' :hosts
+                        (fn [hs] (reduce (fn [hs id]
+                                           (let [o  (get hs id)
+                                                 o' (read-organism s' (update o :genome switch-word ms' from slot))]
+                                             (assoc hs id (if (= (:proteins o') (:proteins o)) o' o))))
+                                         hs who)))]
+        [s' {:copied (str (:name m)) :as (str nm) :slot slot
+             :moved (count (filter #(pos? (dream/uses (:genome %) ms' slot)) (vals (:hosts s'))))}]))))
+
+(defn drift-word
+  "Change one fixed byte of the copied word in `slot` (to any byte that
+  isn't a macro), and read again every robot that says it. -> [s' note],
+  or [s nil] when it isn't a copy or has no fixed bytes."
+  [s slot]
+  (let [ms (macros s)
+        m  (get ms slot)
+        at (when (:copy-of m) (seq (keep-indexed (fn [i b] (when (int? b) i)) (:bytes m))))]
+    (if-not at
+      [s nil]
+      (let [i   (rand-nth (vec at))
+            b   (rand-int dna/macro-base)
+            ms' (assoc-in ms [slot :bytes] (assoc (vec (:bytes m)) i b))
+            s'  (assoc s :macros ms')
+            s'  (update s' :hosts update-vals
+                        (fn [o] (if (pos? (dream/uses (:genome o) ms slot)) (read-organism s' o) o)))]
+        [s' {:drifted (str (:name m)) :at i :from (nth (vec (:bytes m)) i) :to b}]))))
+
+(defn paralogs
+  "At nightfall, after the dream: perhaps copy a learnt word (chance
+  :paralogs), then perhaps drift each copy (chance :word-drift each).
+  Notes what happened in :dreams."
+  [s]
+  (let [p     (:params s)
+        night (quot (:tick s) (+ (:day p) (:night p)))
+        note  (fn [s e] (if e (update s :dreams #(vec (take-last 20 (conj (or % []) (assoc e :night night :tick (:tick s)))))) s))
+        originals (remove (comp :copy-of val) (words s))
+        s (if (and (seq originals) (< (rand) (:paralogs p 0)))
+            (let [[s e] (copy-word s (key (rand-nth (vec originals))) night)] (note s e))
+            s)]
+    (reduce (fn [s slot]
+              (if (< (rand) (:word-drift p 0))
+                (let [[s e] (drift-word s slot)] (note s e))
+                s))
+            s (keep (fn [[slot m]] (when (:copy-of m) slot)) (words s)))))
+
 (defn plain-spoken
   "`o` with the world's learnt words written out in its genome, for going
   somewhere that doesn't know them."
@@ -881,7 +961,7 @@
   (binding [dna/*code* (code s)]
     (let [s' (-> s (update :tick inc))
           s' (update s' :hosts update-vals #(express-timers s' %))
-          s' (cond-> s' (nightfall? s') dream)
+          s' (cond-> s' (nightfall? s') (-> dream paralogs))
           s' (grow s')
           s' (cond-> s' (nightfall? s') dream-world)
           s' (-> s' step-hosts graze step-viruses spawn)

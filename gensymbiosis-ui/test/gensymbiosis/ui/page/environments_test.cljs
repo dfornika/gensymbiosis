@@ -33,3 +33,9 @@
          (envs/fantasy-line {:night 2 :fantasies 8 :best 69 :bar 40 :walked-out "h120"})))
   (is (= "Night 3: dreamt up 8 robots; the best scored 35 against the real robots' 38, so it stayed a dream"
          (envs/fantasy-line {:night 3 :fantasies 8 :best 35 :bar 38}))))
+
+(deftest paralogs-read-as-sentences
+  (is (= "Night 3: copied dream661 as dream702, and 4 robots switched to the copy"
+         (envs/paralog-line {:night 3 :copied "dream661" :as "dream702" :moved 4})))
+  (is (= "Night 5: dream702 drifted, byte 1 now 1f (was 0a)"
+         (envs/paralog-line {:night 5 :drifted "dream702" :at 1 :from 10 :to 31}))))

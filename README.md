@@ -494,6 +494,45 @@ and the canvas darkens when night falls in the world it shows. The server
 tab has `(dreams)` and `(dream!)`; over MCP, `dreams` and `dream`. The
 pure part is `gensymbiosis.life.dream` (`best`, `compress`, `inline`).
 
+### Paralogs
+
+A duplicated gene is free to change, because its twin keeps doing the old
+job. Words can be duplicated too. With `:paralogs` above 0, each nightfall
+after the dream there's that chance that a learnt word is copied into a
+free slot under a fresh gensym, and half the robots that say it switch to
+the copy. The copy means the same, so nobody changes. Then each night, with
+chance `:word-drift`, each copy has one of its fixed bytes changed, and
+every robot that says it is read again. Originals never drift, so the old
+meaning lives on in the robots that kept it while selection tries the new
+one. Marsh has both on (0.5 and 0.3), and its panel shows the last copies
+and drifts under its dream.
+
+In five paired local runs of 3,000 ticks, most copies dwindled to a few
+speakers or none, but in two runs one spread to nearly every robot. Worlds
+with paralogs on held 66 to 86 robots in their last 1,000 ticks, against
+40 to 75 without. That's suggestive, not settled.
+
+### The dream world
+
+DreamCoder trains on fantasies as well as real tasks: programs sampled
+from its library and run to see what they do. With `:fantasies` above 0
+(highlands has 8), each nightfall a world dreams up that many robots,
+each a copy of one of its best robots with one of its learnt words
+written in at a gene boundary and three times the usual mutations. They
+run for `:dream-ticks` (60) in a world of their own, with no viruses,
+beside as many replays of the best real robots. Each scores its energy
+plus 20 for every child still alive. The best fantasy walks out into the
+real world if it scored at least as well as the middle replay. The
+panel says how the last night went, and the census counts `dreamt`
+robots still alive.
+
+In three paired local runs of 2,600 ticks from the starters, 9 fantasies
+walked out of 10 nights. In one run 41 of the 75 robots alive at the end
+descended from them; in the other two, 2 and none did. Robot numbers
+didn't change in any clear way. Many nights both sides hit the energy
+cap, so a fantasy that merely survives can walk out; scoring by children
+alone might be a stricter test.
+
 ## The lab
 
 The **Lab** tab is a repair bench. Pick an environment (and robots,
