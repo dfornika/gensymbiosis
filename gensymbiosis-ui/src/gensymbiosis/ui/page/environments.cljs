@@ -211,7 +211,7 @@
             ($ :text {:x x :y (+ y r (if cv? 19 13)) :text-anchor "middle" :class "env-name"} id))))))
 
 (defui env-detail [{:keys [env view authed?]}]
-  (let [{:keys [id about census history strains top params food running estimate sampled lag estimates seen
+  (let [{:keys [id about census history strains top params food code code-doc running estimate sampled lag estimates seen
                night words dream]} env
         fog (:fog view)
         {:keys [S I R viruses genes bytes energy tick shed parasites]} census
@@ -272,6 +272,10 @@
                  (str "Night " (:night dream) ": learnt " (:learnt dream) ", saving " (:gain dream) " bytes, said by "
                       (:uses dream) " robots" (when (:forgot dream) (str "; forgot " (:forgot dream))))
                  (str "Night " (:night dream) ": nothing new worth a word")))))
+       (when (and code (not= "standard" code))
+         ($ :div {:class "env-sub" :data-testid "genetic-code"
+                  :title "Robots and viruses born here are written for it; newcomers read some of their bytes differently"}
+            (str "Genetic code: " code (when code-doc (str " (" code-doc ")")))))
        ($ :div {:class "env-sub"}
           (str (if food "Own food" "Default food (0 to 19)")
                (when (seq params) (str "; overrides " (pr-str params)))))

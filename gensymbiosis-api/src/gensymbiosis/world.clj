@@ -99,6 +99,7 @@
    :memory         4     ; viruses a host remembers
    :cross-immunity 0.5   ; how alike (0-1) a virus must be to one remembered to be stopped
    :distancing     0     ; how far robots keep apart (0-1): contact is cut by this share
+   :code           0     ; the genetic code (dna/codes): 0 standard, 1 ochre, 2 mirror
    :fit-bits       1     ; bits a coat may differ from a receptor and still fit: 0 is a lock and
                          ; key (endless cycling, the Red Queen), 4 any coat fits any receptor
    :pickup         0.1   ; chance a virion takes a host gene with it
@@ -142,6 +143,20 @@
 
 (defn macros [s] (or (:macros s) dna/default-macros))
 
+(defn code
+  "The bytes this world's ribosomes read their own way (see dna/codes)."
+  [s]
+  (dna/reassignments (get-in s [:params :code])))
+
+(defn- in-local-code
+  "Bytes written in the standard code (a starter genome, say), rewritten
+  for this world's code."
+  [s g]
+  (let [c (code s)] (if (empty? c) g (dna/recode (dna/recoding {} c) g))))
+
+(defn- recode-macros [table ms]
+  (some-> ms (update-vals #(update % :bytes (partial dna/recode table)))))
+
 (defn organism-macros
   "The macros `o` is read with: the world's, then any its virus (or
   provirus) brought, then a virus's own."
@@ -162,7 +177,8 @@
 (defn read-organism
   "Read `o`'s genome with the ribosome: its proteins and what they add up to."
   [s o]
-  (let [{:keys [proteins]} (dna/translate (:genome o) {:macros (organism-macros s o)})
+  (let [{:keys [proteins]} (binding [dna/*code* (code s)]
+                             (dna/translate (:genome o) {:macros (organism-macros s o)}))
         ;; A new reading (a virus's macros, say) can change the timed genes:
         ;; keep only the switches that still name one.
         n  (count (filter timed? proteins))
@@ -627,17 +643,17 @@
           gene (when (seq orfs) (let [[a b] (rand-nth orfs)] (subvec g a b)))
           site (some-> (get-in donor [:traits :receptors]) seq rand-nth)]
       (vec (take dna/max-virus-bytes
-                 (concat (when site (dna/assemble [(modules/coat site)]))
+                 (concat (when site (in-local-code s (dna/assemble [(modules/coat site)])))
                          gene
-                         (dna/assemble [(list 'gene (list 'tag (genes/random-pred) :virion))])))))
-    (rand-nth seed-viruses)))
+                         (in-local-code s (dna/assemble [(list 'gene (list 'tag (genes/random-pred) :virion))]))))))
+    (in-local-code s (rand-nth seed-viruses))))
 
 (defn- spawn [{:keys [params hosts viruses] :as s}]
   (let [p     params
         short (- (:min-hosts p) (count hosts))
         s     (reduce add-organism s
                       (for [_ (range (max 0 short))]
-                        (new-host (dna/mutate (rand-nth seed-hosts) 1))))
+                        (new-host (dna/mutate (in-local-code s (rand-nth seed-hosts)) 1))))
         ;; Quiet means no host infected: free viruses that can't get in don't count.
         quiet (if (some :infection (vals (:hosts s))) 0 (inc (:quiet s 0)))]
     (if (>= quiet (:spillover p))
@@ -692,12 +708,13 @@
 (defn step
   "The world one tick on. Pure apart from randomness."
   [s]
-  (let [s' (-> s (update :tick inc))
-        s' (update s' :hosts update-vals #(express-timers s' %))
-        s' (cond-> s' (nightfall? s') dream)
-        s' (-> s' step-hosts step-viruses spawn)
-        s' (record-deaths (assoc s :tick (:tick s')) s')]
-    (update s' :history #(vec (take-last history-size (conj % (census-of s')))))))
+  (binding [dna/*code* (code s)]
+    (let [s' (-> s (update :tick inc))
+          s' (update s' :hosts update-vals #(express-timers s' %))
+          s' (cond-> s' (nightfall? s') dream)
+          s' (-> s' step-hosts step-viruses spawn)
+          s' (record-deaths (assoc s :tick (:tick s')) s')]
+      (update s' :history #(vec (take-last history-size (conj % (census-of s'))))))))
 
 (defn emigrate
   "Take one organism out of the world, to leave through a portal.
@@ -719,9 +736,33 @@
   ([params next]
    (let [s {:tick 0 :next next :hosts {} :viruses {} :history [] :lineage {} :dead {} :quiet 0
             :params params :macros dna/default-macros}
-         s (reduce add-organism s (for [g seed-hosts _ (range 8)] (new-host (dna/mutate g 0.3))))]
+         t (dna/recoding {} (code s))
+         s (reduce add-organism s (for [g seed-hosts _ (range 8)] (new-host (dna/mutate (dna/recode t g) 0.3))))]
      (reduce add-organism s (for [[k g] modules/virus-genomes _ (range 3)]
-                              (new-virus g :ttl (:virus-ttl params) :macros (modules/virus-macros k)))))))
+                              (new-virus (dna/recode t g) :ttl (:virus-ttl params)
+                                         :macros (recode-macros t (modules/virus-macros k))))))))
+
+(defn recode-world
+  "`s` after its code changed from code number `from` to its own: every
+  robot and virus here (and the viral genes in them, what they remember,
+  and the world's and viruses' macros) rewritten byte by byte so it reads
+  as before, then read again. Newcomers later aren't recoded."
+  [s from]
+  (let [t   (dna/recoding (dna/reassignments from) (code s))
+        rc  (partial dna/recode t)
+        viral (fn [v] (some-> v (update :genes #(some-> % rc)) (update :macros #(recode-macros t %))))
+        org (fn [o] (cond-> (-> o (update :genome rc) (update :macros #(recode-macros t %)))
+                      (:infection o) (update :infection viral)
+                      (:provirus o)  (update :provirus viral)
+                      (:memory o)    (update :memory #(mapv rc %))
+                      (:patches o)   (update :patches #(mapv rc %))))
+        s   (-> s
+                (update :macros #(recode-macros t %))
+                (update :hosts update-vals org)
+                (update :viruses update-vals org))]
+    (-> s
+        (update :hosts update-vals #(read-organism s %))
+        (update :viruses update-vals #(read-organism s %)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Running it
@@ -837,10 +878,18 @@
   parameters, or {:error ...}."
   [w changes]
   (let [bad (remove (fn [[k v]] (and (param-keys k) (number? v) (not (neg? v)))) changes)]
-    (if (seq bad)
+    (cond
+      (seq bad)
       {:error (str "unknown parameters or values that aren't non-negative numbers: " (pr-str (into {} bad))
                    "; the parameters are " (pr-str (sort param-keys)))}
-      (:params (swap! (:state w) update :params merge changes)))))
+      (and (contains? changes :code) (not (contains? dna/codes (:code changes))))
+      {:error (str "there's no genetic code " (:code changes) "; the codes are "
+                   (pr-str (update-vals dna/codes :name)))}
+      :else
+      (:params (swap! (:state w) (fn [s]
+                                   (let [s' (update s :params merge changes)
+                                         from (get-in s [:params :code] 0)]
+                                     (if (= from (get-in s' [:params :code] 0)) s' (recode-world s' from)))))))))
 
 (defn reset-world!
   "Start the world over from the seeds, keeping the parameters (and the
@@ -967,7 +1016,8 @@
         proteins-of (fn [g]
                       (or (some #(when (= g (:genome %)) (:proteins %)) (vals (:viruses s)))
                           (let [h (some #(when (= g (some-> % :infection :genes vec)) %) (vals (:hosts s)))]
-                            (dna/proteins g (merge (macros s) (get-in h [:infection :macros]))))))
+                            (binding [dna/*code* (code s)]
+                              (dna/proteins g (merge (macros s) (get-in h [:infection :macros])))))))
         inf   (frequencies (keep #(some-> % :infection :genes vec) (vals (:hosts s))))
         total (+ (reduce + (vals free)) (reduce + (vals inf)))
         rows  (->> (into (set (keys free)) (keys inf))

@@ -149,6 +149,11 @@ try {
   await page.getByTestId('environment-detail').getByRole('button', { name: 'Five futures' }).click();
   await page.locator('svg[aria-label="Five futures of the share infected"]').waitFor({ timeout: 60000 });
   check(true, 'the panel runs five futures of a world');
+  await envMap(page).getByRole('button', { name: /^highlands:/ }).click();
+  await page.getByTestId('environment-detail').getByTestId('genetic-code').getByText('Genetic code: ochre', { exact: false }).waitFor({ timeout: 5000 });
+  check(true, 'the highlands read with their own genetic code');
+  await envMap(page).getByRole('button', { name: /^marsh:/ }).click();
+  await page.getByTestId('environment-detail').getByText('Crowded and wet', { exact: false }).waitFor({ timeout: 5000 });
   check(await watcher.getByRole('button', { name: 'Show on canvas' }).count() === 0
         || await watcher.getByRole('button', { name: 'Show on canvas' }).isDisabled(),
         'without the token, Show on canvas is off');

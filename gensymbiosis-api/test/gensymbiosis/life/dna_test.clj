@@ -148,3 +148,15 @@
         (is (= 21 (count on)))
         (is (= 0 (first on))))
       (is (not= (filter #(dna/window 8 2 0 %) (range 128)) (filter #(dna/window 8 2 7 %) (range 128)))))))
+
+(deftest variant-codes-read-some-bytes-their-own-way
+  (let [ochre (dna/reassignments 1)
+        g     (dna/assemble '[start (coat 3) (receptor 2) stop])
+        t     (dna/recoding {} ochre)]
+    (is (= '[(coat 3) (receptor 2)] (dna/proteins g)))
+    (is (= '[(receptor 3) (receptor 2)] (binding [dna/*code* ochre] (dna/proteins g)))
+        "under ochre, the standard coat byte reads as a receptor")
+    (is (= '[(coat 3) (receptor 2)] (binding [dna/*code* ochre] (dna/proteins (dna/recode t g))))
+        "recoded, it reads as before")
+    (is (= (range 256) (dna/recoding ochre ochre)) "the same code changes nothing")
+    (is (= 'map-dec (dna/op-of (dna/reassignments 2) 32)) "the mirror code swaps map-inc and map-dec")))

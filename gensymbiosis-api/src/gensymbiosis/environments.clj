@@ -76,7 +76,12 @@
 ;; four seasons of 50 seconds; viruses don't last long in the cold.
 (def about \"Cold and sparse: little food, numbers that drift with the seasons, short-lived viruses.\")
 
-(def params {:nutrients 120 :virus-ttl 12 :contact 0.03})
+(def params {:nutrients 120 :virus-ttl 12 :contact 0.03 :code 1})
+
+;; :code 1 is the ochre genetic code (dna/codes): the moon's ribosomes read
+;; coat bytes 144-147 as receptors. Robots and viruses born here are
+;; written for it; a virus that comes through a wormhole in the standard
+;; code arrives with no coat, unless it already uses bytes 148-151.
 
 ;; The moon's ribosomes read one macro their own way: here `reproduce`
 ;; (byte 240) only divides when there are fewer than 20 robots about.
@@ -241,10 +246,14 @@
                                    :macros (merge dna/default-macros (world/clean-macros macros 16)))
                       food       (assoc :food food)
                       (nil? food) (dissoc :food))]
-             (cond-> s'
+             (cond
+               (not= (get-in s [:params :code] 0) (get-in s' [:params :code] 0))
+               (world/recode-world s' (get-in s [:params :code] 0))
                (not= (:macros s) (:macros s'))
-               (-> (update :hosts update-vals #(world/read-organism s' %))
-                   (update :viruses update-vals #(world/read-organism s' %))))))))
+               (-> s'
+                   (update :hosts update-vals #(world/read-organism s' %))
+                   (update :viruses update-vals #(world/read-organism s' %)))
+               :else s')))))
 
 (defn define!
   "Create environment `id`, or rewrite it, from `source` (the text of its
@@ -362,6 +371,8 @@
                       :let [s  (world/state (world-of es id))
                             st (world/strains s 3)]]
                   {:id id :about about :params params :food food :census census
+                   :code (get-in dna/codes [(get-in s [:params :code] 0) :name] "standard")
+                   :code-doc (get-in dna/codes [(get-in s [:params :code] 0) :doc])
                    :running (world/running? (world-of es id))
                    :night (world/night? s)
                    :words (mapv (comp str :name) (vals (world/words s)))
@@ -371,7 +382,8 @@
                    :strains (:distinct st)
                    :top     (mapv #(-> % (select-keys [:share :free :infecting :parasite])
                                        (assoc :genome (dna/hex (:genome %))
-                                              :proteins (pr-str (dna/proteins (:genome %)))))
+                                              :proteins (pr-str (binding [dna/*code* (world/code s)]
+                                                                  (dna/proteins (:genome %))))))
                                   (:strains st))}))})
 
 (defn on-view!
