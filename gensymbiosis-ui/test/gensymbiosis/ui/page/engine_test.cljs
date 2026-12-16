@@ -60,3 +60,16 @@
     (is (= [267 200] [(get-in floor [:sprite :w]) (get-in floor [:sprite :h])])
         "one sprite pixel per canvas pixel")
     (is (= :station (get-in floor [:sprite :kind])) "home is a space station")))
+
+(deftest a-bloom-is-drawn-where-the-canvas-has-one
+  (engine/reset-page!)
+  (engine/set-environments! {:canvas "marsh"
+                             :envs [{:id "marsh" :bloom (apply str "f8" (repeat 1022 "0"))}]})
+  (let [{:keys [shapes]} (engine/frame! (assoc size :dt 0.016))
+        green (filter #(= 0x9ccc65 (:color %)) shapes)]
+    (is (= 2 (count green)) "one wash per cell thick enough to see")
+    (is (= [0 25] (mapv :x green)) "32 cells across 800 pixels")
+    (is (< (:alpha (second green)) (:alpha (first green))) "thicker is brighter"))
+  (engine/set-environments! {:canvas "home" :envs [{:id "home"}]})
+  (is (= 244 (count (:shapes (engine/frame! (assoc size :dt 0.016))))) "and none where there isn't")
+  (engine/set-environments! nil))

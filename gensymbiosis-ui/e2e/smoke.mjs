@@ -144,6 +144,8 @@ try {
   await envMap(page).getByRole('button', { name: /^marsh:/ }).click();
   await page.getByTestId('environment-detail').getByText('Crowded and wet', { exact: false }).waitFor({ timeout: 5000 });
   check(true, 'picking an environment shows what it is like');
+  await page.getByTestId('environment-detail').locator('.env-numbers').getByText('bloom', { exact: false }).waitFor({ timeout: 5000 });
+  check(true, 'marsh grows its food in a bloom');
   await page.getByTestId('environment-detail').getByTestId('words').getByText('Learnt in dreams').waitFor({ timeout: 5000 });
   check(true, 'and what it has learnt in its dreams');
   await page.getByTestId('environment-detail').getByRole('button', { name: 'Five futures' }).click();

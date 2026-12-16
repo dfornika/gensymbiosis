@@ -61,6 +61,10 @@ try {
   await page.getByTestId('canvas-env').getByText('the canvas shows marsh').waitFor({ timeout: 10000 });
   await page.waitForTimeout(15000);
   await shot('04-canvas-marsh', 'the canvas pointed at marsh');
+  await page.getByRole('button', { name: 'Environments', exact: true }).click();
+  await page.waitForTimeout(500);
+  await shot('04a-canvas-marsh-bloom', 'marsh with the panel closed: the green wash is the Lenia bloom its food grows in');
+  await page.getByRole('button', { name: 'Environments', exact: true }).click();
 
   await pick('highlands');
   await page.getByRole('button', { name: 'Show on canvas' }).click();
