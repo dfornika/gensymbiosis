@@ -3,14 +3,15 @@
   a server tab for sending code the other way, and a portal list tab for the
   server's portals and their code. It slides in from the
   right, and its left edge drags to resize."
-  (:require ["@codemirror/state" :refer [Prec]]
-            ["@codemirror/view" :refer [EditorView keymap]]
+  (:require ["@codemirror/state" :refer [Prec StateEffect StateField]]
+            ["@codemirror/view" :refer [Decoration EditorView keymap]]
             ["@nextjournal/lang-clojure" :refer [clojure]]
             ["codemirror" :refer [basicSetup]]
             [clojure.string :as str]
             [gensymbiosis.ui.page.console :as console]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.examples :as examples]
+            [gensymbiosis.ui.page.forms :as forms]
             [gensymbiosis.ui.page.program :as program]
             [gensymbiosis.ui.page.wire :as wire]
             [uix.core :as uix :refer [defui $]]))
@@ -20,34 +21,108 @@
 (defn- doc-text [^js view]
   (.toString (.. view -state -doc)))
 
+(def ^:private flash-effect (.define StateEffect))
+
+(def ^:private flash-mark (.mark Decoration #js {:class "cm-eval-flash"}))
+
+(def ^:private flash-field
+  ;; A brief highlight on the form just sent, as CIDER flashes it.
+  (.define StateField
+           #js {:create  (fn [] (.-none Decoration))
+                :update  (fn [deco ^js tr]
+                           (reduce (fn [deco ^js e]
+                                     (if (.is e flash-effect)
+                                       (if-let [[from to] (.-value e)]
+                                         (.set Decoration #js [(.range flash-mark from to)])
+                                         (.-none Decoration))
+                                       deco))
+                                   (.map deco (.-changes tr))
+                                   (.-effects tr)))
+                :provide (fn [f] (.from (.-decorations EditorView) f))}))
+
+(defn- flash! [^js view [from to]]
+  (when (< from to)
+    (.dispatch view #js {:effects (.of flash-effect [from to])})
+    (js/setTimeout #(.dispatch view #js {:effects (.of flash-effect nil)}) 350)))
+
+(defn- selection [^js view]
+  (let [r (.. view -state -selection -main)]
+    {:from (.-from r) :to (.-to r) :head (.-head r)}))
+
+(defn- eval-range!
+  "Send the text from `from` to `to` through `on-eval`, flashing it."
+  [^js view on-eval range]
+  (if-let [[from to] range]
+    (do (flash! view range)
+        (on-eval (subs (doc-text view) from to)))
+    (on-eval nil))
+  true)
+
+(defn- eval-keys
+  "Key bindings to evaluate one form at a time, CIDER style. C-c C-e and
+  C-c C-c are two strokes; the first Ctrl-c is left to the browser (it may
+  copy the line) and only remembered, so copying still works."
+  [eval-ref run-ref]
+  (let [!ctrl-c (atom 0)
+        recent? #(< (- (js/Date.now) @!ctrl-c) 1500)
+        top     (fn [^js v]
+                  (let [{:keys [from to head]} (selection v)]
+                    (if (< from to) [from to] (forms/top-level-at (doc-text v) head))))
+        before  (fn [^js v] (forms/before (doc-text v) (:head (selection v))))]
+    #js [#js {:key "Mod-Enter" :run (fn [v] (eval-range! v @eval-ref (top v)))}
+         #js {:key "Shift-Mod-Enter" :run (fn [_] (@run-ref) true)}
+         #js {:key "Ctrl-Alt-x" :run (fn [v] (eval-range! v @eval-ref (top v)))}
+         #js {:key "Ctrl-c" :run (fn [^js v]
+                                   (if (recent?)
+                                     (do (reset! !ctrl-c 0)
+                                         (eval-range! v @eval-ref (top v))
+                                         false)
+                                     (do (reset! !ctrl-c (js/Date.now)) false)))}
+         #js {:key "Ctrl-e" :run (fn [^js v]
+                                   (if (recent?)
+                                     (do (reset! !ctrl-c 0)
+                                         (eval-range! v @eval-ref (before v)))
+                                     false))}]))
+
 (defui editor
   "CodeMirror on `value`. Typing calls `on-change`, Ctrl/Cmd-Enter calls
   `on-run`. A new `value` from outside (another cell, a reset) replaces the
-  text."
-  [{:keys [value on-change on-run]}]
+  text.
+
+  With `on-eval` (a function of the code, or nil when there is no form),
+  it evaluates a form at a time instead, as CIDER does: Ctrl/Cmd-Enter,
+  C-M-x or C-c C-c send the top-level form at the cursor (or the
+  selection), C-c C-e the form just before the cursor, and
+  Shift-Ctrl/Cmd-Enter calls `on-run` for everything."
+  [{:keys [value on-change on-run on-eval]}]
   (let [host-ref   (uix/use-ref nil)
         view-ref   (uix/use-ref nil)
         value-ref  (uix/use-ref value)
         change-ref (uix/use-ref on-change)
-        run-ref    (uix/use-ref on-run)]
+        run-ref    (uix/use-ref on-run)
+        eval-ref   (uix/use-ref on-eval)]
     (uix/use-effect
      (fn []
        (reset! change-ref on-change)
        (reset! run-ref on-run)
+       (reset! eval-ref on-eval)
        js/undefined)
-     [on-change on-run])
+     [on-change on-run on-eval])
     (uix/use-effect
      (fn []
-       (let [run    #js {:key "Mod-Enter" :run (fn [_] (@run-ref) true)}
+       (let [keys   (if @eval-ref
+                      (eval-keys eval-ref run-ref)
+                      #js [#js {:key "Mod-Enter" :run (fn [_] (@run-ref) true)}])
              listen (.of (.-updateListener EditorView)
                          (fn [^js update]
                            (when (.-docChanged update)
                              (@change-ref (doc-text (.-view update))))))
              ^js view (EditorView. #js {:doc        @value-ref
                                         :parent     @host-ref
-                                        :extensions #js [(.highest Prec (.of keymap #js [run]))
+                                        :extensions #js [(.highest Prec (.of keymap keys))
                                                          basicSetup
                                                          (clojure)
+                                                         flash-field
                                                          listen]})]
          (reset! view-ref view)
          (fn [] (.destroy view))))
@@ -122,7 +197,11 @@
                     ;; Kept across tab switches and reloads.
                     (try (.setItem js/localStorage server-code-key c) (catch :default _ nil))
                     (set-code*! c))
-        send! #(wire/eval! code)]
+        send! #(wire/eval! code)
+        eval-form! (fn [form]
+                     (if (seq form)
+                       (wire/eval! form)
+                       (console/add! :note "No form at the cursor.")))]
     ($ :div {:class "server-pane"}
        ($ :p {:class (str "cell-meta " (if (and connected? (not authed?) message) "bad" "muted"))
               :data-testid "server-status"}
@@ -140,7 +219,7 @@
           ($ :option {:value ""} "Start from an example...")
           (map-indexed (fn [i {:keys [title]}] ($ :option {:key i :value i} title))
                        examples/examples))
-       ($ editor {:value code :on-change set-code! :on-run send!})
+       ($ editor {:value code :on-change set-code! :on-run send! :on-eval eval-form!})
        ($ :div {:class "row"}
           ($ :button {:on-click send! :disabled (not authed?)
                       :title (if authed? "Run this on the server" "Needs an accepted token")}
@@ -149,7 +228,11 @@
                       :title "List the server's helpers in the console"}
              "Help")
           ($ :button {:class "quiet" :on-click console/clear!} "Clear console")
-          ($ :span {:class "muted"} "Ctrl/⌘-Enter sends"))
+          ($ :span {:class "muted keys-hint"
+                    :title (str "Ctrl/⌘-Enter, C-M-x or C-c C-c: the top-level form at the cursor, or the selection\n"
+                                "C-c C-e: the form just before the cursor\n"
+                                "Shift-Ctrl/⌘-Enter or Send to server: everything")}
+             "Ctrl/⌘-Enter: form at cursor · C-c C-e: form before · ⇧ for all"))
        ($ console-log))))
 
 (def portal-colours

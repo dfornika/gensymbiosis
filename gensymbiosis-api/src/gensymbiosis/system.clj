@@ -6,6 +6,7 @@
   restarting Jetty."
   (:require [clojure.tools.logging :as log]
             [gensymbiosis.config :as config]
+            [gensymbiosis.nrepl :as nrepl]
             [gensymbiosis.db :as db]
             [gensymbiosis.environments :as environments]
             [gensymbiosis.surveillance :as surveillance]
@@ -137,15 +138,17 @@
     (when-not (loopback? host)
       (log/warn "Listening on" host "so other machines that can reach this one can reach the server."
                 "Reads are open to them; writes and /mcp still need the token."))
-    (assoc system :server server)))
+    (cond-> (assoc system :server server)
+      (nrepl/port-of config) (assoc :nrepl (nrepl/start! (nrepl/port-of config))))))
 
 (defn stop [{:keys [server habitat journal] :as system}]
   (when server
     (.stop ^org.eclipse.jetty.server.Server server))
+  (some-> (:nrepl system) nrepl/stop!)
   (playground/stop-all!)
   (some-> (:portals system) portals/stop!)
   (some-> (:environments system) environments/stop!)
   (some-> (:world system) world/stop!)
   (some-> journal journal/stop!)
   (some-> habitat habitat/stop!)
-  (dissoc system :server))
+  (dissoc system :server :nrepl))

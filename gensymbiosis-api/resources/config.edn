@@ -8,6 +8,10 @@
         ;; of localhost, e.g. "http://172.20.1.5:8080".
         :allowed-origins #or [#env GENSYMBIOSIS_ALLOWED_ORIGINS ""]}
 
+ ;; An nREPL server for your editor, on 127.0.0.1 only. Off unless a port is
+ ;; set; needs the :nrepl alias (clojure -M:nrepl:run). See the README.
+ :nrepl {:port #env GENSYMBIOSIS_NREPL_PORT}
+
  ;; nil path = state lives in memory only
  :store {:path #env GENSYMBIOSIS_STATE_FILE}
 

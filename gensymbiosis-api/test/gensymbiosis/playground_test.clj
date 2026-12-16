@@ -39,6 +39,14 @@
   (is (:error (pg/eval-string "(+ 1")) "a read error")
   (is (= "nil" (:value (pg/eval-string ""))) "nothing to do"))
 
+(deftest results-are-pretty-printed
+  (testing "a big map comes back one entry to a line, as (help) does"
+    (let [v (:value (pg/eval-string "(help)"))]
+      (is (str/starts-with? v "{"))
+      (is (< 20 (count (str/split-lines v))))
+      (is (= (read-string v) (pg/help)) "and still reads back as the same data")))
+  (is (= "{:a 1}" (:value (pg/eval-string "{:a 1}"))) "small things stay on one line"))
+
 (deftest eval-gives-up-waiting
   (with-redefs [pg/timeout-ms 200]
     (is (str/starts-with? (:error (pg/eval-string "(Thread/sleep 2000)")) "gave up waiting"))))

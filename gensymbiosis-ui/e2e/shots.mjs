@@ -106,11 +106,18 @@ try {
   const serverCode = page.locator('.server-pane .cm-content');
   await serverCode.click();
   await page.keyboard.press('ControlOrMeta+A');
-  await page.keyboard.type('(census-everywhere)');
+  await page.keyboard.type('(+ 1 2)\n\n(census-everywhere)');
+  // Eval at point: the first form only, then C-c C-e on the last one.
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ControlOrMeta+Enter');
-  await page.getByRole('log', { name: 'Console' }).locator('.entry.value').last().waitFor({ timeout: 15000 });
+  await page.getByRole('log', { name: 'Console' }).locator('.entry.value pre', { hasText: /^3$/ }).waitFor({ timeout: 15000 });
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+e');
+  await page.getByRole('log', { name: 'Console' }).locator('.entry.value pre', { hasText: 'home' }).last().waitFor({ timeout: 15000 });
   await page.waitForTimeout(1000);
-  await shot('05-code-view-server', 'the code view, server tab, after (census-everywhere)');
+  await shot('05-code-view-server', 'the server tab: (+ 1 2) sent at point, then (census-everywhere) by C-c C-e, pretty-printed');
 
   try {
     // The lab: pull from marsh, take the first robot apart, try it, search.

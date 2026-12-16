@@ -55,7 +55,30 @@ From a REPL started with the `:dev` alias, `(go)` starts the server with the
 
 Environment variables read by `resources/config.edn`: `PORT`,
 `GENSYMBIOSIS_HOST`, `GENSYMBIOSIS_STATE_FILE`, `GENSYMBIOSIS_EVOLVE`,
-`GENSYMBIOSIS_TOKEN`, `GENSYMBIOSIS_ALLOWED_ORIGINS`, `GENSYMBIOSIS_DB_URL`.
+`GENSYMBIOSIS_TOKEN`, `GENSYMBIOSIS_ALLOWED_ORIGINS`, `GENSYMBIOSIS_DB_URL`,
+`GENSYMBIOSIS_NREPL_PORT`.
+
+### Connecting your editor (nREPL)
+
+To work on the running server from Emacs with CIDER (or Calva, Conjure,
+anything that speaks nREPL), start it with the `:nrepl` alias and a port:
+
+```sh
+GENSYMBIOSIS_NREPL_PORT=7888 clojure -M:nrepl:run
+```
+
+The server then runs nREPL with the cider-nrepl middleware and writes
+`.nrepl-port` in `gensymbiosis-api/`, so `M-x cider-connect-clj` from a file
+in that folder offers it (or give `localhost` and `7888`). nREPL only ever
+listens on 127.0.0.1, whatever `GENSYMBIOSIS_HOST` says, because whoever
+connects can run any code at all. It's off unless the port is set, and
+without the `:nrepl` alias the server just logs a warning. Under WSL2,
+Emacs inside WSL reaches it as `localhost`.
+
+Once connected, `(in-ns 'gensymbiosis.playground)` gives you the same
+helpers as the server tab: `(help)`, `(census)`, `(organisms)`,
+`(release! ...)` and the rest, on the live system. The `:dev` REPL
+(`(go)`, `(reset)`) is still the way to work on the code itself.
 
 ### Keeping things in XTDB
 
@@ -237,7 +260,13 @@ without it, **watching**.
   open page, `on-report!` to answer what pages report, `every!` and
   `stop!` for loops, and `nudge` to change one number in some source. The
   same goes for `POST /api/eval` and the MCP `eval` tool, so an agent can
-  join in.
+  join in. Results come back pretty-printed. The editor sends a form at a
+  time, as CIDER does: **Ctrl/Cmd-Enter**, **C-M-x** or **C-c C-c** send the
+  top-level form at the cursor (or the selection), **C-c C-e** the form
+  just before the cursor, and **Shift-Ctrl/Cmd-Enter** or **Send to
+  server** everything. The form sent flashes. (The first Ctrl-c of a chord
+  is left to the browser, so copying still works.) For a real editor, see
+  [Connecting your editor](#connecting-your-editor-nrepl).
 - **Server to page.** What `page-eval!` sends, each page evaluates with SCI
   in its running program, so it can call the program's own functions and
   even redefine `draw` or `step` (until the program next loads). The
