@@ -884,6 +884,21 @@ When it's on, the Environments panel shows the share of CPU stolen from infected
 
 In two runs of 2400 ticks of the marsh each, free viruses ended at 31 bytes with theft at 0.01, at 45-47 bytes with theft at 0.5 and at 34-40 bytes with theft at 1. Theft at 0.5 or 1 also kept far more free viruses about (230-290 against 15-150) and the robots a little fewer. So viruses do get greedier when greed pays, though at full theft they stopped short of the longest; two runs can't say whether that's real.
 
+## The slicer
+
+Tierra's slicer hands out CPU time by size. Set `:slicer` to k and a
+robot's CPU budget each tick is `:cpu-budget` times (its genome bytes /
+32) to the power k, capped at four times `:cpu-budget`: at 1 a robot twice
+the size gets twice the steps, so a long genome isn't held back by
+running out of CPU; at 0, the default, everyone gets the same. It can be
+swept.
+
+In two runs of 2400 ticks at each of 0, 1 and 2, mean genome sizes were
+all over the place (6 to 81 bytes) with no clear trend, and at 2 the home
+station held fewer robots (41-47 against 64-89). Most robots' firmware is
+short and stops well inside 64 steps, so more CPU rarely buys them
+anything yet; a sum robot in the highlands is where it should matter.
+
 ## Parasites
 
 As in Tom Ray's Tierra, some viruses can't copy themselves. A virus whose

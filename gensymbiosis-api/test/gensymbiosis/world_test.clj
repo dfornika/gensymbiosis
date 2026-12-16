@@ -403,3 +403,12 @@
       (let [c (world/census w)]
         (is (<= 0.0 (:theft c) 0.5))
         (is (number? (:virus-bytes c)))))))
+
+(deftest the-slicer-gives-cpu-by-size
+  (let [p {:cpu-budget 64}
+        small {:genome (vec (repeat 16 1))}
+        big {:genome (vec (repeat 64 1))}]
+    (is (= 64 (world/cpu-budget p small) (world/cpu-budget (assoc p :slicer 0) big)) "off: the same for everyone")
+    (is (= 32 (world/cpu-budget (assoc p :slicer 1) small)))
+    (is (= 128 (world/cpu-budget (assoc p :slicer 1) big)))
+    (is (= 256 (world/cpu-budget (assoc p :slicer 3) big)) "never more than 4 times the budget")))
