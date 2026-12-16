@@ -323,6 +323,15 @@ try {
   // Drag p1's ring across the canvas; the other page sees it move.
   const canvas = page.locator('[data-testid=stage] canvas');
   const box = await canvas.boundingBox();
+  // The world is bigger than the canvas; zoom all the way out so the whole
+  // of it, p1 included, is in view.
+  await page.evaluate(() => {
+    const c = document.querySelector('[data-testid="stage"] canvas');
+    const r = c.getBoundingClientRect();
+    c.dispatchEvent(new WheelEvent('wheel', { deltaY: 2000, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
+  });
+  await page.waitForTimeout(300);
+  check(await page.evaluate(() => gensymbiosis.ui.page.stage.debug().zoom < 0.7), 'the wheel zooms out');
   const [px, py] = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().screen.where.p1);
   await page.mouse.move(box.x + px * box.width, box.y + py * box.height);
   await page.mouse.down();
