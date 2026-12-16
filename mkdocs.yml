@@ -1,0 +1,71 @@
+site_name: gensymbiosis
+site_description: Robots, computer viruses and a public health centre, evolving on a live Clojure server.
+docs_dir: docs
+site_dir: site
+strict: true
+
+theme:
+  name: material
+  palette:
+    - scheme: slate
+      primary: indigo
+      accent: green
+      toggle:
+        icon: material/brightness-4
+        name: Light mode
+    - scheme: default
+      primary: indigo
+      accent: green
+      toggle:
+        icon: material/brightness-7
+        name: Dark mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - content.code.copy
+    - search.highlight
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+validation:
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: info
+    unrecognized_links: warn
+
+nav:
+  - Home: index.md
+  - The world:
+      - Hosts and viruses: life.md
+      - Environments: environments.md
+      - Day, night and dreams: dreams.md
+      - Arms races and other knobs: evolution.md
+  - Playing:
+      - The canvas: canvas.md
+      - Portals: portals.md
+      - The lab: lab.md
+      - The monitoring centre: monitor.md
+      - The habitat: habitat.md
+  - The service:
+      - Running it: running.md
+      - Logs, traces and metrics: observability.md
+      - HTTP endpoints: api.md
+      - Driving it from Claude Code (MCP): mcp.md
+      - Code layout: architecture.md
+      - Safety: safety.md
+  - Background:
+      - background/index.md
+      - Live programming: background/live-programming.md
+      - Artificial life: background/artificial-life.md
+      - Molecular biology: background/biology.md
+      - Epidemiology: background/epidemiology.md
+      - Cybernetics: background/cybernetics.md
+      - Program synthesis: background/program-synthesis.md
