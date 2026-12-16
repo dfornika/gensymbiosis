@@ -172,6 +172,12 @@
       (str "Futures scatter most at " param " " wildest ", spread " (pct sp) " ("
            (cond (< sp 0.03) "still orderly" (< sp 0.1) "unsettled" :else "close to chaos") ")"))))
 
+(defn fantasy-line
+  "Words for a night in the dream world."
+  [{:keys [night fantasies best bar walked-out]}]
+  (str "Night " night ": dreamt up " fantasies " robots; the best scored " best " against the real robots' "
+       bar (if walked-out (str ", and walked out as " walked-out) ", so it stayed a dream")))
+
 (defui sweep-view [{:keys [env]}]
   (let [[r set-r!] (uix/use-state nil)
         [param set-param!] (uix/use-state "contact")
