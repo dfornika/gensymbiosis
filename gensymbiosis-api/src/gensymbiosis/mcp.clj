@@ -6,7 +6,8 @@
   message (keyword keys) and returns the response map, or nil for a
   notification. gensymbiosis.http.mcp-api puts it on POST /mcp
   (MCP's Streamable HTTP transport, plain JSON responses only)."
-  (:require [gensymbiosis.environments :as environments]
+  (:require [clojure.string]
+            [gensymbiosis.environments :as environments]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.life.cpu :as cpu]
@@ -16,6 +17,7 @@
             [gensymbiosis.playground :as playground]
             [gensymbiosis.starters :as starters]
             [gensymbiosis.store :as store]
+            [gensymbiosis.surveillance :as surveillance]
             [gensymbiosis.world :as world]))
 
 (def supported-protocol-versions
@@ -315,6 +317,49 @@
                   :properties {:from {:type "string"} :to {:type "string"}
                                :rate {:type "number" :minimum 0 :maximum 1}}
                   :required ["from" "to" "rate"]}}
+
+   {:name "watch"
+    :description (str "The monitoring centre: robots are sampled at random each round (about a second), "
+                      "results come back `delay` rounds late, and prevalence is estimated from the last "
+                      "`window` rounds. Returns the scheme, the intervention budget, per environment the "
+                      "estimate and its recent history (and the truth beside it, unless fog is on), strains "
+                      "seen, shut gates, lockdowns, the controller (mode, knobs, ultrastable steps) and a "
+                      "log of actions.")
+    :inputSchema {:type "object" :properties {}}
+    :annotations {:readOnlyHint true}}
+
+   {:name "intervene"
+    :description (str "Act on what surveillance says, paid from the budget: "
+                      "{do: signature, env, strain (hex, as watch shows it), share} patches a share of a "
+                      "place's robots against a strain (2 + 20 x share); {do: close-gate, from, to} shuts a "
+                      "link (3) and {do: open-gate, from, to} puts it back (0); {do: throttle, from, to, "
+                      "factor} cuts a link to a fraction (1); {do: lockdown, env, factor, rounds} cuts "
+                      "contact in a place for a while (0.5 x rounds x (1 - factor)).")
+    :inputSchema {:type "object"
+                  :properties {:do {:type "string" :enum ["signature" "close-gate" "open-gate" "throttle" "lockdown"]}
+                               :env {:type "string"} :strain {:type "string"} :share {:type "number"}
+                               :from {:type "string"} :to {:type "string"} :factor {:type "number"}
+                               :rounds {:type "integer"}}
+                  :required ["do"]}}
+
+   {:name "set_watch"
+    :description (str "Change surveillance: the sampling scheme {rate (0-1 per robot per round), delay "
+                      "(rounds), window (rounds), max_per_round}, fog (pages see only estimates), the "
+                      "budget's income per round, and the controller: mode off, rules (runs the "
+                      "controller with its knobs) or ultrastable (Ashby's homeostat: when the worst "
+                      "estimate stays past limit for patience rounds, the knobs are redrawn at random), "
+                      "knobs {alarm share gate_at lockdown_at}, ultrastable {limit patience}.")
+    :inputSchema {:type "object"
+                  :properties {:scheme {:type "object"} :fog {:type "boolean"} :income {:type "number"}
+                               :mode {:type "string" :enum ["off" "rules" "ultrastable"]}
+                               :knobs {:type "object"} :ultrastable {:type "object"}}}}
+
+   {:name "define_controller"
+    :description (str "Rewrite the controller, the namespace gensymbiosis.control: Clojure defining "
+                      "(control observation knobs) -> actions, each a map like intervene takes (with "
+                      ":do as a keyword). Without source, returns the current source, which documents "
+                      "the observation.")
+    :inputSchema {:type "object" :properties {:source {:type "string"}}}}
 
    {:name "show_on_canvas"
     :description (str "Point the canvas pages at an environment: from then on its census is the chart in the "
@@ -706,6 +751,30 @@
           (if (:error r)
             {:data r :error? true}
             {:data {:links (environments/links es)}}))
+        {:data {:error "no environments here"} :error? true})
+
+      ("watch" "intervene" "set_watch" "define_controller")
+      (if-let [es (:environments ctx)]
+        (let [snake->kebab (fn [m] (into {} (for [[k v] m] [(keyword (clojure.string/replace (name k) "_" "-")) v])))
+              r (case tool-name
+                  "watch" (surveillance/report es)
+                  "intervene" (surveillance/intervene! es (-> args snake->kebab (update :do keyword)) :agent)
+                  "set_watch"
+                  (or (when-let [sc (:scheme args)]
+                        (let [r (surveillance/set-scheme! es (snake->kebab sc))] (when (:error r) r)))
+                      (when (some args [:mode :knobs :ultrastable])
+                        (let [r (surveillance/set-controller! es {:mode (:mode args)
+                                                                  :knobs (some-> (:knobs args) snake->kebab)
+                                                                  :ultrastable (:ultrastable args)})]
+                          (when (:error r) r)))
+                      (do (when (some? (:fog args)) (surveillance/set-fog! es (:fog args)))
+                          (when (number? (:income args)) (surveillance/set-budget! es {:income (:income args)}))
+                          (dissoc (surveillance/report es) :envs :log)))
+                  "define_controller"
+                  (if (contains? args :source)
+                    (surveillance/define-controller! es (:source args))
+                    {:source (surveillance/controller-source es)}))]
+          {:data r :error? (boolean (and (map? r) (:error r)))})
         {:data {:error "no environments here"} :error? true})
 
       "show_on_canvas"

@@ -52,6 +52,7 @@
   (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"
            "list_starters" "load_starter" "habitat" "habitat_event" "set_world" "eval"
            "census" "wait" "strains" "sample" "organism" "express" "disassemble" "search" "sandbox" "phylogeny" "release" "vaccinate" "cull" "life_params"
+           "watch" "intervene" "set_watch" "define_controller"
            "environments" "environment" "define_environment" "link_environments" "remove_environment" "show_on_canvas"}
          (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
 
@@ -224,3 +225,21 @@
       (is (true? (:isError (tool c "show_on_canvas" {:env "atlantis"}))))
       (is (true? (:removed (ok "remove_environment" {:id "reef"}))))
       (is (= "home" (:canvas (ok "environments" {}))) "removing it puts the canvas back on home"))))
+
+(deftest surveillance-over-mcp
+  (let [c (ctx)
+        ok #(let [r (tool c %1 %2)] (is (false? (:isError r)) (pr-str [%1 r])) (:structuredContent r))]
+    (ok "define_environment" {:id "reef" :source "(def params {:contact 0.2})"})
+    (ok "link_environments" {:from "reef" :to "home" :rate 0.2})
+    (is (= 3 (get-in (ok "set_watch" {:scheme {:delay 3 :max_per_round 5} :fog true :mode "rules"
+                                      :knobs {:gate_at 0.5}})
+                     [:scheme :delay])))
+    (let [r (ok "watch" {})]
+      (is (:fog r))
+      (is (= :rules (get-in r [:controller :mode])))
+      (is (= 0.5 (get-in r [:controller :knobs :gate-at]))))
+    (is (= 3.0 (:cost (ok "intervene" {:do "close-gate" :from "reef" :to "home"}))))
+    (is (true? (:isError (tool c "intervene" {:do "lockdown"}))))
+    (is (true? (:isError (tool c "set_watch" {:mode "chaos"}))))
+    (is (re-find #"defn control" (:source (ok "define_controller" {}))))
+    (is (true? (:isError (tool c "define_controller" {:source "(oops"}))))))

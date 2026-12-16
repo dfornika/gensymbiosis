@@ -45,6 +45,7 @@
             [gensymbiosis.playground :as playground]
             [gensymbiosis.portals :as portals]
             [gensymbiosis.environments :as envs]
+            [gensymbiosis.surveillance :as surveillance]
             [gensymbiosis.world :as world]
             [muuntaja.core :as m]
             [ring.websocket :as ws]))
@@ -123,7 +124,7 @@
          (reset! watching ch)
          (send-json! socket (program-message (page/program pg)))
          (when ps (send-json! socket (portals-message ps)))
-         (when es (send-json! socket (outgoing {:kind :environments :view (envs/view es)})))
+         (when es (send-json! socket (outgoing {:kind :environments :view (surveillance/through-fog es (envs/view es))})))
          (a/go-loop []
            (let [[msg port] (a/alts! [ch (a/timeout ping-ms)])]
              (if (= port ch)

@@ -259,6 +259,27 @@ try {
   await page.getByRole('button', { name: 'Try in sandbox' }).click();
   await page.locator('.lab-chart svg').waitFor({ timeout: 20000 });
   check(true, 'and runs it in the sandbox');
+
+  // The monitoring centre: estimates per world, a controller to switch on,
+  // and fog of war for the canvas page.
+  await page.getByRole('tab', { name: 'Monitor' }).click();
+  await page.getByRole('region', { name: 'Surveillance of home' }).waitFor({ timeout: 15000 });
+  check(true, 'the monitor shows each world by its samples');
+  await page.getByLabel('Controller mode').selectOption('rules');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('select[aria-label="Controller mode"]')?.value === 'rules', null, { timeout: 10000 });
+  check(true, 'and takes a controller');
+  await page.getByLabel('Fog of war').check();
+  await page.getByText('fog of war: pages see only estimates').waitFor({ timeout: 10000 });
+  await page.getByRole('tab', { name: 'Canvas' }).click();
+  await page.getByRole('group', { name: 'Environments map' })
+    .getByRole('button', { name: /^home: (about|not sampled)/ }).waitFor({ timeout: 15000 });
+  check(true, 'and the fog hides the true numbers on the canvas page');
+  await page.getByRole('tab', { name: 'Monitor' }).click();
+  await page.getByLabel('Fog of war').uncheck();
+  await page.getByLabel('Controller mode').selectOption('off');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.getByText('pages see the truth').waitFor({ timeout: 10000 });
   await page.getByRole('tab', { name: 'Canvas' }).click();
 
   check(errors.length === 0, `no errors in the browser console${errors.length ? ': ' + errors.join(' | ') : ''}`);

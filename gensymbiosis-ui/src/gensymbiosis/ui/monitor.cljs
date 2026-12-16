@@ -1,0 +1,204 @@
+(ns gensymbiosis.ui.monitor
+  "The monitoring centre: every environment as surveillance sees it
+  (samples, late), beside the truth unless fog is on, and the levers:
+  signature updates, gates, lockdowns, and a controller that can pull
+  them by itself (see gensymbiosis.surveillance on the server)."
+  (:require [clojure.string :as str]
+            [gensymbiosis.ui.api :as api]
+            [uix.core :as uix :refer [defui $]]))
+
+(defn- pct [x] (if (number? x) (str (js/Math.round (* 100 x)) "%") "?"))
+
+(defn- fmt [x] (if (number? x) (.toFixed x 1) "?"))
+
+(defn use-watch
+  "The report, fetched every second. -> [report refresh!]"
+  []
+  (let [[report set-report!] (uix/use-state nil)
+        [tick set-tick!]     (uix/use-state 0)]
+    (uix/use-effect
+     (fn []
+       (let [stopped? (atom false)
+             load!    (fn []
+                        (-> (api/request "GET" "/api/watch")
+                            (.then (fn [{:keys [status body]}]
+                                     (when (and (= 200 status) (not @stopped?)) (set-report! body))))
+                            (.catch (fn [_] nil))))
+             id       (js/setInterval load! 1000)]
+         (load!)
+         (fn [] (reset! stopped? true) (js/clearInterval id))))
+     [tick])
+    [report #(set-tick! inc)]))
+
+(defui chart
+  "Estimate (solid) and truth (dashed), 0 to 100%, over the last minute."
+  [{:keys [estimates truths]}]
+  (let [w 300 h 70
+        rounds (concat (map first estimates) (map first truths))
+        lo (if (seq rounds) (apply min rounds) 0)
+        hi (if (seq rounds) (apply max rounds) 1)
+        px (fn [r] (* w (/ (- r lo) (max 1 (- hi lo)))))
+        py (fn [v] (- h 2 (* (- h 4) (or v 0))))
+        line (fn [pts] (str/join " " (for [[r v] pts] (str (px r) "," (py v)))))]
+    ($ :svg {:class "watch-chart" :width "100%" :view-box (str "0 0 " w " " h) :preserve-aspect-ratio "none"
+             :role "img" :aria-label "Estimated and true prevalence"}
+       ($ :line {:x1 0 :x2 w :y1 (py 0.5) :y2 (py 0.5) :stroke "var(--line)" :stroke-dasharray "2 3"})
+       (when (> (count truths) 1)
+         ($ :polyline {:fill "none" :stroke "#9e9e9e" :stroke-width 1.4 :stroke-dasharray "4 3" :points (line truths)}))
+       (when (> (count estimates) 1)
+         ($ :polyline {:fill "none" :stroke "#ef5350" :stroke-width 1.8 :points (line estimates)})))))
+
+(defn- post! [token path body done]
+  (-> (api/request "POST" path {:token token :body body})
+      (.then (fn [{:keys [status body]}] (done (if (= 200 status) nil (or (:error body) (str "status " status))))))))
+
+(defui env-card [{:keys [env links closed token act!]}]
+  (let [{:keys [id estimate truth error sampled in-flight latent lag strains estimates truths locked]} env
+        outs (filter #(= id (:from %)) links)
+        shut (filter #(= id (:from %)) closed)]
+    ($ :section {:class "watch-env" :aria-label (str "Surveillance of " id)}
+       ($ :div {:class "watch-head"}
+          ($ :strong id)
+          (when locked ($ :span {:class "badge"} (str "locked down until round " locked)))
+          ($ :span {:class "spacer"})
+          ($ :span {:class "watch-est" :title "Estimated share infected, from samples"} (str "≈ " (pct estimate)))
+          (when (some? truth) ($ :span {:class "muted" :title "The truth, which fog hides"} (str "truly " (pct truth)))))
+       ($ chart {:estimates estimates :truths truths})
+       ($ :div {:class "watch-numbers muted"}
+          (str sampled " samples · " in-flight " in flight · " lag " rounds late · " latent " latent"
+               (when (number? error) (str " · off by " (pct (js/Math.abs error))))))
+       (when (seq strains)
+         ($ :ul {:class "plain watch-strains"}
+            (for [{:keys [strain seen proteins]} strains]
+              ($ :li {:key strain :title proteins}
+                 ($ :code strain) ($ :span {:class "muted"} (str " seen " seen))
+                 ($ :button {:class "quiet small" :disabled (empty? token)
+                             :title "Signature update for 30% of the robots here (cost 8)"
+                             :on-click #(act! {:do "signature" :env id :strain strain :share 0.3})}
+                    "Patch")))))
+       ($ :div {:class "row watch-levers"}
+          ($ :button {:class "quiet small" :disabled (or (empty? token) locked)
+                      :title "Contact down to 30% for 20 rounds (cost 7)"
+                      :on-click #(act! {:do "lockdown" :env id :factor 0.3 :rounds 20})}
+             "Lock down")
+          (for [{:keys [to]} outs]
+            ($ :button {:key to :class "quiet small" :disabled (empty? token)
+                        :title (str "Shut the gate from " id " to " to " (cost 3)")
+                        :on-click #(act! {:do "close-gate" :from id :to to})}
+               (str "Shut gate to " to)))
+          (for [{:keys [to]} shut]
+            ($ :button {:key (str "open-" to) :class "small" :disabled (empty? token)
+                        :on-click #(act! {:do "open-gate" :from id :to to})}
+               (str "Open gate to " to)))))))
+
+(defui settings [{:keys [report token refresh! set-status!]}]
+  (let [{:keys [scheme fog budget controller]} report
+        [form set-form!] (uix/use-state nil)
+        f (or form {:rate (:rate scheme) :delay (:delay scheme) :window (:window scheme)
+                    :income (:income budget) :mode (name (:mode controller "off"))
+                    :limit (get-in controller [:ultrastable :limit])
+                    :patience (get-in controller [:ultrastable :patience])})
+        field (fn [k label lo hi step]
+                ($ :label {:key k} (str label ": " (get f k))
+                   ($ :input {:type "range" :min lo :max hi :step step :value (get f k) :aria-label label
+                              :on-change #(set-form! (assoc f k (js/parseFloat (.. % -target -value))))})))]
+    ($ :section
+       ($ :h2 "Surveillance")
+       (field :rate "Sampling rate" 0 0.5 0.01)
+       (field :delay "Delay (rounds)" 0 60 1)
+       (field :window "Window (rounds)" 1 30 1)
+       (field :income "Budget income" 0 10 0.5)
+       ($ :label "Controller"
+          ($ :select {:aria-label "Controller mode" :value (:mode f)
+                      :on-change #(set-form! (assoc f :mode (.. % -target -value)))}
+             ($ :option {:value "off"} "off: by hand")
+             ($ :option {:value "rules"} "rules: the controller acts")
+             ($ :option {:value "ultrastable"} "ultrastable: Ashby's homeostat")))
+       (when (= "ultrastable" (:mode f))
+         ($ :<>
+            (field :limit "Essential limit" 0 1 0.05)
+            (field :patience "Patience (rounds)" 1 60 1)))
+       ($ :div {:class "row"}
+          ($ :button {:disabled (or (empty? token) (nil? form))
+                      :on-click #(post! token "/api/watch"
+                                        {:scheme {:rate (:rate f) :delay (:delay f) :window (:window f)}
+                                         :income (:income f) :mode (:mode f)
+                                         :ultrastable {:limit (:limit f) :patience (:patience f)}}
+                                        (fn [err] (set-status! err) (set-form! nil) (refresh!)))}
+             "Apply")
+          ($ :label {:class "inline"}
+             ($ :input {:type "checkbox" :checked (boolean fog) :disabled (empty? token) :aria-label "Fog of war"
+                        :on-change #(post! token "/api/watch" {:fog (.. % -target -checked)}
+                                           (fn [err] (set-status! err) (refresh!)))})
+             " Fog of war"))
+       ($ :div {:class "watch-knobs muted"}
+          (str "knobs " (str/join ", " (for [[k v] (:knobs controller)] (str (name k) " " (fmt v))))
+               (when (pos? (:steps controller 0)) (str " · " (:steps controller) " uniselector steps"))
+               (when (pos? (:out controller 0)) (str " · out of bounds " (:out controller) " rounds"))))
+       (when-let [e (:error controller)] ($ :p {:class "bad"} e)))))
+
+(defui controller-editor [{:keys [token set-status!]}]
+  (let [[source set-source!] (uix/use-state nil)]
+    (uix/use-effect
+     (fn []
+       (-> (api/request "GET" "/api/watch/controller")
+           (.then (fn [{:keys [status body]}] (when (= 200 status) (set-source! (:source body))))))
+       js/undefined)
+     [])
+    ($ :section
+       ($ :h2 "Controller")
+       ($ :textarea {:class "watch-source" :aria-label "Controller source" :spell-check false
+                     :value (or source "") :on-change #(set-source! (.. % -target -value))})
+       ($ :div {:class "row"}
+          ($ :button {:disabled (empty? token)
+                      :on-click #(-> (api/request "PUT" "/api/watch/controller" {:token token :body {:source source}})
+                                     (.then (fn [{:keys [status body]}]
+                                              (set-status! (when-not (= 200 status) (:error body))))))}
+             "Apply controller")))))
+
+(defn- log-line [{:keys [round by cost result] kind :do :as e}]
+  (str "round " round ", " (name (or by "")) ": " (name kind)
+       (case (some-> kind name)
+         "signature" (str " " (:env e) " (" (:patched result) " patched)")
+         ("close-gate" "open-gate" "throttle") (str " " (:from e) " → " (:to e))
+         ("lockdown" "lockdown-lifted") (str " " (:env e))
+         "uniselector-step" (str " " (pr-str (:knobs e)))
+         "")
+       (when (and cost (pos? cost)) (str ", cost " (fmt cost)))))
+
+(defui monitor-view [{:keys [token]}]
+  (let [[report refresh!]    (use-watch)
+        [status set-status!] (uix/use-state nil)
+        act! (fn [action]
+               (post! token "/api/watch/intervene" action (fn [err] (set-status! err) (refresh!))))
+        {:keys [envs links closed budget spent log fog round]} report]
+    ($ :main {:class "monitor"}
+       ($ :div
+          (when report ($ settings {:report report :token token :refresh! refresh! :set-status! set-status!}))
+          ($ controller-editor {:token token :set-status! set-status!}))
+       ($ :div
+          ($ :div {:class "row watch-top"}
+             ($ :strong (str "Round " (or round 0)))
+             ($ :span {:class "muted"} (if fog "fog of war: pages see only estimates" "pages see the truth"))
+             (when status ($ :span {:class "bad" :role "status"} status)))
+          (if-not report
+            ($ :p {:class "muted"} "Waiting for the server…")
+            (for [e envs]
+              ($ env-card {:key (:id e) :env e :links links :closed closed :token token :act! act!}))))
+       ($ :div
+          ($ :section
+             ($ :h2 "Budget")
+             (let [{:keys [points cap income]} budget]
+               ($ :<>
+                  ($ :div {:class "watch-budget" :role "meter" :aria-label "Budget"
+                           :aria-valuenow points :aria-valuemin 0 :aria-valuemax cap}
+                     ($ :i {:style {:width (str (* 100 (/ (or points 0) (max 1 (or cap 1)))) "%")}}))
+                  ($ :div {:class "muted"} (str (fmt points) " of " (fmt cap) " points, " (fmt income)
+                                                " a round; " (fmt spent) " spent")))))
+          ($ :section
+             ($ :h2 "Log")
+             (if (empty? log)
+               ($ :p {:class "muted"} "Nothing done yet.")
+               ($ :ul {:class "plain log watch-log"}
+                  (for [[i e] (map-indexed vector (take 30 log))]
+                    ($ :li {:key i :class (some-> (:by e) name)} (log-line e))))))))))

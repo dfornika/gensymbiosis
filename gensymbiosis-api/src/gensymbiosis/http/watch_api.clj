@@ -1,0 +1,55 @@
+(ns gensymbiosis.http.watch-api
+  "The monitoring centre over HTTP: what surveillance sees, and the
+  levers. Reads are open; changes need the token. See
+  gensymbiosis.surveillance."
+  (:require [gensymbiosis.http.evolve-api :as evolve-api]
+            [gensymbiosis.surveillance :as surveillance]))
+
+(defn- answer [r] {:status (if (and (map? r) (:error r)) 400 200) :body r})
+
+(defn- keywordize-action [a]
+  (cond-> a (:do a) (update :do keyword)))
+
+(defn routes [{:keys [config environments]}]
+  (when environments
+    (let [es   environments
+          gate (evolve-api/wrap-writes (:evolve config))]
+      [["/api/watch"
+        {:get {:summary "What surveillance sees: the scheme, the budget, estimates per environment (and the truth, unless fog is on), gates, locks, the controller and its log"
+               :handler (fn [_] {:status 200 :body (surveillance/report es)})}
+         :post {:summary "Change the sampling scheme, fog, budget income or the controller's mode and knobs (token)"
+                :middleware [gate]
+                :parameters {:body [:map
+                                    [:scheme {:optional true} [:map-of :keyword number?]]
+                                    [:fog {:optional true} :boolean]
+                                    [:income {:optional true} number?]
+                                    [:mode {:optional true} :string]
+                                    [:knobs {:optional true} [:map-of :keyword number?]]
+                                    [:ultrastable {:optional true} [:map-of :keyword number?]]]}
+                :handler (fn [req]
+                           (let [{:keys [scheme fog income mode knobs ultrastable]} (-> req :parameters :body)
+                                 r (or (when scheme (let [r (surveillance/set-scheme! es scheme)] (when (:error r) r)))
+                                       (when (or mode knobs ultrastable)
+                                         (let [r (surveillance/set-controller! es {:mode mode :knobs knobs :ultrastable ultrastable})]
+                                           (when (:error r) r))))]
+                             (if r
+                               (answer r)
+                               (do (when (some? fog) (surveillance/set-fog! es fog))
+                                   (when income (surveillance/set-budget! es {:income income}))
+                                   (answer (surveillance/report es))))))}}]
+       ["/api/watch/intervene"
+        {:post {:summary "Take an action: signature, close-gate, open-gate, throttle or lockdown (token)"
+                :middleware [gate]
+                :parameters {:body [:map [:do :string]]}
+                :handler (fn [req] (answer (surveillance/intervene! es (keywordize-action (:body-params req)))))}}]
+       ["/api/watch/controller"
+        {:get {:summary "The controller's source"
+               :handler (fn [_] {:status 200 :body {:source (surveillance/controller-source es)}})}
+         :put {:summary "Rewrite the controller (token): Clojure defining (control observation knobs)"
+               :middleware [gate]
+               :parameters {:body [:map [:source :string]]}
+               :handler (fn [req] (answer (surveillance/define-controller! es (-> req :parameters :body :source))))}}]
+       ["/api/watch/reset"
+        {:post {:summary "Back to the default scheme, budget and controller; reopen gates, lift locks (token)"
+                :middleware [gate]
+                :handler (fn [_] (answer (surveillance/reset-watch! es)))}}]])))

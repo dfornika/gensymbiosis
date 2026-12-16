@@ -105,6 +105,26 @@ try {
   await page.getByRole('button', { name: 'Try in sandbox' }).click();
   await page.waitForTimeout(3000);
   await shot('08-lab-virus', 'a marsh virus on the bench, let loose in the sandbox');
+
+  // The monitoring centre with the rules controller on, then the fog.
+  await page.getByRole('tab', { name: 'Monitor' }).click();
+  await page.getByRole('region', { name: 'Surveillance of home' }).waitFor({ timeout: 15000 });
+  await page.getByLabel('Controller mode').selectOption('rules');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.waitForTimeout(30000);
+  await shot('09-monitor', 'the monitor after a while with the rules controller on');
+  await page.getByLabel('Fog of war').check();
+  await page.getByText('fog of war: pages see only estimates').waitFor({ timeout: 10000 });
+  await page.getByRole('tab', { name: 'Canvas' }).click();
+  await page.waitForTimeout(3000);
+  await pick('marsh');
+  await page.waitForTimeout(1500);
+  await shot('10-fog-panel', 'the Environments panel in the fog: estimates only');
+  await page.getByRole('tab', { name: 'Monitor' }).click();
+  await page.getByLabel('Fog of war').uncheck();
+  await page.getByLabel('Controller mode').selectOption('off');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.getByText('pages see the truth').waitFor({ timeout: 10000 });
   await page.getByRole('tab', { name: 'Canvas' }).click();
 } finally {
   await browser.close();

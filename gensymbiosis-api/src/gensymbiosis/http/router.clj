@@ -6,6 +6,7 @@
             [gensymbiosis.http.mcp-api :as mcp-api]
             [gensymbiosis.http.page-api :as page-api]
             [gensymbiosis.http.lab-api :as lab-api]
+            [gensymbiosis.http.watch-api :as watch-api]
             [muuntaja.core :as m]
             [reitit.coercion.malli :as malli]
             [reitit.openapi :as openapi]
@@ -36,6 +37,7 @@
            (habitat-api/routes system)
            (page-api/routes system)
            (lab-api/routes system)
+           (watch-api/routes system)
            (mcp-api/routes system))))
 
 (def base-middleware

@@ -96,6 +96,20 @@
        ($ :animate {:attribute-name "opacity" :values "0;1;1;0" :dur "1s" :begin "indefinite" :fill "freeze"})
        ($ :animateMotion {:dur "1s" :begin "indefinite" :fill "freeze" :path path}))))
 
+(defn- pct [x] (str (js/Math.round (* 100 x)) "%"))
+
+(defui fog-line
+  "In the fog: the estimates of prevalence, as one line, 0 to 100%."
+  [{:keys [estimates w h]}]
+  (let [n  (count estimates)
+        px (fn [i] (* w (/ i (max 1 (dec n)))))
+        py (fn [v] (- h (* (- h 2) v)))]
+    ($ :svg {:class "spark" :width w :height h :view-box (str "0 0 " w " " h)
+             :preserve-aspect-ratio "none" :aria-hidden true}
+       (when (> n 1)
+         ($ :polyline {:fill "none" :stroke "#ef9a9a" :stroke-width 1.5 :stroke-dasharray "4 2"
+                       :points (str/join " " (map-indexed (fn [i v] (str (px i) "," (py (or v 0)))) estimates))})))))
+
 (defui sparkline [{:keys [history w h]}]
   (let [rows (vec history)
         top  (max 1 (reduce max 1 (map #(reduce max 1 %) rows)))
@@ -110,11 +124,12 @@
                          :points (str/join " " (map-indexed (fn [i r] (str (px i) "," (py (nth r k)))) rows))}))))))
 
 (defui env-map [{:keys [view selected on-select]}]
-  (let [{:keys [envs links canvas]} view
+  (let [{:keys [envs links canvas fog]} view
         ids    (mapv :id envs)
         at     (layout ids)
         by-id  (into {} (map (juxt :id identity)) envs)
-        r-of   #(radius (get-in by-id [% :census :hosts]))
+        ;; In the fog the size of a place is unknown too.
+        r-of   #(if fog 18 (radius (get-in by-id [% :census :hosts])))
         pulses (use-moves view)]
     ($ :svg {:class "env-map" :width "100%" :view-box (str "0 0 " width " " height)
              :role "group" :aria-label "Environments map"}
@@ -131,29 +146,33 @@
        (for [{[from to] :link :keys [key delay]} pulses
              :when (and (at from) (at to))]
          ($ pulse {:key key :delay delay :path (edge-path (at from) (at to) (r-of from) (r-of to))}))
-       (for [{:keys [id census]} envs
+       (for [{:keys [id census estimate]} envs
              :let [[x y] (at id)
                    r    (r-of id)
                    sel? (= id selected)
                    cv?  (= id canvas)]]
          ($ :g {:key id :class (str "env-node" (when sel? " selected"))
                 :role "button" :tab-index 0 :aria-pressed sel?
-                :aria-label (str id ": " (:hosts census) " hosts, " (:I census) " infected"
+                :aria-label (str id ": " (if fog
+                                            (if estimate (str "about " (pct estimate) " infected, by samples") "not sampled yet")
+                                            (str (:hosts census) " hosts, " (:I census) " infected"))
                                  (when cv? ", on the canvas"))
                 :on-click #(on-select id)
                 :on-key-down (fn [^js e] (when (#{"Enter" " "} (.-key e)) (.preventDefault e) (on-select id)))}
             (when cv?
               ($ :circle {:cx x :cy y :r (+ r 6) :fill "none" :stroke "#fff" :stroke-width 1.5 :stroke-dasharray "3 3"}))
             ($ :circle {:cx x :cy y :r r
-                        :fill (str "hsl(" (infected-hue census) ", 70%, 45%)")
+                        :fill (cond (not fog) (str "hsl(" (infected-hue census) ", 70%, 45%)")
+                                    estimate (str "hsl(" (infected-hue {:hosts 1 :I estimate}) ", 45%, 38%)")
+                                    :else "#4a4f63")
                         :stroke (if sel? "#fff" "rgba(255,255,255,.35)") :stroke-width (if sel? 2.5 1)})
-            ($ :text {:x x :y (+ y 4) :text-anchor "middle" :class "env-count"} (:hosts census))
+            ($ :text {:x x :y (+ y 4) :text-anchor "middle" :class "env-count"}
+               (if fog (if estimate (pct estimate) "?") (:hosts census)))
             ($ :text {:x x :y (+ y r (if cv? 19 13)) :text-anchor "middle" :class "env-name"} id))))))
 
-(defn- pct [x] (str (js/Math.round (* 100 x)) "%"))
-
 (defui env-detail [{:keys [env view authed?]}]
-  (let [{:keys [id about census history strains top params food running]} env
+  (let [{:keys [id about census history strains top params food running estimate sampled lag estimates seen]} env
+        fog (:fog view)
         {:keys [S I R viruses genes bytes energy tick]} census
         canvas (:canvas view)
         outs   (filter #(= id (:from %)) (:links view))
@@ -170,6 +189,16 @@
                         :on-click #(wire/show-on-canvas! id)}
                "Show on canvas")))
        (when about ($ :p {:class "env-about"} about))
+       (if fog
+         ($ :<>
+            ($ :div {:class "env-numbers" :data-testid "fog"}
+               ($ :span ($ :b {:style {:color "#ef9a9a"}} (if estimate (str "≈ " (pct estimate)) "?")) " infected")
+               ($ :span ($ :b (str sampled)) " samples")
+               ($ :span ($ :b (str lag)) " rounds late")
+               ($ :span ($ :b (str seen)) " strains seen"))
+            ($ fog-line {:estimates estimates :w 290 :h 40})
+            ($ :div {:class "env-sub"} "Fog of war: this is all surveillance knows. See the Monitor tab."))
+       ($ :<>
        ($ :div {:class "env-numbers"}
           (for [[label v colour] [["S" S "#66bb6a"] ["I" I "#ef5350"] ["R" R "#64b5f6"] ["viruses" viruses "#ce93d8"]
                                   ["strains" strains nil] ["proteins" genes nil] ["bytes" bytes nil]
@@ -184,7 +213,7 @@
             (for [{:keys [genome proteins share]} top]
               ($ :div {:key genome :class "env-strain" :title (str genome "\n" proteins)}
                  ($ :span {:class "share"} (pct share)) " " ($ :code genome)
-                 (when proteins ($ :div {:class "env-proteins"} proteins))))))
+                 (when proteins ($ :div {:class "env-proteins"} proteins))))))))
        ($ :div {:class "env-sub"}
           (str (if food "Own food" "Default food (0 to 19)")
                (when (seq params) (str "; overrides " (pr-str params)))))

@@ -101,14 +101,14 @@
 
 (defn ns-name-for [id] (symbol (str "gensymbiosis.env." id)))
 
-(defn- read-forms [source]
+(defn read-forms [source]
   (let [r (LineNumberingPushbackReader. (StringReader. source))]
     (binding [*read-eval* false]
       (loop [forms []]
         (let [f (read {:eof ::eof} r)]
           (if (= ::eof f) forms (recur (conj forms f))))))))
 
-(defn- with-timeout [ms f]
+(defn with-timeout [ms f]
   (let [fut (future (f))]
     (try
       (.get ^java.util.concurrent.Future fut ms TimeUnit/MILLISECONDS)
@@ -178,7 +178,9 @@
    ;; (attach! world on?) wires a world to the canvas pages, or unwires it.
    :attach (atom nil)
    ;; (on-view view) gets a view of every environment now and then.
-   :on-view (atom nil)})
+   :on-view (atom nil)
+   ;; (on-round) is called about once a second, before the view.
+   :on-round (atom nil)})
 
 (defn ids [es] (keys (:envs @(:state es))))
 
@@ -374,6 +376,13 @@
   (reset! (:on-view es) f)
   es)
 
+(defn on-round!
+  "Call (f) every second or so while migration runs, just before the view
+  goes out (gensymbiosis.surveillance does its rounds here)."
+  [es f]
+  (reset! (:on-round es) f)
+  es)
+
 ;; ---------------------------------------------------------------------------
 ;; Migration
 
@@ -412,6 +421,9 @@
             (try (migrate-once! es)
                  (catch Throwable t (log/warn t "migration between environments failed")))
             (when (zero? (mod i view-every))
+              (when-let [f @(:on-round es)]
+                (try (f)
+                     (catch Throwable t (log/warn t "the once-a-second round failed"))))
               (when-let [f @(:on-view es)]
                 (try (f (view es))
                      (catch Throwable t (log/warn t "couldn't send the environments to the pages")))))
@@ -455,8 +467,12 @@
   "What's worth saving: every definition, the links, and the worlds of all
   but home (which is saved on its own)."
   [es]
-  (let [{:keys [envs links canvas]} @(:state es)]
+  (let [{:keys [envs links canvas watch]} @(:state es)]
     {:canvas canvas
+     ;; Surveillance's settings (see gensymbiosis.surveillance/restore!).
+     :watch  (some-> watch
+                     (select-keys [:scheme :fog :budget :closed :controller])
+                     (update :controller dissoc :error :last-skipped))
      :defs   (vec (for [[id {:keys [source]}] envs] {:id id :source source}))
      :links  (vec (for [[[f t] r] links] [f t r]))
      :worlds (into {} (for [[id {w :world}] envs :when (not= id home)]
@@ -480,5 +496,5 @@
     (doseq [[f t r] links] (link! es f t r))
     (when-let [c (:canvas saved)]
       (when (world-of es c) (set-canvas! es c)))
-    (swap! (:state es) assoc :restored? true)
+    (swap! (:state es) assoc :restored? true :watch-saved (:watch saved))
     failed))

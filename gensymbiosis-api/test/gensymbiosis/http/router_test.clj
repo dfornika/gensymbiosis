@@ -418,3 +418,19 @@
         (is (= g (:genome body)))))
     (is (= 404 (:status (request sys :get "/api/lab/organisms?env=nowhere"))))
     (system/stop sys)))
+
+(deftest the-monitoring-centre-over-http
+  (let [sys (test-system {})
+        r (request sys :get "/api/watch")]
+    (is (= 200 (:status r)))
+    (is (= ["home" "highlands" "marsh"] (map :id (get-in r [:body :envs]))))
+    (is (= 401 (:status (request sys :post "/api/watch" {:fog true}))))
+    (is (true? (get-in (request sys :post "/api/watch" {:fog true :scheme {:delay 4}} auth) [:body :fog])))
+    (is (= 400 (:status (request sys :post "/api/watch" {:mode "chaos"} auth))))
+    (is (= 3.0 (get-in (request sys :post "/api/watch/intervene" {:do "close-gate" :from "marsh" :to "home"} auth)
+                       [:body :cost])))
+    (is (= 400 (:status (request sys :post "/api/watch/intervene" {:do "nuke"} auth))))
+    (is (re-find #"defn control" (get-in (request sys :get "/api/watch/controller") [:body :source])))
+    (is (= 400 (:status (request sys :put "/api/watch/controller" {:source "(oops"} auth))))
+    (is (= 200 (:status (request sys :post "/api/watch/reset" nil auth))))
+    (system/stop sys)))
