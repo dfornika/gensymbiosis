@@ -13,6 +13,7 @@
             [gensymbiosis.life.sprites :as sprites]
             [gensymbiosis.ui.api :as api]
             [gensymbiosis.ui.page.engine :as engine]
+            [gensymbiosis.ui.page.sound :as sound]
             [uix.core :as uix :refer [defui $]]))
 
 ;; ---------------------------------------------------------------------------
@@ -131,6 +132,43 @@
            (at "latent") " latent, " (at "viruses") " free viruses"))))
 
 ;; ---------------------------------------------------------------------------
+;; Firmware as music
+
+(def scale
+  "A minor pentatonic, one note per opcode family (bits 7-5 of the byte)."
+  ["A3" "C4" "D4" "E4" "G4" "A4" "C5" "D5"])
+
+(defn- up [note] (str (subs note 0 (dec (count note))) (inc (js/parseInt (subs note (dec (count note)))))))
+
+(def max-score 160)
+
+(defn score
+  "A genome as a tune, one note per instruction as the ribosome reads it:
+  the family picks the note, the upper half of a family goes up an
+  octave, an instruction with operands lasts longer, and bytes outside a
+  gene go by fast and quiet. start and stop are a bass note, a macro a
+  high one. -> [{:t :note :dur :vel}]"
+  ([genome macros] (score genome macros nil))
+  ([genome macros code]
+   (let [ins (binding [dna/*code* (not-empty code)] (dna/decode genome macros))]
+     (loop [[i & more] (take max-score ins) t 0.0 gene? false out []]
+       (if-not i
+         out
+         (let [b      (first (:bytes i))
+               op     (:op i)
+               gene?' (cond (= 'start op) true (= 'stop op) false :else gene?)
+               note   (cond (#{'start 'stop} op) (if (= 'start op) "A2" "E2")
+                            (= 'macro op) "E5"
+                            :else (cond-> (nth scale (bit-shift-right b 5))
+                                    (>= (bit-and (bit-shift-right b 2) 7) 4) up))
+               long?  (seq (:args i))
+               step   (cond (not (or gene? gene?')) 0.06 long? 0.2 :else 0.13)]
+           (recur more (+ t step) gene?'
+                  (conj out {:t (/ (js/Math.round (* 1000 t)) 1000)
+                             :note note :dur (if long? "8n" "16n")
+                             :vel (if (or gene? gene?') 0.8 0.25)}))))))))
+
+;; ---------------------------------------------------------------------------
 ;; The bench
 
 (defn- load-sample!
@@ -205,6 +243,7 @@
         [result set-result!]   (uix/use-state nil)
         [hits set-hits!]       (uix/use-state nil)
         [busy? set-busy!]      (uix/use-state false)
+        [playing? set-playing!] (uix/use-state false)
         my-macros              (merge macros (:macros selected))
         ;; The text as it was when the organism was picked: while it's
         ;; unchanged the bench holds the organism's own bytes, since
@@ -308,6 +347,16 @@
                   ($ :button {:class "quiet" :disabled (not ok?)
                               :on-click #(set-hits! (lab/search genome sample {:n 8}))}
                      "Search sample")
+                  ($ :button {:class "quiet" :disabled (not ok?)
+                              :title "Play the firmware: one note per instruction, as the ribosome reads it"
+                              :on-click (fn []
+                                          (if playing?
+                                            (do (sound/stop-score!) (set-playing! false))
+                                            (do (set-playing! true)
+                                                (-> (sound/play-score! (score genome my-macros code)
+                                                                       #(set-playing! false))
+                                                    (.catch (fn [_] (set-playing! false)))))))}
+                     (if playing? "Stop" "Listen"))
                   ($ :button {:class "quiet" :disabled (not edited?)
                               :on-click #(set-text! (genome-text (:genome selected) my-macros code))}
                      "Undo edits")

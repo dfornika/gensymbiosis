@@ -33,6 +33,35 @@
     (.dispose synth)
     (reset! !synth nil)))
 
+(defonce !chip (atom nil))
+
+(defn stop-score! []
+  (when-let [{:keys [^js synth timer]} @!chip]
+    (js/clearTimeout timer)
+    (try (.dispose synth) (catch :default _ nil))
+    (reset! !chip nil)))
+
+(defn play-score!
+  "Play `events` ({:t seconds :note :dur :vel}) on a square-wave chip, on
+  its own (it doesn't need the Sound button), then call `on-end`. Must be
+  called from a click handler. -> a promise."
+  [events on-end]
+  (stop-score!)
+  (-> (Tone/start)
+      (.then (fn []
+               (let [^js synth (new Tone/PolySynth Tone/Synth
+                                    #js {:oscillator #js {:type "square"}
+                                         :envelope   #js {:attack 0.005 :decay 0.08 :sustain 0.2 :release 0.2}})
+                     t0  (+ (Tone/now) 0.05)
+                     end (reduce max 0 (map :t events))]
+                 (set! (.. synth -volume -value) -20)
+                 (.toDestination synth)
+                 (doseq [{:keys [t note dur vel]} events]
+                   (.triggerAttackRelease synth note dur (+ t0 t) vel))
+                 (reset! !chip {:synth synth
+                                :timer (js/setTimeout (fn [] (stop-score!) (on-end))
+                                                      (+ 600 (* 1000 end)))}))))))
+
 (defn play!
   "Play some of `notes` (names like \"C4\"), if sound is on."
   [notes]
