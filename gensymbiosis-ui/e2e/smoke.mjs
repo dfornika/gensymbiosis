@@ -198,9 +198,30 @@ try {
   await console_.locator('.entry.value pre', { hasText: /^3$/ }).waitFor({ timeout: 15000 });
   check(true, 'code typed in the server tab runs on the server');
 
+  // One form at a time, as CIDER does.
+  await serverCode.click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('(+ 1 4)\n(* 6 7)\n(inc 99)');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await console_.locator('.entry.value pre', { hasText: /^100$/ }).waitFor({ timeout: 15000 });
+  check(true, 'Ctrl/Cmd-Enter sends the form at the cursor');
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await console_.locator('.entry.value pre', { hasText: /^5$/ }).waitFor({ timeout: 15000 });
+  check(true, 'and only that form, wherever the cursor is in it');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+e');
+  await console_.locator('.entry.value pre', { hasText: /^42$/ }).waitFor({ timeout: 15000 });
+  check(true, 'C-c C-e sends the form before the cursor');
+
   await page.getByRole('button', { name: 'Help', exact: true }).click();
   await console_.locator('.entry', { hasText: 'census' }).first().waitFor({ timeout: 15000 });
   check(true, 'Help lists the server helpers');
+  const helpLines = (await console_.locator('.entry.value pre', { hasText: 'census' }).last().innerText()).split('\n').length;
+  check(helpLines > 20, `and pretty-prints them, one to a line (${helpLines} lines)`);
 
   await serverCode.click();
   await page.keyboard.press('ControlOrMeta+A');

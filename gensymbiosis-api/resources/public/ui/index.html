@@ -142,7 +142,9 @@
     .console .entry pre { margin: 0; white-space: pre-wrap; word-break: break-word; max-height: 12rem; overflow: auto; }
     .console .kind { color: var(--muted); }
     .console .entry.error pre { color: var(--bad); }
-    .console .entry.value pre { color: var(--ok); }
+    .console .entry.value pre { color: var(--ok); max-height: 24rem; }
+    .cm-eval-flash { background: color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 2px; }
+    .keys-hint { font-size: .8em; }
     .console .entry.pushed .kind, .console .entry.sent .kind { color: var(--accent); }
     .boundary { padding: 2rem; }
     #app > main { flex: 1; overflow: auto; }

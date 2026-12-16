@@ -7,7 +7,8 @@
 
   Every form runs in this namespace, so `(help)` lists what's here, and
   anything you `def` stays for the next form."
-  (:require [clojure.string :as str]
+  (:require [clojure.pprint :as pp]
+            [clojure.string :as str]
             [clojure.tools.logging :as log]
             [gensymbiosis.environments :as envs]
             [gensymbiosis.evolve :as evolve]
@@ -426,9 +427,12 @@
 
 (def max-result-chars 20000)
 
-(defn- show [x]
-  (binding [*print-length* 200 *print-level* 12]
-    (let [s (pr-str x)]
+(defn show
+  "`x` printed for a person: pretty-printed, as CIDER shows results, and
+  cut short if it runs past `max-result-chars`."
+  [x]
+  (binding [*print-length* 200 *print-level* 12 pp/*print-right-margin* 88]
+    (let [s (str/trimr (with-out-str (pp/pprint x)))]
       (if (> (count s) max-result-chars)
         (str (subs s 0 max-result-chars) " ...")
         s))))
