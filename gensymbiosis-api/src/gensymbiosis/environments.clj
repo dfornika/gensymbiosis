@@ -25,6 +25,7 @@
   (:require [clojure.core.async :as a]
             [clojure.string :as str]
             [clojure.tools.logging :as log]
+            [gensymbiosis.life.bloom :as bloom]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.world :as world])
   (:import [clojure.lang LineNumberingPushbackReader]
@@ -65,7 +66,13 @@
 ;; what they take do well.
 (def about \"Crowded and wet: viruses spread easily and last; food comes in small numbers.\")
 
-(def params {:contact 0.12 :virus-ttl 45 :nutrients 300})
+(def params {:contact 0.12 :virus-ttl 45 :nutrients 300 :bloom 1.4 :graze 0.03})
+
+;; The food grows in a Lenia bloom (gensymbiosis.life.bloom), a drifting
+;; pattern of algae: each tick it makes 1.4 numbers of food per unit of
+;; bloom (about 300 when it's full grown, so :nutrients goes unused), and
+;; each number eaten takes 0.03 / 1.4 of a unit off it. Graze it harder
+;; (0.05 or more) and robots strip it bare, starve and leave it to regrow.
 
 (defn food [tick]
   (range 0 12))
@@ -378,6 +385,7 @@
                   {:id id :about about :params params :food food :census census
                    :code (get-in dna/codes [(get-in s [:params :code] 0) :name] "standard")
                    :code-doc (get-in dna/codes [(get-in s [:params :code] 0) :doc])
+                   :bloom (some-> (:field s) bloom/picture)
                    :rewards (into (sorted-map) (for [t (keys world/tasks)
                                                      :let [r (get-in s [:params (keyword (str "reward-" (name t)))] 0)]
                                                      :when (pos? r)]

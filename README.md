@@ -725,6 +725,29 @@ world itself isn't touched. The same is `POST /api/lab/sweep {"env":
 like) and the MCP tool `sweep`. In one local trial on a crowded world (five
 futures at each value), the spread grew with contact, from 3% at 0.01 to 17% at 0.5.
 
+## The bloom
+
+Marsh grows its food in a Lenia bloom: a small continuous cellular
+automaton (Chan's Lenia) on a 32 by 32 torus, in
+`shared/gensymbiosis/life/bloom.cljc`. Each tick every cell moves towards
+or away from life by a bell-shaped function of a ring-weighted average of
+its neighbours, and a few patches of noise grow into drifting spots and
+worms that cover about a fifth of the field. The world makes `bloom` (1.4
+in marsh) numbers of food per unit of it, and each number eaten takes
+`graze` / `bloom` of a unit off it, evenly, so the pattern keeps its shape
+while it thins. A bloom eaten bare starts again from spores. With `bloom`
+above 0, `nutrients` goes unused; set `bloom` to 0 for the old food.
+
+The canvas draws it as a pale green wash over the floor (in the
+known-good canvas program; a page with its own saved program needs Reset
+to pick it up), and the panel shows its size beside the census.
+
+Graze is a tipping point. In two local runs of 1,500 ticks each at marsh's
+0.03, marsh held 60 to 108 robots with the bloom near full grown (about
+205). At 0.06 the robots stripped it and starved: down to the minimum of 8
+in both runs, averaging 37 and 11 robots, with the bloom at 106 and 34.
+`graze` is one of the settings a sweep can try.
+
 ## Genetic codes
 
 Each world can read a few bytes its own way, like mitochondria reading a
