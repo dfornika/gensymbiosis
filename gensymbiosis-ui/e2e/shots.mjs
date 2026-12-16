@@ -117,8 +117,11 @@ try {
     await page.getByRole('region', { name: 'Surveillance of home' }).waitFor({ timeout: 15000 });
     await page.getByLabel('Controller mode').selectOption('rules');
     await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    await page.getByLabel('Awareness').click();
+    await page.getByLabel('Worry threshold').waitFor({ timeout: 10000 });
+    await page.getByRole('region', { name: 'Surveillance of marsh' }).getByRole('button', { name: 'Deep scan' }).click();
     await page.waitForTimeout(30000);
-    await shot('09-monitor', 'the monitor after a while with the rules controller on');
+    await shot('09-monitor', 'the monitor after a while with the rules controller and awareness on, after a deep scan of marsh');
     await page.getByLabel('Fog of war').click();
     await page.getByText('fog of war: pages see only estimates').waitFor({ timeout: 10000 });
     await page.getByRole('tab', { name: 'Canvas' }).click();
@@ -128,6 +131,7 @@ try {
     await shot('10-fog-panel', 'the Environments panel in the fog: estimates only');
     await page.getByRole('tab', { name: 'Monitor' }).click();
     await page.getByLabel('Fog of war').click();
+    await page.getByLabel('Awareness').click();
     await page.getByLabel('Controller mode').selectOption('off');
     await page.getByRole('button', { name: 'Apply', exact: true }).click();
     await page.getByText('pages see the truth').waitFor({ timeout: 10000 });

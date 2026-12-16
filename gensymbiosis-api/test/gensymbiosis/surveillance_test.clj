@@ -132,3 +132,44 @@
     (is (< (rate) before))
     (sv/reset-watch! es)
     (is (= before (rate)))))
+
+(deftest robots-keep-apart-when-they-hear-of-infection
+  (testing "the curve"
+    (is (= 0.0 (sv/distancing 0 0.2 2)))
+    (is (< 0.49 (sv/distancing 0.2 0.2 2) 0.51) "half way at the threshold")
+    (is (> (sv/distancing 0.6 0.2 2) 0.85)))
+  (let [es (fresh)
+        marsh (envs/world-of es "marsh")]
+    (is (zero? (:distancing (world/params marsh) 0)) "off by default")
+    (sv/set-awareness! es {:on true :threshold 0.01 :k 2 :fatigue 0.01 :source "truth"})
+    (let [infected? (pos? (:I (world/census marsh)))
+          r (rounds es 5)
+          m (env-of r "marsh")]
+      (is (:on (:awareness r)))
+      (when infected?
+        (is (pos? (:distancing (world/params marsh))) "marsh robots keep apart")
+        (is (pos? (:distancing m)))
+        (is (> (:worry-at m) 0.01) "and tire of it")))
+    (testing "saved and restored"
+      (let [saved (read-string (pr-str (envs/saveable es)))]
+        (is (get-in saved [:watch :awareness :on]))))
+    (sv/set-awareness! es {:on false})
+    (is (zero? (:distancing (world/params marsh))) "off puts contact back")))
+
+(deftest a-deep-scan-costs-robots-and-sees-sleepers
+  (let [es (fresh)
+        home (envs/world-of es "home")
+        before (:hosts (world/census home))
+        r (sv/intervene! es {:do :deep-scan :env "home" :n 5})]
+    (is (= 3.5 (:cost r)))
+    (is (= 5 (get-in r [:result :scanned])))
+    (is (= (- before 5) (:hosts (world/census home))) "the robots are lost")
+    (let [rep (sv/report es)]
+      (is (= 5 (:sampled (env-of rep "home"))) "the results are in at once"))
+    (testing "routine samples never see a sleeping virus"
+      (sv/set-scheme! es {:rate 0.5 :delay 5})
+      (rounds es 3)
+      (let [pending (get-in @(:state es) [:watch :pending])]
+        (is (seq pending))
+        (is (not-any? :latent pending))))
+    (is (:error (sv/intervene! es {:do :deep-scan})))))

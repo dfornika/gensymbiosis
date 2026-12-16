@@ -601,6 +601,31 @@ difference yet: robots make at most one virion a tick (`:max-virions`), so
 there's little room for a harsher strain, and runs varied a lot. Raising
 `:max-virions` is the next thing to try.
 
+## Awareness and deep scans
+
+Two more ideas from the research notes, both on the Monitor tab:
+
+- **Awareness**: robots keep apart by themselves as the infection they hear
+  about rises. Each round, contact in a world is cut by
+  1 - 1/(1 + (p/threshold)^k), where p is what the lab reports (or, with
+  `source` set to `truth`, the true share). Robots tire of it: while they
+  keep apart the threshold creeps up by `fatigue` a round, and it comes back
+  down when they stop. Because the lab's numbers are late, this can swing
+  back and forth. The default is off, with threshold 0.2, k 2 and fatigue
+  0.002; switch it on with the Awareness box, `{"awareness": {"on": true}}`
+  on `POST /api/watch`, or `set_watch` over MCP. Each world's card shows
+  how far its robots are keeping apart.
+- **Deep scans**: routine samples no longer see a virus asleep in the
+  firmware (a provirus). A deep scan takes `n` robots apart (default 10):
+  they're lost, but the results are back at once and show sleepers too. It
+  costs 1 + 0.5 x n. Use the Deep scan button on a world's card, or
+  `{"do": "deep-scan", "env": "marsh", "n": 10}` with `intervene`.
+
+In six local runs of 300 rounds the results were noisy. With awareness on,
+marsh's average infected share ranged from 0.09 to 0.29 (off: 0.22 and
+0.32), and fatigue had pushed marsh's threshold to about 0.6-0.8 by the end,
+so its robots had mostly stopped keeping apart.
+
 ## The habitat
 
 A small world that lives on the server and is shaped by two definitions you

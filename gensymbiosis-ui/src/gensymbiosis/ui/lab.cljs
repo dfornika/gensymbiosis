@@ -12,6 +12,7 @@
             [gensymbiosis.life.lab :as lab]
             [gensymbiosis.life.sprites :as sprites]
             [gensymbiosis.ui.api :as api]
+            [gensymbiosis.ui.page.engine :as engine]
             [uix.core :as uix :refer [defui $]]))
 
 ;; ---------------------------------------------------------------------------
@@ -236,7 +237,16 @@
                                       (js/setTimeout #(load! (dec tries)) 3000)
                                       (js/console.warn "lab: environments failed" (str e)))))))]
          (load! 10)
-         #(reset! alive? false)))
+         ;; The page's own socket also hears of every environment, so take
+         ;; the names from there too, in case the fetch is slow or lost.
+         (let [k (gensym "lab-envs")
+               from-view (fn [v]
+                           (when-let [ids (seq (keep :id (:envs v)))]
+                             (set-envs! (fn [old] (let [new (vec (distinct (concat old ids)))]
+                                                    (if (= new old) old new))))))]
+           (from-view @engine/!environments)
+           (add-watch engine/!environments k (fn [_ _ _ v] (when @alive? (from-view v))))
+           #(do (reset! alive? false) (remove-watch engine/!environments k)))))
      [])
     (uix/use-effect
      (fn []

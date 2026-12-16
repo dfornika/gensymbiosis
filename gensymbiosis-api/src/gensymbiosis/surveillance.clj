@@ -17,6 +17,15 @@
     :throttle    :open-gate puts it back); throttle cuts it to a fraction
     :open-gate
     :lockdown    cut contact in an environment to a fraction for a while
+    :deep-scan   take `n` robots apart for a thorough look: it costs them,
+                 but the result is back at once, and only it sees a virus
+                 asleep in the firmware (routine samples miss proviruses)
+
+  With awareness on, robots keep apart by themselves as the infection they
+  hear about rises: contact is cut by 1/(1 + (p/threshold)^k), where p is
+  the estimate (or, if :source is :truth, the true share). Keeping apart
+  wears thin: the threshold creeps up by :fatigue a round while robots are
+  keeping apart, and back down when they aren't.
 
   A controller can do this by itself. It's a small Clojure namespace,
   gensymbiosis.control, that anyone with the token can rewrite while it
@@ -64,7 +73,11 @@
    :close-gate (constantly 3.0)
    :throttle   (constantly 1.0)
    :open-gate  (constantly 0.0)
-   :lockdown   (fn [{:keys [factor rounds]}] (* 0.5 rounds (- 1.0 factor)))})
+   :lockdown   (fn [{:keys [factor rounds]}] (* 0.5 rounds (- 1.0 factor)))
+   :deep-scan  (fn [{:keys [n]}] (+ 1.0 (* 0.5 n)))})
+
+(def default-awareness
+  {:on false :threshold 0.2 :k 2 :fatigue 0.002 :source :estimate})
 
 (def default-budget {:points 40.0 :income 1.0 :cap 200.0})
 
@@ -136,6 +149,8 @@
    :locks {}         ; env -> {:until round :contact the contact it had}
    :log []
    :spent 0.0
+   :awareness default-awareness
+   :caution {}       ; env -> {:threshold now :distancing now}
    :controller {:mode :off :source default-controller-source :knobs default-knobs
                 :ultrastable default-ultrastable :steps 0 :out 0 :error nil}})
 
@@ -245,6 +260,62 @@
     (:patch (swap-watch! es assoc :patch (keyword kind)))
     {:error "a patch is blocking or leaky"}))
 
+;; ---------------------------------------------------------------------------
+;; Awareness: robots keep apart by themselves
+
+(declare estimate)
+
+(defn distancing
+  "How far robots keep apart when the infection they hear about is `p` and
+  they start to worry around `threshold`: 1 - 1/(1 + (p/threshold)^k)."
+  [p threshold k]
+  (if (and (number? p) (pos? p))
+    (- 1.0 (/ 1.0 (+ 1.0 (Math/pow (/ p (max 1e-6 threshold)) k))))
+    0.0))
+
+(defn set-awareness!
+  "Turn awareness on or off and tune it: :threshold (where robots start to
+  worry, 0.01-1), :k (how sharply, 0.5-8), :fatigue (how fast the threshold
+  creeps up while they keep apart, 0-0.05 a round) and :source (:estimate,
+  what the lab reports, or :truth)."
+  [es {:keys [on threshold k fatigue source]}]
+  (let [a (:awareness
+           (swap-watch! es update :awareness
+                        (fn [a] (cond-> (merge default-awareness a)
+                                  (some? on) (assoc :on (boolean on))
+                                  (number? threshold) (assoc :threshold (double (clamp [0.01 1] threshold)))
+                                  (number? k) (assoc :k (double (clamp [0.5 8] k)))
+                                  (number? fatigue) (assoc :fatigue (double (clamp [0 0.05] fatigue)))
+                                  (#{"estimate" "truth" :estimate :truth} source) (assoc :source (keyword source))))))]
+    (when-not (:on a)
+      (doseq [id (envs/ids es)] (some-> (envs/world-of es id) (world/set-params! {:distancing 0})))
+      (swap-watch! es assoc :caution {}))
+    a))
+
+(defn- worry!
+  "Each round with awareness on: every world's robots keep apart as far as
+  the infection they hear about says, and get tired of it."
+  [es]
+  (let [w (watch es)
+        {:keys [on threshold k fatigue source]} (merge default-awareness (:awareness w))]
+    (when on
+      (let [caution (into {}
+                          (for [id (envs/ids es)
+                                :let [wo (envs/world-of es id)]
+                                :when wo
+                                :let [p (if (= source :truth)
+                                          (second (last (get-in w [:truth id])))
+                                          (:estimate (estimate w id)))
+                                      t (get-in w [:caution id :threshold] threshold)
+                                      d (distancing p t k)
+                                      ;; Tired while keeping apart; recovering when not.
+                                      t' (if (> d 0.1)
+                                           (min 1.0 (+ t fatigue))
+                                           (max threshold (- t fatigue)))]]
+                            (do (world/set-params! wo {:distancing d})
+                                [id {:threshold t' :distancing d}])))]
+        (swap-watch! es assoc :caution caution)))))
+
 (defn set-fog!
   "With fog on, pages see the environments only through surveillance."
   [es on?]
@@ -316,20 +387,32 @@
       :throttle   (if (and (string? (:from a)) (string? (:to a)))
                     {:do kind :from (:from a) :to (:to a) :factor (clamp [0 1] (num :factor 0.2))}
                     {:error "a throttle needs :from and :to"})
+      :deep-scan  (if (string? (:env a))
+                    {:do kind :env (:env a) :n (long (clamp [1 50] (num :n 10)))}
+                    {:error "a deep scan needs :env"})
       :lockdown   (if (string? (:env a))
                     {:do kind :env (:env a) :factor (clamp [0 1] (num :factor 0.3))
                      :rounds (long (clamp [1 300] (num :rounds 20)))}
                     {:error "a lockdown needs :env"})
       {:error (str "unknown action " (pr-str (or (:do a) (get a "do")))
-                   "; actions are signature, close-gate, open-gate, throttle and lockdown")})))
+                   "; actions are signature, close-gate, open-gate, throttle, lockdown and deep-scan")})))
 
 (defn- link-rate [es from to]
   (some #(when (and (= from (:from %)) (= to (:to %))) (:rate %)) (envs/links es)))
 
 (defn- act!
   "Carry out a checked action in the worlds. -> a short result, or {:error ...}"
-  [es w {kind :do :keys [env strain share from to factor rounds leaky]}]
+  [es w {kind :do :keys [env strain share from to factor rounds leaky n]}]
   (case kind
+    :deep-scan (if-let [wo (envs/world-of es env)]
+                 (let [hs (take n (shuffle (vec (vals (:hosts (world/state wo))))))
+                       ss (vec (for [h hs]
+                                 {:positive (boolean (:infection h)) :latent (boolean (:provirus h))
+                                  :strain (some-> h :infection :genes vec dna/hex)}))]
+                   (doseq [h hs] (world/cull! wo (:id h)))
+                   {:scanned (count ss) :positive (count (filter :positive ss))
+                    :latent (count (filter :latent ss)) :samples ss})
+                 {:error (str "no environment " env)})
     :signature (if-let [wo (envs/world-of es env)]
                  (if (dna/parse-hex strain)
                    (let [leaky? (if (some? leaky) leaky (= :leaky (:patch w)))
@@ -375,11 +458,15 @@
                                             (:restore r) (assoc-in [:closed (:closed r (:throttled r))] (:restore r))
                                             (:opened r) (update :closed dissoc (:opened r))
                                             (:locked r) (assoc-in [:locks (:locked r)] {:until (:until r) :contact (:contact r)})
-                                            (:patched r) (assoc-in [:patched-at (:env a)] (:round w)))
+                                            (:patched r) (assoc-in [:patched-at (:env a)] (:round w))
+                                            (:samples r) (update-in [:results (:env a)] conj-last history-size
+                                                                    {:round (:round w) :sampled (:scanned r)
+                                                                     :positive (:positive r) :latent (:latent r)
+                                                                     :strains (frequencies (keep :strain (:samples r)))}))
                                           (update-in [:budget :points] - cost)
                                           (update :spent + cost)
-                                          (note (assoc a :by by :cost cost :result (dissoc r :restore :contact))))))]
-                 {:did a :cost cost :budget (get-in w [:budget :points]) :result (dissoc r :restore :contact)})))))))))
+                                          (note (assoc a :by by :cost cost :result (dissoc r :restore :contact :samples))))))]
+                 {:did a :cost cost :budget (get-in w [:budget :points]) :result (dissoc r :restore :contact :samples)})))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; A round
@@ -391,7 +478,7 @@
     (for [h picked]
       {:env id :ready (+ (:round w) delay) :taken (:round w)
        :positive (boolean (:infection h))
-       :latent (boolean (:provirus h))
+       :latent false   ; a sleeping provirus doesn't show in a routine sample
        :strain (some-> h :infection :genes vec dna/hex)})))
 
 (defn- collect-results [w]
@@ -476,6 +563,7 @@
                             (update :truth select-keys ids)
                             (update :estimates select-keys ids)))))
     (lift-locks! es)
+    (worry! es)
     (try (run-controller! es)
          (catch Throwable t (log/warn t "the controller failed")))
     nil))
@@ -497,6 +585,7 @@
       :scheme (:scheme w)
       :fog (:fog w)
       :patch (or (:patch w) :blocking)
+      :awareness (merge default-awareness (:awareness w))
       :budget (update (:budget w) :points r3)
       :spent (r3 (:spent w))
       :envs (vec (for [id (ordered-ids es)
@@ -511,7 +600,9 @@
                             :strains (vec (for [[hex n] (take 3 (sort-by (comp - val) (:strains e)))]
                                             {:strain hex :seen n :proteins (pr-str (dna/proteins (dna/parse-hex hex)))}))
                             :estimates (mapv (fn [[r x]] [r (r3 x)]) (take-last points (get-in w [:estimates id])))
-                            :locked (some-> (get-in w [:locks id]) :until)}
+                            :locked (some-> (get-in w [:locks id]) :until)
+                            :distancing (r3 (get-in w [:caution id :distancing] 0))
+                            :worry-at (r3 (get-in w [:caution id :threshold]))}
                      (not hide-truth?)
                      (assoc :truth (r3 (second (last (get-in w [:truth id]))))
                             :truths (mapv (fn [[r x]] [r (r3 x)]) (take-last points (get-in w [:truth id])))
@@ -519,7 +610,7 @@
       :closed (vec (for [[[f t] r] (:closed w)] {:from f :to t :rate r}))
       :links (envs/links es)
       :costs {:signature "2 + 20 x share" :close-gate 3 :throttle 1 :open-gate 0
-              :lockdown "0.5 x rounds x (1 - factor)"}
+              :lockdown "0.5 x rounds x (1 - factor)" :deep-scan "1 + 0.5 x n"}
       :controller (dissoc (:controller w) :source)
       :log (vec (reverse (:log w)))})))
 
@@ -554,7 +645,7 @@
   source is evaluated again)."
   [es saved]
   (when (map? saved)
-    (swap-watch! es (fn [w] (-> (merge w (select-keys saved [:scheme :fog :budget :closed :patch]))
+    (swap-watch! es (fn [w] (-> (merge w (select-keys saved [:scheme :fog :budget :closed :patch :awareness]))
                                 (update :controller merge (:controller saved)))))
     (swap! control-fns dissoc es)
     (control-fn es))
@@ -567,7 +658,9 @@
   (let [w (watch es)]
     (doseq [[[f t] r] (:closed w)] (envs/link! es f t r))
     (doseq [[id {:keys [contact]}] (:locks w)]
-      (some-> (envs/world-of es id) (world/set-params! {:contact contact}))))
+      (some-> (envs/world-of es id) (world/set-params! {:contact contact})))
+    (doseq [id (keys (:caution w))]
+      (some-> (envs/world-of es id) (world/set-params! {:distancing 0}))))
   (swap! (:state es) assoc :watch (fresh))
   (swap! control-fns dissoc es)
   (report es))

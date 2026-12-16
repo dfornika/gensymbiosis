@@ -97,6 +97,7 @@
    :immunity-ticks 60    ; how long a recovered host is immune to everything
    :memory         4     ; viruses a host remembers
    :cross-immunity 0.5   ; how alike (0-1) a virus must be to one remembered to be stopped
+   :distancing     0     ; how far robots keep apart (0-1): contact is cut by this share
    :fit-bits       1     ; bits a coat may differ from a receptor and still fit: 0 is a lock and
                          ; key (endless cycling, the Red Queen), 4 any coat fits any receptor
    :pickup         0.1   ; chance a virion takes a host gene with it
@@ -603,7 +604,7 @@
          (cond
            (<= (:ttl v) 0) (update s :viruses dissoc id)
 
-           (and (seq (:hosts s)) (< (rand) (:contact p)))
+           (and (seq (:hosts s)) (< (rand) (* (:contact p) (- 1.0 (min 1.0 (:distancing p 0))))))
            (let [host (rand-nth (vec (vals (:hosts s))))]
              (cond
                (not (binds? p host v)) (assoc-in s [:viruses id] v)
