@@ -102,11 +102,12 @@
     ;; the uniselector has to keep stepping.
     (sv/define-controller! es "(defn control [obs knobs] [])")
     (sv/set-controller! es {:mode :ultrastable :ultrastable {:limit 0 :patience 2}})
-    (let [w (envs/world-of es "marsh")]
-      (dotimes [_ 40] (world/tick! w)))
-    (let [r (rounds es 8)]
-      (is (pos? (get-in r [:controller :steps])))
-      (is (some #(= :uniselector-step (:do %)) (:log r))))))
+    ;; Say marsh is a fifth infected, whatever the dice did to its outbreak,
+    ;; so the worst estimate is over the limit every round.
+    (with-redefs [sv/estimate (fn [_ id] (when (= "marsh" id) {:estimate 0.2 :sampled 10 :latent 0 :strains {}}))]
+      (let [r (rounds es 8)]
+        (is (pos? (get-in r [:controller :steps])))
+        (is (some #(= :uniselector-step (:do %)) (:log r)))))))
 
 (deftest settings-are-saved-with-the-environments
   (let [es (fresh)]
