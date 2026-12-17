@@ -40,7 +40,7 @@ try {
     console.log(`shot - ${name}: ${what}`);
   };
   const envMap = page.getByRole('group', { name: 'Environments map' });
-  const pick = (id) => envMap.getByRole('button', { name: new RegExp(`^${id}:`) }).click();
+  const pick = (id) => envMap.locator(`[data-env="${id}"]`).click();
 
   await page.goto(`${base}/ui/`);
   await page.getByRole('tab', { name: 'Workbench' }).click();
@@ -48,7 +48,7 @@ try {
   await page.getByRole('status', { name: 'Token status' }).getByText(/accepted/).waitFor({ timeout: 15000 });
   await page.getByRole('tab', { name: 'Canvas' }).click();
   await page.getByTestId('link').getByText(/linked/).waitFor({ timeout: 15000 });
-  await envMap.getByRole('button').nth(2).waitFor({ timeout: 15000 });
+  await envMap.getByRole('button').nth(3).waitFor({ timeout: 15000 });
 
   // Let the worlds run a while, so the charts and the canvas have something on them.
   await page.waitForTimeout(25000);
@@ -152,7 +152,7 @@ try {
 
   await pick('marsh');
   await page.getByRole('button', { name: 'Show on canvas' }).click();
-  await page.getByTestId('canvas-env').getByText('the canvas shows marsh').waitFor({ timeout: 10000 });
+  await page.locator('[data-testid="canvas-env"][data-env="marsh"]').waitFor({ timeout: 10000 });
   await page.waitForTimeout(15000);
   await shot('04-canvas-marsh', 'the canvas pointed at marsh');
   await page.getByRole('button', { name: 'Environments', exact: true }).click();
@@ -162,16 +162,25 @@ try {
 
   await pick('highlands');
   await page.getByRole('button', { name: 'Show on canvas' }).click();
-  await page.getByTestId('canvas-env').getByText('the canvas shows highlands').waitFor({ timeout: 10000 });
+  await page.locator('[data-testid="canvas-env"][data-env="highlands"]').waitFor({ timeout: 10000 });
   await page.waitForTimeout(8000);
   await page.getByRole('button', { name: 'Environments', exact: true }).click();
   await page.waitForTimeout(500);
   await shot('04b-canvas-highlands', 'the canvas pointed at highlands, panel closed');
   await page.getByRole('button', { name: 'Environments', exact: true }).click();
 
+  await pick('dunes');
+  await page.getByRole('button', { name: 'Show on canvas' }).click();
+  await page.locator('[data-testid="canvas-env"][data-env="dunes"]').waitFor({ timeout: 10000 });
+  await page.waitForTimeout(8000);
+  await page.getByRole('button', { name: 'Environments', exact: true }).click();
+  await page.waitForTimeout(500);
+  await shot('04c-canvas-dunes', 'the canvas pointed at the dunes, the fourth place, panel closed');
+  await page.getByRole('button', { name: 'Environments', exact: true }).click();
+
   await pick('home');
   await page.getByRole('button', { name: 'Show on canvas' }).click();
-  await page.getByTestId('canvas-env').getByText('the canvas shows home').waitFor({ timeout: 10000 });
+  await page.locator('[data-testid="canvas-env"][data-env="home"]').waitFor({ timeout: 10000 });
 
   try {
     // The lab: pull from marsh, take the first robot apart, try it, search.
@@ -262,7 +271,7 @@ try {
   try {
     // The monitoring centre with the rules controller on, then the fog.
     await page.getByRole('tab', { name: 'Monitor' }).click();
-    await page.getByRole('region', { name: 'Surveillance of home' }).waitFor({ timeout: 15000 });
+    await page.locator('section.watch-env[data-env="home"]').waitFor({ timeout: 15000 });
     await page.getByLabel('Controller mode').selectOption('rules');
     await page.getByRole('button', { name: 'Apply', exact: true }).click();
     await page.getByLabel('Awareness').click();
@@ -271,7 +280,7 @@ try {
     await page.getByLabel('Pain jump').waitFor({ timeout: 10000 });
     await page.getByLabel('Random audits').click();
     await page.waitForFunction(() => document.querySelector('input[aria-label="Random audits"]')?.checked, null, { timeout: 10000 });
-    await page.getByRole('region', { name: 'Surveillance of marsh' }).getByRole('button', { name: 'Deep scan' }).click();
+    await page.locator('section.watch-env[data-env="marsh"]').getByRole('button', { name: 'Deep scan' }).click();
     await page.waitForTimeout(30000);
     await shot('09-monitor', 'the monitor after a while with the rules controller, awareness, the pain signal and random audits on, after a deep scan of marsh');
     await page.getByTestId('variety').scrollIntoViewIfNeeded();

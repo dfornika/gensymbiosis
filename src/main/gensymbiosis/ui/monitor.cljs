@@ -4,6 +4,7 @@
   signature updates, gates, lockdowns, and a controller that can pull
   them by itself (see gensymbiosis.surveillance on the server)."
   (:require [clojure.string :as str]
+            [gensymbiosis.life.places :as places]
             [gensymbiosis.ui.api :as api]
             [uix.core :as uix :refer [defui $]]))
 
@@ -56,9 +57,9 @@
   (let [{:keys [id estimate truth error sampled in-flight latent lag strains estimates truths locked distancing]} env
         outs (filter #(= id (:from %)) links)
         shut (filter #(= id (:from %)) closed)]
-    ($ :section {:class "watch-env" :aria-label (str "Surveillance of " id)}
+    ($ :section {:class "watch-env" :data-env id :aria-label (str "Surveillance of " (places/name-of id))}
        ($ :div {:class "watch-head"}
-          ($ :strong id)
+          ($ :strong (places/name-of id))
           (when locked ($ :span {:class "badge"} (str "locked down until round " locked)))
           (when (and (number? distancing) (> distancing 0.01))
             ($ :span {:class "badge" :data-testid "distancing" :title "Robots keeping apart by themselves"}
@@ -90,13 +91,13 @@
              "Deep scan")
           (for [{:keys [to]} outs]
             ($ :button {:key to :class "quiet small" :disabled (empty? token)
-                        :title (str "Shut the gate from " id " to " to " (cost 3)")
+                        :title (str "Shut the gate from " (places/name-of id) " to " (places/name-of to) " (cost 3)")
                         :on-click #(act! {:do "close-gate" :from id :to to})}
-               (str "Shut gate to " to)))
+               (str "Shut gate to " (places/name-of to))))
           (for [{:keys [to]} shut]
             ($ :button {:key (str "open-" to) :class "small" :disabled (empty? token)
                         :on-click #(act! {:do "open-gate" :from id :to to})}
-               (str "Open gate to " to)))))))
+               (str "Open gate to " (places/name-of to))))))))
 
 (defn allowances
   "Each world's allowance under the rationer, and how often it said no."
@@ -265,7 +266,7 @@
         gap (get-in worst [:variety :gap] 0)]
     (if (< gap 0.5)
       "Responses keep pace with what's turning up."
-      (str (:id worst) " is outmatched: " (get-in worst [:variety :kinds]) " kinds of threat against "
+      (str (places/name-of (:id worst)) " is outmatched: " (get-in worst [:variety :kinds]) " kinds of threat against "
            (get-in worst [:variety :responses]) " kinds of response, so the outcome can't be held to less than "
            (.toFixed gap 1) " bits of wobble."))))
 
@@ -286,7 +287,7 @@
            (for [{:keys [id variety]} envs
                  :let [{:keys [disturbance regulation gap outcome strains kinds responses]} variety]]
              ($ :tr {:key id}
-                ($ :td id)
+                ($ :td (places/name-of id))
                 ($ :td {:title (str kinds " kinds from " strains " strains")} (fmt disturbance))
                 ($ :td {:title (str responses " kinds")} (fmt regulation))
                 ($ :td {:class (when (and (number? gap) (>= gap 0.5)) "bad")} (fmt gap))

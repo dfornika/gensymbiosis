@@ -54,7 +54,7 @@
   (let [sys (test-system {})
         {:keys [status body]} (request sys :get "/api/environments")]
     (is (= 200 status))
-    (is (= ["home" "highlands" "marsh"] (map :id (:environments body))) "home and the starters")
+    (is (= ["home" "dunes" "highlands" "marsh"] (map :id (:environments body))) "home and the starters")
     (is (every? (comp :hosts :census) (:environments body)))
     (is (= "home" (:canvas body)) "the canvas shows home to start")
     (system/stop sys)))
@@ -431,7 +431,7 @@
   (let [sys (test-system {})
         r (request sys :get "/api/watch")]
     (is (= 200 (:status r)))
-    (is (= ["home" "highlands" "marsh"] (map :id (get-in r [:body :envs]))))
+    (is (= ["home" "dunes" "highlands" "marsh"] (map :id (get-in r [:body :envs]))))
     (is (= 401 (:status (request sys :post "/api/watch" {:fog true}))))
     (is (true? (get-in (request sys :post "/api/watch" {:fog true :scheme {:delay 4}} auth) [:body :fog])))
     (is (= 400 (:status (request sys :post "/api/watch" {:mode "chaos"} auth))))

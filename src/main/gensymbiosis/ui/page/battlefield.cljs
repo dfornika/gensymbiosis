@@ -11,7 +11,9 @@
   a dot in its faction's colour."
   (:require ["pixi.js" :as pixi]
             [cljs.reader]
+            [gensymbiosis.life.places :as places]
             [gensymbiosis.life.sprites :as sprites]
+            [gensymbiosis.ui.page.sound :as sound]
             [gensymbiosis.ui.page.textures :as textures]))
 
 ;; {:robots {id {:x0 :y0 :x1 :y1 :flags}} :looks {id look} :at ms
@@ -21,12 +23,14 @@
 ;; Effects, each with :born (ms): shots, sparks (particles) and wrecks.
 (defonce !fx (atom {:shots [] :sparks [] :wrecks []}))
 
-(def faction-names ["home" "marsh" "highlands" "rebels"])
+(def faction-names
+  "By faction number, as gensymbiosis.battle/factions has them."
+  places/ids)
 
 (def faction-colours
-  "Home cyan, marsh green, highlands violet, rebels orange; others pink,
-  gold, white, red."
-  [0x4fd6ff 0x8cff5a 0xc9a7ff 0xff7a2f 0xff6fd8 0xffd84a 0xf2f2f2 0xff4a4a])
+  "Each faction's colour (gensymbiosis.life.places), then colours for
+  factions that have none."
+  (vec (take 8 (concat (map :colour places/places) places/other-colours (repeat 0xffffff)))))
 
 (defn- faction-colour [i] (nth faction-colours (bit-and i 7)))
 
@@ -84,6 +88,10 @@
                                                                               {:x (/ x 1000) :y (/ y 1000) :hue hue :fi fi
                                                                                :born t :seed (rand)})))
                                                                 (as-vec (get m "wrecks"))))))))))
+    (sound/battle-sounds! {:shots  (count (as-vec (get m "shots")))
+                           :wrecks (count (as-vec (get m "wrecks")))
+                           :robots (quot (count flat) 4)
+                           :sick   (count (filter #(= :I (flag-state %)) (take-nth 4 (drop 3 flat))))})
     nil))
 
 ;; Gene cards the server sent, by robot id (gensymbiosis.world/gene-card),

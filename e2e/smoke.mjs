@@ -148,10 +148,10 @@ try {
   // The Environments panel: every world on the server, and which one the
   // canvas shows. With the token, the canvas can be pointed at another.
   const envMap = (p) => p.getByRole('group', { name: 'Environments map' });
-  await envMap(page).getByRole('button').nth(2).waitFor({ timeout: 15000 });
-  check((await envMap(page).getByRole('button').count()) === 3, 'the Environments panel shows home and the two starters');
-  check((await page.getByTestId('canvas-env').textContent()) === 'the canvas shows home', 'and says the canvas shows home');
-  await envMap(page).getByRole('button', { name: /^marsh:/ }).click();
+  await envMap(page).getByRole('button').nth(3).waitFor({ timeout: 15000 });
+  check((await envMap(page).getByRole('button').count()) === 4, 'the Environments panel shows home and the three starters');
+  check((await page.getByTestId('canvas-env').getAttribute('data-env')) === 'home', 'and says the canvas shows home');
+  await envMap(page).locator('[data-env="marsh"]').click();
   await page.getByTestId('environment-detail').getByText('Crowded and wet', { exact: false }).waitFor({ timeout: 5000 });
   check(true, 'picking an environment shows what it is like');
   await page.getByTestId('environment-detail').locator('.env-numbers').getByText('bloom', { exact: false }).waitFor({ timeout: 5000 });
@@ -166,24 +166,24 @@ try {
   await page.getByTestId('environment-detail').getByTestId('sweep').getByRole('button', { name: 'Sweep' }).click();
   await page.locator('svg[aria-label="Sweep of contact"]').waitFor({ timeout: 120000 });
   check(true, 'and sweeps a setting to see where it tips');
-  await envMap(page).getByRole('button', { name: /^highlands:/ }).click();
+  await envMap(page).locator('[data-env="highlands"]').click();
   await page.getByTestId('environment-detail').getByTestId('genetic-code').getByText('Genetic code: ochre', { exact: false }).waitFor({ timeout: 5000 });
   check(true, 'the highlands read with their own genetic code');
   await page.getByTestId('environment-detail').getByTestId('rewards').getByText('Pays for sums: sum 2', { exact: false }).waitFor({ timeout: 5000 });
   check(true, 'and pay for sums');
-  await envMap(page).getByRole('button', { name: /^marsh:/ }).click();
+  await envMap(page).locator('[data-env="marsh"]').click();
   await page.getByTestId('environment-detail').getByText('Crowded and wet', { exact: false }).waitFor({ timeout: 5000 });
   check(await watcher.getByRole('button', { name: 'Show on canvas' }).count() === 0
         || await watcher.getByRole('button', { name: 'Show on canvas' }).isDisabled(),
         'without the token, Show on canvas is off');
   await page.getByRole('button', { name: 'Show on canvas' }).click();
-  await watcher.getByTestId('canvas-env').getByText('the canvas shows marsh').waitFor({ timeout: 10000 });
+  await watcher.locator('[data-testid="canvas-env"][data-env="marsh"]').waitFor({ timeout: 10000 });
   check(true, 'Show on canvas points every page at marsh');
   const envs = await (await fetch(`${base}/api/environments`, { headers: { accept: 'application/json' } })).json();
   check(envs.canvas === 'marsh', 'and the server agrees');
-  await envMap(page).getByRole('button', { name: /^home:/ }).click();
+  await envMap(page).locator('[data-env="home"]').click();
   await page.getByRole('button', { name: 'Show on canvas' }).click();
-  await page.getByTestId('canvas-env').getByText('the canvas shows home').waitFor({ timeout: 10000 });
+  await page.locator('[data-testid="canvas-env"][data-env="home"]').waitFor({ timeout: 10000 });
   check(true, 'and back to home');
   await page.getByRole('button', { name: 'Environments', exact: true }).click();
   check((await envMap(page).count()) === 0, 'the Environments button hides the panel');
@@ -292,9 +292,9 @@ try {
   // The monitoring centre: estimates per world, a controller to switch on,
   // and fog of war for the canvas page.
   await page.getByRole('tab', { name: 'Monitor' }).click();
-  await page.getByRole('region', { name: 'Surveillance of home' }).waitFor({ timeout: 15000 });
+  await page.locator('section.watch-env[data-env="home"]').waitFor({ timeout: 15000 });
   check(true, 'the monitor shows each world by its samples');
-  await page.getByRole('region', { name: 'Surveillance of home' }).getByRole('button', { name: 'Deep scan' }).click();
+  await page.locator('section.watch-env[data-env="home"]').getByRole('button', { name: 'Deep scan' }).click();
   await page.getByText(/deep-scan home \(\d+ scanned/).first().waitFor({ timeout: 10000 });
   check(true, 'and a deep scan takes robots apart');
   await page.getByTestId('variety').getByText(/Responses keep pace|is outmatched/).waitFor({ timeout: 10000 });
@@ -344,7 +344,7 @@ try {
   await page.getByText('fog of war: pages see only estimates').waitFor({ timeout: 10000 });
   await page.getByRole('tab', { name: 'Canvas' }).click();
   await page.getByRole('group', { name: 'Environments map' })
-    .getByRole('button', { name: /^home: (about|not sampled)/ }).waitFor({ timeout: 15000 });
+    .locator('[data-env="home"][aria-label*=": about"], [data-env="home"][aria-label*=": not sampled"]').waitFor({ timeout: 15000 });
   check(true, 'and the fog hides the true numbers on the canvas page');
   await page.getByRole('tab', { name: 'Monitor' }).click();
   await page.getByLabel('Fog of war').click();

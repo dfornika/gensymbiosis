@@ -217,7 +217,7 @@
         _      (do (.set (.-scale world) (:zoom view) (:zoom view))
                    (.set (.-position world) (:x view) (:y view)))
         dt     (min 0.1 (/ (.-deltaMS ticker) 1000))
-        {:keys [shapes notes background]} (engine/frame! {:dt dt :width ww :height wh :pixel px
+        {:keys [shapes background]} (engine/frame! {:dt dt :width ww :height wh :pixel px
                                                           :view-width w :view-height h})]
     (reset! !fps (js/Math.round (.-FPS ticker)))
     (when (number? background)
@@ -232,8 +232,9 @@
       (draw-sprites! back (filter #(= :back (:layer %)) sprites) px)
       (draw-sprites! front (remove #(= :back (:layer %)) sprites) px)
       (battlefield/draw! bf-under bf-layer bf-over {:ww ww :wh wh :px px :zoom (:zoom view)})
-      (reset! !drawn (count shapes)))
-    (sound/play! notes)))
+      ;; The motes' bounces used to sing here; the battle's own sounds
+      ;; (gensymbiosis.ui.page.sound/battle-sounds!) took their place.
+      (reset! !drawn (count shapes)))))
 
 (defn- screen-point [^js e]
   (let [^js p (.-global e)] [(.-x p) (.-y p)]))
@@ -308,7 +309,8 @@
   (when-let [{:keys [from moved?]} @!press]
     (reset! !press nil)
     (when-not moved?
-      (some-> (->world from) engine/tap! sound/play!))))
+      (when (some-> (->world from) engine/tap!)
+        (sound/sfx! :chirp)))))
 
 (defn- on-wheel [^js e]
   (.preventDefault e)

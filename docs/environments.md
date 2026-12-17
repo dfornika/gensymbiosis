@@ -11,6 +11,13 @@ through the portals. A fresh server also has:
   that add a lot to what they take do well.
 - **highlands:** cold and sparse. Half the food, numbers that drift with
   four seasons of 50 seconds, and viruses that don't last.
+- **dunes:** hot and bright. Plenty of food in big numbers (8 to 27), but
+  viruses mutate twice as much and immunity is short.
+
+These are ids, which the server, the API and saved worlds use. The names
+players see come from one map, `places` in
+`src/main/gensymbiosis/life/places.cljc`, along with each faction's colour,
+floor and gate: to rename a place, change its `:name` there.
 
 **Links** carry organisms between environments, one way: a link from A to B
 with rate r moves one host or free virus with chance r every half second.
