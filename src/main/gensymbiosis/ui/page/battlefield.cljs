@@ -322,16 +322,23 @@
   (blue) and its health; a closed gate's ring stands still and grey, with
   a bar across it. `state` is [power health open?] (0-100), or nil."
   [^js g ^js over [x y] fi t ww wh px state]
-  (let [cx (* x ww) cy (* y wh) r (* px 9)
+  (let [cx (* x ww) cy (* y wh) r (* px 16)
         [power health open?] state
         open? (or (nil? state) open?)
         c  (if open? (faction-colour fi) 0x5a5c66)]
-    (-> g (.circle cx cy r) (.fill #js {:color 0x05030c :alpha 0.85}))
-    (dotimes [i 12]
-      (let [a (+ (if open? (* 1.6 t) 0) (* i (/ (* 2 js/Math.PI) 12)))
-            rr (* r (if open? (+ 0.8 (* 0.15 (js/Math.sin (+ (* 3 t) i)))) 0.85))]
-        (-> g (.rect (- (+ cx (* rr (js/Math.cos a))) px) (- (+ cy (* rr (js/Math.sin a))) px) (* 2 px) (* 2 px))
-            (.fill #js {:color c :alpha (if (even? i) 0.95 0.5)}))))
+    ;; A wormhole: a glow in the far world's colour, a dark throat, and
+    ;; two rings of pixels turning opposite ways.
+    (when open?
+      (-> over (.circle cx cy (* 1.5 r)) (.fill #js {:color c :alpha (+ 0.1 (* 0.05 (js/Math.sin (* 2 t))))}))
+      (-> over (.circle cx cy (* 1.1 r)) (.stroke #js {:width (* 2 px) :color c :alpha 0.5})))
+    (-> g (.circle cx cy r) (.fill #js {:color 0x05030c :alpha 0.9}))
+    (-> g (.circle cx cy (* 0.55 r)) (.fill #js {:color c :alpha (if open? 0.18 0.06)}))
+    (doseq [[n k dir] [[16 1.0 1] [10 0.6 -1]]]
+      (dotimes [i n]
+        (let [a (+ (if open? (* dir 1.6 t) 0) (* i (/ (* 2 js/Math.PI) n)))
+              rr (* r k (if open? (+ 0.85 (* 0.1 (js/Math.sin (+ (* 3 t) i)))) 0.85))]
+          (-> g (.rect (- (+ cx (* rr (js/Math.cos a))) px) (- (+ cy (* rr (js/Math.sin a))) px) (* 2 px) (* 2 px))
+              (.fill #js {:color c :alpha (if (even? i) 1 0.55)})))))
     (when-not open?
       (-> g (.rect (- cx r) (- cy px) (* 2 r) (* 2 px)) (.fill #js {:color 0xff4a3a :alpha 0.85})))
     (when state
@@ -493,9 +500,10 @@
             (when (piloted? flags)
               ;; Driven: a ring, and a diamond over the dot.
               (let [pulse (+ 0.6 (* 0.4 (js/Math.sin (* 5 ts))))
-                    d (* 2 s) dy (- sy (* 3.5 s))]
+                    u (max s (/ 3 zoom))
+                    d (* 2 u) dy (- sy (* 4 u))]
                 (draw-trail! under (get @!trails id) t ww wh px)
-                (-> over (.circle sx sy (* 3 s)) (.stroke #js {:width (* 1.5 px) :color pilot-colour :alpha pulse}))
+                (-> over (.circle sx sy (* 3 u)) (.stroke #js {:width (/ 2 zoom) :color pilot-colour :alpha pulse}))
                 (-> over (.moveTo sx (- dy d)) (.lineTo (+ sx d) dy) (.lineTo sx (+ dy d)) (.lineTo (- sx d) dy)
                     (.closePath) (.fill #js {:color pilot-colour :alpha 0.95})))))
           (let [state  (if (and (pos? (bit-and flags 4)) (not= 1 (bit-and flags 3))) :latent (flag-state flags))
@@ -541,9 +549,10 @@
                     (vswap! li inc)
                     (when (not= nm (.-text tx)) (set! (.-text tx) nm))
                     (set! (.-visible tx) true)
-                    (.set (.-scale tx) (/ px 4) (/ px 4))
+                    ;; About 15 screen pixels tall at any zoom.
+                    (.set (.-scale tx) (/ 0.6 zoom) (/ 0.6 zoom))
                     (set! (.-x tx) sx)
-                    (set! (.-y tx) (- sy (* 0.62 h) (* 3 px)))))))
+                    (set! (.-y tx) (- sy (* 0.75 h) (/ 4 zoom)))))))
             (when (piloted? flags)
               (let [ax (* px (js/Math.round (/ sx px)))
                     ay (- (* px (js/Math.round (/ (+ sy bob) px))) (* 0.52 h))

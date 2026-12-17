@@ -138,6 +138,9 @@
                     :zoom (:zoom @!view)
                     ;; Which world's battle the page shows.
                     :env (:env @battlefield/!field)
+                    ;; How many builds and gates it draws.
+                    :builds (count (:builds @battlefield/!field))
+                    :gates (count (:gates @battlefield/!field))
                     ;; Fog of war: how many cells are dark, out of how many
                     ;; (nil when this page plays no side).
                     :fog (when-let [f (:fog @battlefield/!field)]
