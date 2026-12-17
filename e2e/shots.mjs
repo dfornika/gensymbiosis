@@ -62,7 +62,12 @@ try {
   await page.waitForTimeout(25000);
   await shot('01-canvas-home', 'the canvas on home, with the Environments panel');
   try {
-    await page.getByTestId('squad-pick').click();
+    // Your robots may be off screen for a moment: try for a while.
+    for (let i = 0; i < 15; i++) {
+      await page.getByTestId('squad-pick').click();
+      if (await page.getByTestId('squad-count').isVisible()) break;
+      await page.waitForTimeout(1000);
+    }
     await page.getByTestId('squad-count').waitFor({ timeout: 3000 });
     await page.locator('[data-mode="swarm"]').click();
     await page.waitForTimeout(2500);
