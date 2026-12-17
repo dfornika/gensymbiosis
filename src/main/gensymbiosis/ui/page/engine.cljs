@@ -182,6 +182,33 @@
     (let [mode (:mode @!squad)]
       (order! (if (= mode :hunt) :guard mode) [(/ x width) (/ y height)]))))
 
+;; Building (gensymbiosis.battle/build): what a tap builds on your own
+;; world, if anything (:turret :wall or :remove), and what the server
+;; last said ({:ok :error}).
+(defonce !build (atom {:tool nil}))
+
+(def build-costs
+  "Energy each build costs (gensymbiosis.battle/build-kinds)."
+  {:turret 40 :wall 12})
+
+(defn own-world?
+  "Is this page looking at its side's own world?"
+  []
+  (let [side (:side @!side)]
+    (and side (= side (shown-env)))))
+
+(defn build-at!
+  "A tap at world point `at` with a build tool picked: build there, or
+  take down your nearest build. True if it did anything."
+  [{:keys [x y width height]}]
+  (when-let [tool (and (own-world?) (:tool @!build))]
+    (let [fx (/ x width) fy (/ y height)]
+      (if (= tool :remove)
+        (when-let [id (battlefield/own-build-near (side-index) fx fy)]
+          (link! :unbuild id)
+          true)
+        (do (link! :build tool fx fy) true)))))
+
 ;; ---------------------------------------------------------------------------
 ;; Motes
 ;;

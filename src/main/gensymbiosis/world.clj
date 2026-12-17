@@ -1320,6 +1320,22 @@
     (swap! (:state w) (fn [s] (let [[s k] (battle/order s ids faction mode to)] (vreset! n k) s)))
     @n))
 
+(defn build!
+  "Side `faction` builds a `kind` (:turret or :wall) at x, y (0-1) here,
+  paid with its robots' energy (gensymbiosis.battle/build). Returns nil,
+  or why not."
+  [w faction kind x y]
+  (let [why (volatile! nil)]
+    (swap! (:state w) (fn [s] (let [[s r] (battle/build s faction kind [x y])] (vreset! why r) s)))
+    @why))
+
+(defn unbuild!
+  "Side `faction` takes down its build `id` here."
+  [w faction id]
+  (when (string? id)
+    (swap! (:state w) battle/unbuild faction id)
+    nil))
+
 (defn take-departures!
   "The robots that walked through a gate since last time, taken out."
   [w]
@@ -1797,7 +1813,7 @@
                     (recur (cond-> more (get-in s [:lineage p :parent]) (conj (get-in s [:lineage p :parent])))
                            (conj seen p)))
                   seen))]
-    (-> (select-keys s [:tick :next :params :quiet :macros :dreams :shed])
+    (-> (select-keys s [:tick :next :params :quiet :macros :dreams :shed :builds :next-build])
         (assoc :hosts (update-vals (:hosts s) #(dissoc % :proteins :traits :expressing))
                :viruses (update-vals (:viruses s) #(dissoc % :proteins :traits)))
         (assoc :lineage (select-keys (:lineage s) (into keep (map :id alive)))))))

@@ -59,6 +59,7 @@
               (let [^longs last (or (get fog side)
                                     (doto (long-array (* cols rows)) (java.util.Arrays/fill -1)))]
                 (doseq [h (get by side)] (mark! last size frame (:pos h)))
+                (doseq [b (vals (:builds s)) :when (= side (:faction b))] (mark! last size frame (:pos b)))
                 (when (= side own) (mark! last size frame (battle/home-spot s own)))
                 (assoc fog side last)))
             fog sides)))
@@ -102,4 +103,6 @@
                          robots)
            :shots  (filterv (fn [[x1 y1 x2 y2]] (or (seen-at? v x1 y1) (seen-at? v x2 y2))) (:shots snap))
            :sparks (filterv (fn [[x y]] (seen-at? v x y)) (:sparks snap))
-           :wrecks (filterv (fn [[x y]] (seen-at? v x y)) (:wrecks snap)))))
+           :wrecks (filterv (fn [[x y]] (seen-at? v x y)) (:wrecks snap))
+           :builds (filterv (fn [[_ x y _ f]] (or (= side f) (seen-at? v x y))) (:builds snap))
+           :energy (select-keys (:energy snap) [side]))))

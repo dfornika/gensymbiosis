@@ -404,6 +404,15 @@
           (send-text ws2 {:type "order" :ids [] :mode "hold"})
           (is (re-find #"side" (:message (next-message q2 #(= "error" (:type %)))))
               "a page on no side can't give orders"))
+        (testing "a player builds only on their own side's world"
+          (send-text ws {:type "build" :kind "turret" :x 0.5 :y 0.5})
+          (let [m (next-message q #(= "built" (:type %)))]
+            (is (false? (:ok m)))
+            (is (= "world" (:why m)) "this page looks at home; its side is the marsh"))
+          (send-text ws {:type "build" :kind "moat" :x 0.5 :y 0.5})
+          (is (re-find #"can't build" (:message (next-message q #(= "error" (:type %))))))
+          (send-text ws2 {:type "build" :kind "wall" :x 0.5 :y 0.5})
+          (is (re-find #"side" (:message (next-message q2 #(= "error" (:type %)))))))
         (testing "changing portals needs the token"
           (send-text ws {:type "portal-add" :kind "grow"})
           (is (next-message q #(= "error" (:type %)))))
