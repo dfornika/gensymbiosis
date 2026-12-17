@@ -217,6 +217,21 @@
          :enemy   enemy
          :enemy-d ed}))))
 
+(defn- fronts
+  "Where each faction here is, on average: {faction [x y]}."
+  [hosts]
+  (into {} (for [[f hs] (group-by :faction hosts)
+                 :let [n (count hs)]]
+             [f [(/ (reduce + (map (comp first :pos) hs)) n) (/ (reduce + (map (comp second :pos) hs)) n)]])))
+
+(defn- nearest-front [s h]
+  (let [p (:pos h)]
+    (->> (::fronts s)
+         (remove (fn [[f _]] (= f (:faction h))))
+         (map second)
+         (sort-by #(dist p %))
+         first)))
+
 (defn- wants
   "Where `h` would like to go, as a vector: its flock, the enemy, the food,
   the gate."
@@ -236,7 +251,15 @@
              (not armed?)  (scale (towards (:pos enemy) p) 1.5)
              (pos? lasers) (scale (towards p (:pos enemy)) (if (> enemy-d (* 0.7 range)) 1.2 -0.6))
              :else         (scale (towards p (:pos enemy)) 1.6)))
-      hungry?   (add (scale (towards p (food-spot s)) 0.6)))))
+      hungry?   (add (scale (towards p (food-spot s)) 0.6))
+      ;; Armed robots with nobody in sight go looking: toward the middle
+      ;; of the nearest other faction here.
+      (and armed? (not (:exit h)) (or (nil? enemy) (>= enemy-d sense)))
+      (add (if-let [front (nearest-front s h)] (scale (towards p front) 0.7) [0.0 0.0]))
+      ;; Invaders with nobody to fight push on toward the middle.
+      (and (not= (:faction h) (:faction s "home")) (not (:exit h))
+           (or (nil? enemy) (>= enemy-d sense)))
+      (add (scale (towards p (home-spot s (:faction s "home"))) 0.4)))))
 
 (defn- move
   "`h` a step on, dt seconds, steering towards what it wants."
@@ -301,6 +324,7 @@
         dt    (/ (:move-ms p 100) 1000.0)
         hosts (mapv #(place s %) (vals (:hosts s)))
         g     (grid hosts)
+        s     (assoc s ::fronts (fronts hosts))
         kits  (mapv kit-of hosts)
         seen  (mapv (fn [h] (scan h (around g h))) hosts)
         acts  (mapv (fn [h kit sn] [(move s h kit sn dt) (attacks s h kit sn)]) hosts kits seen)
@@ -342,7 +366,8 @@
     (-> s
         (update :frame (fnil inc 0))
         (update-in [:events :shots] (fnil into []) (map (fn [[a b]] (into a b))) shots)
-        (update-in [:events :sparks] (fnil into []) sparks))))
+        (update-in [:events :sparks] (fnil into []) sparks)
+        (dissoc ::fronts))))
 
 (defn take-departures
   "-> [s robots that went through a gate]"
