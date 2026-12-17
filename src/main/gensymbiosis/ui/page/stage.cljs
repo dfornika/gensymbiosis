@@ -222,6 +222,8 @@
     (when (not= want (.-resolution r))
       (.resize r w h want))))
 
+(declare draw-box!)
+
 (defn- tick! [^js ticker]
   (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front ^js bf-under ^js bf-layer ^js bf-over ^js fog]} @!pixi
         [w h]  (size)
@@ -248,6 +250,7 @@
       (draw-sprites! front (remove #(= :back (:layer %)) sprites) px)
       (battlefield/draw! bf-under bf-layer bf-over {:ww ww :wh wh :px px :zoom (:zoom view)})
       (battlefield/draw-fog! fog ww wh)
+      (draw-box! hud)
       ;; The motes' bounces used to sing here; the battle's own sounds
       ;; (gensymbiosis.ui.page.sound/battle-sounds!) took their place.
       (reset! !drawn (count shapes)))))
@@ -276,6 +279,19 @@
   (let [[[x1 y1] [x2 y2]] (vals ps)]
     {:dist (js/Math.hypot (- x2 x1) (- y2 y1)) :mid [(/ (+ x1 x2) 2) (/ (+ y1 y2) 2)]}))
 
+(def long-press-ms
+  "How long a finger held still on the ground starts a box to pick robots."
+  450)
+
+(defn- draw-box!
+  "The box being dragged to pick robots, in screen pixels, on the hud."
+  [^js hud]
+  (when-let [{:keys [box?] [x0 y0] :from [x1 y1] :to} @!press]
+    (when box?
+      (let [x (min x0 x1) y (min y0 y1) w (js/Math.abs (- x1 x0)) h (js/Math.abs (- y1 y0))]
+        (-> hud (.rect x y (max 2 w) (max 2 h)) (.fill #js {:color 0xfff6a0 :alpha 0.12}))
+        (-> hud (.rect x y (max 2 w) (max 2 h)) (.stroke #js {:width 1.5 :color 0xfff6a0 :alpha 0.9}))))))
+
 (defn- on-pointer-down
   "On a portal's ring: drag it. On a robot: open its profile. Anywhere
   else: pan by dragging, or a burst of motes on a click. Two fingers
@@ -288,7 +304,18 @@
           (reset! !pinch (assoc (two-fingers ps) :zoom (:zoom @!view))))
       (when-let [at (->world sp)]
         (when-not (or (engine/grab! at) (engine/pick-robot! at))
-          (reset! !press {:from sp :view (when-let [s (size)] (fit-view @!view s)) :moved? false}))))))
+          (let [box? (and (engine/side-index) (.-shiftKey e))]
+            (reset! !press {:from sp :to sp :view (when-let [s (size)] (fit-view @!view s))
+                            :moved? false :box? box? :at (js/performance.now)})
+            ;; Held still for a moment, on your side: drag a box to pick
+            ;; your robots.
+            (when (and (engine/side-index) (not box?))
+              (let [press @!press]
+                (js/setTimeout (fn []
+                                 (when (and (= (:at press) (:at @!press)) (not (:moved? @!press)))
+                                   (swap! !press assoc :box? true)
+                                   (when (exists? js/navigator.vibrate) (js/navigator.vibrate 15))))
+                               long-press-ms)))))))))
 
 (defn- on-pointer-move [^js e]
   (let [sp (screen-point e)
@@ -308,6 +335,9 @@
             want (* (:zoom @!pinch) (/ dist (max 1 (:dist @!pinch))))]
         (when-let [s (size)] (zoom-at! (first mid) (second mid) (/ want zoom) s)))
 
+      (:box? @!press)
+      (swap! !press assoc :to sp)
+
       @!press
       (let [{[fx fy] :from v :view moved? :moved?} @!press
             [x y] sp
@@ -322,11 +352,25 @@
   (when (< (count @!pointers) 2) (reset! !pinch nil))
   (engine/drop!)
   (engine/put-down!)
-  (when-let [{:keys [from moved?]} @!press]
+  (when-let [{:keys [from to moved? box?]} @!press]
     (reset! !press nil)
-    (when-not moved?
-      (when (some-> (->world from) engine/tap!)
-        (sound/sfx! :chirp)))))
+    (cond
+      box?
+      (when-let [[a b] (some-> (->world from) (vector (->world to)))]
+        (when b (engine/select-in! a b)))
+
+      (not moved?)
+      (when-let [at (->world from)]
+        (cond
+          (engine/send-to! at) (sound/sfx! :chirp)
+          (engine/tap! at)     (sound/sfx! :chirp))))))
+
+(defn select-in-view!
+  "Pick every robot of your side that's on screen. Returns how many."
+  []
+  (when-let [[w h] (size)]
+    (when-let [[a b] [(->world [0 0]) (->world [w h])]]
+      (when (and a b) (engine/select-in! a b)))))
 
 (defn- on-wheel [^js e]
   (.preventDefault e)

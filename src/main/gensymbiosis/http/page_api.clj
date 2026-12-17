@@ -38,6 +38,10 @@
         play for that world's faction (gensymbiosis.sides); every page is
         told {\"type\": \"side\", \"side\", \"can\", \"sides\": [{\"id\", \"players\"}], \"suggest\"}
         on connect and whenever anyone changes side
+    {\"type\": \"order\", \"ids\": [\"h12\"], \"mode\": \"guard\", \"x\": 0.4, \"y\": 0.6}
+        robots of your side, in the world this page looks at, hold, guard,
+        swarm or hunt (gensymbiosis.battle/modes), or are let go (\"free\");
+        x and y, the spot, are optional. Answered {\"type\": \"ordered\", \"n\"}
   and, with the token first:
     {\"type\": \"auth\", \"token\": \"...\"}
     {\"type\": \"eval\", \"id\": n, \"code\": \"...\"}   Clojure for the server to eval
@@ -295,6 +299,24 @@
                         (let [r (sides/pick! sd @player (:pick msg) (sides/choices (some-> es envs/ids)))]
                           (when (:error r) (refuse (:error r)))))))
 
+           "order"
+           (limited (fn []
+                      (let [side (when (and sd @player) (sides/side-of sd @player))
+                            w    (and es (envs/world-of es (looking)))
+                            mode (when (string? (:mode msg)) (keyword (:mode msg)))
+                            {:keys [x y]} msg]
+                        (cond
+                          (nil? side) (refuse "pick a side first")
+                          (nil? w) (refuse "no world to order robots in")
+                          (not (sequential? (:ids msg))) (refuse "ids should be a list of robot ids")
+                          (not (or (= mode :free) (battle/modes mode))) (refuse (str "no mode " (pr-str (:mode msg))))
+                          (and (some? x) (not (and (number? x) (number? y) (<= 0 x 1) (<= 0 y 1))))
+                          (refuse "x and y should be numbers from 0 to 1")
+                          :else
+                          (send-json! socket {:type "ordered"
+                                              :n (world/order! w (:ids msg) side (when-not (= mode :free) mode)
+                                                               (when (number? x) [(double x) (double y)]))})))))
+
            "portal-add"
            (gated (fn []
                     (if (string? (:portal msg))
@@ -323,7 +345,7 @@
                       (refuse "no environments on this server")
                       (answer (envs/set-canvas! es (:env msg))))))
 
-           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, view, card, hello, side, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
+           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, view, card, hello, side, order, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
 
      :on-close
      (fn [socket _ _]

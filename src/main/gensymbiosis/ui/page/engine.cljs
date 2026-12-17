@@ -8,7 +8,8 @@
   to draw. A mote that flies into a portal's mouth goes to the server
   (in small batches) and comes out of the portal's far side in every open
   page, changed by the portal's code on the server."
-  (:require [gensymbiosis.life.station :as station]
+  (:require [gensymbiosis.life.places :as places]
+            [gensymbiosis.life.station :as station]
             [gensymbiosis.ui.page.art :as art :refer [hsl]]
             [gensymbiosis.ui.page.battlefield :as battlefield]))
 
@@ -142,6 +143,44 @@
   [id]
   (link! :side id)
   (look-at! id))
+
+;; Orders: the mode the picked robots were last given, and how many took
+;; the last order ({:mode kw :took n}).
+(defonce !squad (atom {:mode :guard}))
+
+(defn side-index
+  "Your side's faction number (gensymbiosis.battle/faction-index), or nil."
+  []
+  (when-let [side (:side @!side)]
+    (let [i (.indexOf (clj->js places/ids) side)] (when-not (neg? i) i))))
+
+(defn select-in!
+  "Pick your robots inside the box between world points a and b (pixels,
+  as the stage gives them). Returns how many."
+  [a b]
+  (when-let [i (side-index)]
+    (let [box [(/ (:x a) (:width a)) (/ (:y a) (:height a)) (/ (:x b) (:width b)) (/ (:y b) (:height b))]]
+      (count (reset! battlefield/!selected (battlefield/mine-in i box))))))
+
+(defn order!
+  "Give the picked robots an order: `mode` (:hold :guard :swarm :hunt, or
+  :free to let them go), at the spot [x y] (0-1) or where they are."
+  ([mode] (order! mode (when (= mode :swarm) (battlefield/middle-of @battlefield/!selected))))
+  ([mode [x y :as spot]]
+   (let [ids @battlefield/!selected]
+     (when (seq ids)
+       (when-not (= mode :free) (swap! !squad assoc :mode mode))
+       (link! :order (vec ids) mode (when spot x) (when spot y))
+       (when (= mode :free) (reset! battlefield/!selected #{}))
+       true))))
+
+(defn send-to!
+  "A tap at world point `at` with robots picked: send them there, in the
+  last mode given (hunters go and guard it). True if they were sent."
+  [{:keys [x y width height]}]
+  (when (seq @battlefield/!selected)
+    (let [mode (:mode @!squad)]
+      (order! (if (= mode :hunt) :guard mode) [(/ x width) (/ y height)]))))
 
 ;; ---------------------------------------------------------------------------
 ;; Motes

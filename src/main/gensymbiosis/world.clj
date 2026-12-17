@@ -1306,6 +1306,20 @@
     (swap! (:state w) battle/carry id x y drop?)
     nil))
 
+(def max-ordered
+  "The most robots one order can reach."
+  80)
+
+(defn order!
+  "Robots `ids` of this world that belong to `faction` get an order
+  (gensymbiosis.battle/order): `mode` one of battle/modes or nil to let
+  them go, `to` [x y] (0-1) or nil. Returns how many took it."
+  [w ids faction mode to]
+  (let [ids (->> ids (filter string?) (take max-ordered))
+        n   (volatile! 0)]
+    (swap! (:state w) (fn [s] (let [[s k] (battle/order s ids faction mode to)] (vreset! n k) s)))
+    @n))
+
 (defn take-departures!
   "The robots that walked through a gate since last time, taken out."
   [w]
