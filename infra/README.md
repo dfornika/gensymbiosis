@@ -108,6 +108,29 @@ The account and region come from your AWS CLI credentials and profile
 
 ## Deploying
 
+### The short way
+
+Once the placeholder is up and your settings are in `cdk.context.json`,
+`app.sh` does the app stack's whole round:
+
+```sh
+cd infra
+./app.sh up       # deploy, load the Google secret if it's new, wait, check /health
+./app.sh status   # stack, outputs, running task, whether the secret is loaded, health
+./app.sh down     # destroy; the placeholder takes over, the file system is kept
+```
+
+`up` reads the Google client secret from `google-client-secret.txt` at the
+repo root (or `GOOGLE_CLIENT_SECRET_FILE`), and only when the stack has just
+made its secret, so the file is needed after a fresh deploy but not for a
+redeploy. Extra options go through to `cdk deploy` or `cdk destroy`
+(`./app.sh down -f` skips the question). If the file wasn't there, put it
+there and run `./app.sh secret`.
+
+The steps it runs are below.
+
+### Step by step
+
 ```sh
 cd infra
 npm ci

@@ -28,3 +28,6 @@ node_modules/
 # Built by shadow-cljs into the server's resources
 /resources/public/ui/js/
 accounts.edn
+
+# The Google OAuth client secret infra/app.sh loads; never commit it.
+google-client-secret.txt
