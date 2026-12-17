@@ -213,7 +213,7 @@ try {
       console.log('robot click debug', JSON.stringify(d), JSON.stringify(box));
     }
     check(await card.isVisible(), 'clicking a robot opens its profile');
-    const name = await card.getByRole('heading').textContent();
+    const name = await card.getByRole('heading', { level: 2 }).textContent();
     check(/^[A-Z][a-z]+$/.test(name), `and it has a name (${name})`);
     await card.getByRole('button', { name: 'Rename' }).click();
     await card.getByLabel('New name').fill('Biscuit');
