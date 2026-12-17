@@ -72,6 +72,8 @@
                                   (transient {}) (partition 4 flat)))
                    ls    (reduce (fn [ls l] (assoc ls (:id l) l)) (:looks f) looks)]
                (assoc f :robots next :at t :every every :gates gates
+                      :builds (mapv as-vec (as-vec (get m "builds")))
+                      :energy (get m "energy")
                       :fog (get m "fog") :cols (get m "cols") :rows (get m "rows")
                       :looks (select-keys ls (keys next))))))
     ;; Picked robots that are gone (or out of sight) are no longer picked.
@@ -278,6 +280,52 @@
 ;; the string it was last drawn from.
 (defonce ^:private !fog (atom nil))
 
+(defn own-build-near
+  "The id of side `fi`'s build nearest x, y (0-1), if one is close."
+  [fi x y]
+  (some->> (:builds @!field)
+           (filter (fn [[_ _ _ _ f]] (= f fi)))
+           (map (fn [[n bx by]] [n (js/Math.hypot (* 1.5 (- x (/ bx 1000))) (- y (/ by 1000)))]))
+           (filter #(< (second %) 0.05))
+           (sort-by second)
+           ffirst
+           (str "b")))
+
+(defn energy-here
+  "What side `fi`'s robots here could spend on building, as the server
+  last said."
+  [fi]
+  (let [e (:energy @!field)]
+    (when (and fi e) (get e (str fi)))))
+
+(defn- draw-build!
+  "A turret or a wall of faction `fi`, at x, y (0-1), worn down to
+  health 0-3."
+  [^js g [_ x y kind fi health] ts ww wh px]
+  (let [sx (* x ww) sy (* y wh)
+        c  (faction-colour fi)]
+    (if (= 1 kind)
+      ;; A wall: a block of stone with its side's stripe.
+      (let [s (* 5 px)]
+        (-> g (.rect (- sx s) (- sy s) (* 2 s) (* 2 s)) (.fill #js {:color 0x5a5c66}))
+        (-> g (.rect (- sx s) (- sy s) (* 2 s) (* 2 px)) (.fill #js {:color 0x8a8c96}))
+        (-> g (.rect (- sx s) (+ sy (- s (* 2 px))) (* 2 s) (* 2 px)) (.fill #js {:color c :alpha 0.9}))
+        (when (< health 2)
+          (-> g (.moveTo (- sx (* 2 px)) (- sy s)) (.lineTo (+ sx px) sy) (.lineTo (- sx px) (+ sy (* 2 px)))
+              (.stroke #js {:width px :color 0x2a2a30}))))
+      ;; A turret: a base, a dome in its side's colour, a blinking light.
+      (let [s (* 4 px)]
+        (-> g (.rect (- sx (* 1.25 s)) (- sy (* 0.25 s)) (* 2.5 s) (* 1.5 s)) (.fill #js {:color 0x3a3c46}))
+        (-> g (.circle sx (- sy (* 0.25 s)) s) (.fill #js {:color c}))
+        (-> g (.rect (- sx (* 0.5 px)) (- sy (* 2 s)) px (* 1.5 s)) (.fill #js {:color 0xd8dae0}))
+        (-> g (.rect (- sx px) (- sy (* 2.2 s)) (* 2 px) (* 2 px))
+            (.fill #js {:color (if (< (mod ts 1.2) 0.3) 0xff4040 0x401010)}))))
+    (when (< health 3)
+      (let [w (* 10 px)]
+        (-> g (.rect (- sx (* 0.5 w)) (+ sy (* 6 px)) w px) (.fill #js {:color 0x300000 :alpha 0.8}))
+        (-> g (.rect (- sx (* 0.5 w)) (+ sy (* 6 px)) (* w (/ (inc health) 4)) px)
+            (.fill #js {:color (if (< health 2) 0xff4a3a 0xffc040)}))))))
+
 (defn draw-fog!
   "The fog of war over the world (sprite `s`, ww by wh pixels): a canvas a
   pixel per cell, stretched smoothly so the edges are soft. Hidden when
@@ -337,6 +385,8 @@
       (draw-gate! under p (get ids gid 6) ts ww wh px))
     (doseq [w (:wrecks fx)]
       (draw-wreck! under w t ww wh px))
+    (doseq [b (:builds f)]
+      (draw-build! under b ts ww wh px))
     (doseq [[id r] (:robots f)]
       (let [[x y] (where-now id r f t)
             flags (:flags r)

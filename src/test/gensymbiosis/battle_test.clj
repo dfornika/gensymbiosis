@@ -211,3 +211,52 @@
             x-of     #(first (get-in (steps % 30) [:hosts "h1" :pos]))]
         (is (> (x-of hunt) 0.3))
         (is (< (x-of hold) 0.25))))))
+
+(deftest a-side-builds-turrets-and-walls-at-home
+  (let [s0    (assoc (world/seeded) :faction "marsh" :hosts {} :gates [])
+        rich  (fn [id pos e] (assoc (with-parts (world/seeded) [:wheel] "marsh" pos) :id id :energy e))
+        s     (-> s0
+                  (assoc-in [:hosts "h1"] (rich "h1" [0.2 0.5] 30.0))
+                  (assoc-in [:hosts "h2"] (rich "h2" [0.25 0.5] 25.0)))]
+    (testing "paid with the side's robots' energy, the richest first, each keeping a little"
+      (is (= 51.0 (battle/energy-of s "marsh")))
+      (let [[s' why] (battle/build s "marsh" :turret [0.5 0.3])]
+        (is (nil? why))
+        (is (= 1 (count (:builds s'))))
+        (is (= :turret (:kind (first (vals (:builds s'))))))
+        (is (= 11.0 (battle/energy-of s' "marsh")))
+        (is (= 2.0 (get-in s' [:hosts "h1" :energy])) "the richest pays first, down to what it keeps")))
+    (testing "refused: too poor, someone else's world, on top of another build"
+      (is (= "energy" (second (battle/build (assoc-in s [:hosts "h2" :energy] 2.0) "marsh" :turret [0.5 0.3]))))
+      (is (= "world" (second (battle/build s "dunes" :wall [0.5 0.3]))))
+      (is (= "kind" (second (battle/build s "marsh" :moat [0.5 0.3]))))
+      (let [[s' _] (battle/build s "marsh" :wall [0.5 0.3])]
+        (is (= "taken" (second (battle/build s' "marsh" :wall [0.501 0.301]))))))
+    (testing "a turret shoots an enemy robot that comes in range, and kills it in time"
+      (let [[s _] (battle/build s "marsh" :turret [0.5 0.5])
+            them  (assoc (with-parts (world/seeded) [] "dunes" [0.6 0.5]) :id "h9" :energy 30.0)
+            s     (assoc-in s [:hosts "h9"] them)
+            end   (steps s 120)]
+        (is (nil? (get-in end [:hosts "h9"])))
+        (is (some #(re-find #"marsh turret" (second %)) (:buried end)))))
+    (testing "enemy robots attack builds when there's nobody to fight"
+      (let [[s _] (battle/build s "marsh" :wall [0.5 0.5])
+            s     (-> s (update :hosts dissoc "h1" "h2") (assoc-in [:builds "b1" :hp] 10.0))
+            them  (assoc (with-parts (world/seeded) [:dish :dish :wheel] "dunes" [0.62 0.5]) :id "h9" :energy 30.0)
+            end   (steps (assoc-in s [:hosts "h9"] them) 100)]
+        (is (empty? (:builds end)) "worn down and gone")))
+    (testing "a wall stops robots walking through it"
+      (let [[s _] (battle/build s "marsh" :wall [0.5 0.5])
+            inside? (fn [s] (some (fn [h] (< (Math/hypot (* battle/aspect (- (first (:pos h)) 0.5)) (- (second (:pos h)) 0.5)) 0.02))
+                                  (vals (:hosts s))))
+            [s _] (battle/order s ["h1" "h2"] "marsh" :hold [0.8 0.5])]
+        (is (not-any? inside? (take 60 (iterate #(battle/step % bury) s))))))
+    (testing "taken down by its own side only"
+      (let [[s _] (battle/build s "marsh" :wall [0.5 0.5])]
+        (is (= 1 (count (:builds (battle/unbuild s "dunes" "b1")))))
+        (is (empty? (:builds (battle/unbuild s "marsh" "b1"))))))
+    (testing "the pages get builds and how much each side could spend"
+      (let [[s _] (battle/build s "marsh" :wall [0.5 0.5])
+            snap  (battle/snapshot s [])]
+        (is (= [[1 500 500 1 1 3]] (:builds snap)))
+        (is (= {1 39} (:energy snap)))))))

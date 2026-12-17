@@ -42,6 +42,11 @@
         robots of your side, in the world this page looks at, hold, guard,
         swarm or hunt (gensymbiosis.battle/modes), or are let go (\"free\");
         x and y, the spot, are optional. Answered {\"type\": \"ordered\", \"n\"}
+    {\"type\": \"build\", \"kind\": \"turret\", \"x\": 0.4, \"y\": 0.6}
+        a turret or a wall on your side's own world, paid with your robots'
+        energy there (gensymbiosis.battle/build). Answered
+        {\"type\": \"built\", \"ok\", \"kind\"} or {\"type\": \"built\", \"ok\": false, \"why\", \"error\"}
+    {\"type\": \"unbuild\", \"id\": \"b3\"}  take one of your side's builds down
   and, with the token first:
     {\"type\": \"auth\", \"token\": \"...\"}
     {\"type\": \"eval\", \"id\": n, \"code\": \"...\"}   Clojure for the server to eval
@@ -149,6 +154,15 @@
      :can     (boolean player)
      :sides   (mapv (fn [id] {:id id :players (get n id 0)}) offer)
      :suggest (sides/suggest sd offer)}))
+
+(def ^:private build-refusals
+  "What a page says when a build is refused (gensymbiosis.battle/build)."
+  {"world"  "You can only build on your own world."
+   "full"   "There's no room for more of those here."
+   "place"  "You can't build there."
+   "gate"   "Too close to a gate."
+   "taken"  "Something's already built there."
+   "energy" "Your robots here don't have enough energy for that yet."})
 
 (defn ws-listener
   "A Ring WebSocket listener for one page. `sub` is the signed-in
@@ -317,6 +331,31 @@
                                               :n (world/order! w (:ids msg) side (when-not (= mode :free) mode)
                                                                (when (number? x) [(double x) (double y)]))})))))
 
+           "build"
+           (limited (fn []
+                      (let [side (when (and sd @player) (sides/side-of sd @player))
+                            w    (and es (envs/world-of es (looking)))
+                            kind (when (string? (:kind msg)) (keyword (:kind msg)))
+                            {:keys [x y]} msg]
+                        (cond
+                          (nil? side) (refuse "pick a side first")
+                          (nil? w) (refuse "no world to build in")
+                          (not (battle/build-kinds kind)) (refuse (str "can't build " (pr-str (:kind msg))))
+                          (not (and (number? x) (number? y) (<= 0 x 1) (<= 0 y 1)))
+                          (refuse "x and y should be numbers from 0 to 1")
+                          :else
+                          (if-let [why (world/build! w side kind (double x) (double y))]
+                            (send-json! socket {:type "built" :ok false :why why
+                                                :error (build-refusals why why)})
+                            (send-json! socket {:type "built" :ok true :kind (name kind)}))))))
+
+           "unbuild"
+           (limited (fn []
+                      (let [side (when (and sd @player) (sides/side-of sd @player))
+                            w    (and es (envs/world-of es (looking)))]
+                        (when (and side w)
+                          (world/unbuild! w side (:id msg))))))
+
            "portal-add"
            (gated (fn []
                     (if (string? (:portal msg))
@@ -345,7 +384,7 @@
                       (refuse "no environments on this server")
                       (answer (envs/set-canvas! es (:env msg))))))
 
-           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, view, card, hello, side, order, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
+           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, view, card, hello, side, order, build, unbuild, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
 
      :on-close
      (fn [socket _ _]

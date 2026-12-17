@@ -362,6 +362,7 @@
       (not moved?)
       (when-let [at (->world from)]
         (cond
+          (engine/build-at! at) (sound/sfx! :chirp)
           (engine/send-to! at) (sound/sfx! :chirp)
           (engine/tap! at)     (sound/sfx! :chirp))))))
 

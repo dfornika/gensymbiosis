@@ -55,6 +55,7 @@
                          (sound/play! (cues/cues old new)))
         "view"    nil
         "ordered" (swap! engine/!squad assoc :took (get m "n"))
+        "built"   (swap! engine/!build assoc :ok (true? (get m "ok")) :error (get m "error") :at (js/Date.now))
         "side"    (reset! engine/!side {:side    (get m "side")
                                         :can     (true? (get m "can"))
                                         :sides   (mapv (fn [x] {:id (get x "id") :players (get x "players")})
@@ -135,6 +136,16 @@
   (send-json! (cond-> {:type "order" :ids ids :mode (name mode)}
                 (number? x) (assoc :x x :y y))))
 
+(defn- build!
+  "Build a `kind` (keyword) at x, y on your own world."
+  [kind x y]
+  (send-json! {:type "build" :kind (name kind) :x x :y y}))
+
+(defn- unbuild!
+  "Take down your build `id`."
+  [id]
+  (send-json! {:type "unbuild" :id id}))
+
 (defn update-portal!
   "Move portal `id` on the server: {:x :y :ox :oy} (token only)."
   [id changes]
@@ -152,4 +163,5 @@
   []
   (reset! engine/!link {:through through! :portal-update update-portal! :carry carry!
                         :view look!
-                        :card ask-card! :side pick-side! :order order!}))
+                        :card ask-card! :side pick-side! :order order!
+                        :build build! :unbuild unbuild!}))

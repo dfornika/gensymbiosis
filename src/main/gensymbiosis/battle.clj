@@ -23,6 +23,11 @@
   world/infect), so a sick robot can lose its dish and stop firing until
   it recovers and the viral bytes are cut out.
 
+  Builds: a side can build turrets and walls on its own world, paid
+  with its robots' energy there (`build`). Turrets shoot at enemy robots
+  in range; walls stop robots and lasers. Enemy robots that find a build
+  with nothing better to fight attack it.
+
   A robot shot to nothing leaves a wreck and gives its killer some energy.
   Gates lead to the other worlds this one links to: a robot picked to
   leave (`send-off`) walks to the gate and goes through (:departures).
@@ -176,13 +181,35 @@
                                :else (conj! acc o)))
                        acc (get g [(+ cx dx) (+ cy dy)])))))))
 
+(declare build-kinds)
+
+(defn- off-segment
+  "How far point p is from the segment a-b, in heights."
+  [p a b]
+  (let [k  *size*
+        [px py] p [ax ay] a [bx by] b
+        px (* k aspect px) py (* k py) ax (* k aspect ax) ay (* k ay) bx (* k aspect bx) by (* k by)
+        dx (- bx ax) dy (- by ay)
+        l2 (+ (* dx dx) (* dy dy))
+        t  (if (< l2 1e-12) 0.0 (max 0.0 (min 1.0 (/ (+ (* (- px ax) dx) (* (- py ay) dy)) l2))))]
+    (Math/hypot (- px (+ ax (* t dx))) (- py (+ ay (* t dy))))))
+
 (defn- clear-line?
-  "On the station, no wall between a and b (a few points along the line)."
-  [s a b]
-  (or (not (station? s))
-      (every? (fn [f] (let [[x1 y1] a [x2 y2] b]
-                        (station/walkable? (+ x1 (* f (- x2 x1))) (+ y1 (* f (- y2 y1))))))
-              [0.25 0.5 0.75])))
+  "No wall between a and b: on the station, the station's walls (a few
+  points along the line); anywhere, the walls a side built, but for
+  `except` (the build being shot at)."
+  ([s a b] (clear-line? s a b nil))
+  ([s a b except]
+   (and (or (not (station? s))
+            (every? (fn [f] (let [[x1 y1] a [x2 y2] b]
+                              (station/walkable? (+ x1 (* f (- x2 x1))) (+ y1 (* f (- y2 y1))))))
+                    [0.25 0.5 0.75]))
+        (not-any? (fn [w] (and (= :wall (:kind w)) (not= except (:id w))
+                               (< (off-segment (:pos w) a b) (:radius (build-kinds :wall)))
+                               ;; a shooter or target inside the wall isn't stopped by it
+                               (> (dist a (:pos w)) (:radius (build-kinds :wall)))
+                               (> (dist b (:pos w)) (:radius (build-kinds :wall)))))
+                  (vals (:builds s))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Moving
@@ -259,7 +286,7 @@
 (defn- wants
   "Where `h` would like to go, as a vector: its flock, the enemy, the food,
   the gate, and the spot its side sent it to."
-  [s h kit {:keys [mid heading apart enemy enemy-d]}]
+  [s h kit {:keys [mid heading apart enemy enemy-d] :as seen}]
   (let [{:keys [lasers arms range max-hp]} kit
         p       (:pos h)
         {mode :mode to :to} (when-not (:exit h) (:order h))
@@ -271,6 +298,10 @@
         engage? (and enemy (< enemy-d sense)
                      (not= mode :hold)
                      (or (not= mode :guard) (< d-to 0.3)))
+        {build :build build-d :build-d} seen
+        siege?  (and build (not engage?) armed? (< build-d sense) (not (:exit h))
+                     (not= mode :hold)
+                     (or (not= mode :guard) (< (dist to (:pos build)) 0.3)))
         free?   (nil? mode)
         a       (* 2 Math/PI (rand))
         wander  (if (= mode :hold) 0.05 0.3)]
@@ -284,6 +315,10 @@
              (not armed?)  (scale (towards (:pos enemy) p) 1.5)
              (pos? lasers) (scale (towards p (:pos enemy)) (if (> enemy-d (* 0.7 range)) 1.2 -0.6))
              :else         (scale (towards p (:pos enemy)) (if (= mode :hunt) 2.0 1.6))))
+      siege?
+      (add (if (pos? lasers)
+             (scale (towards p (:pos build)) (if (> build-d (* 0.7 range)) 1.2 0.0))
+             (scale (towards p (:pos build)) 1.6)))
       hungry?   (add (scale (towards p (food-spot s)) 0.6))
       ;; Armed robots with nobody in sight go looking: toward the middle
       ;; of the nearest other faction here. Hunters always do.
@@ -301,6 +336,15 @@
                     :guard (min 3.0 (/ d-to 0.08))
                     (if (> d-to 0.04) 1.6 0.3)))))))
 
+(defn- bumps?
+  "Would going from `from` to `to` walk into a build? Walking out of one
+  (a robot born inside, or one it was built on) is fine."
+  [s from to]
+  (some (fn [b] (let [r (:radius (build-kinds (:kind b)))
+                      d (dist to (:pos b))]
+                  (and (< d r) (< d (dist from (:pos b))))))
+        (vals (:builds s))))
+
 (defn- move-free
   "`h` a step on, dt seconds, steering towards what it wants."
   [s h kit seen dt]
@@ -312,7 +356,8 @@
         nx      (+ x (/ (* vx dt) aspect *size*))
         ny      (+ y (/ (* vy dt) *size*))
         ok?     (fn [a b] (and (< 0.01 a 0.99) (< 0.01 b 0.99)
-                               (or (not (station? s)) (station/walkable? a b))))]
+                               (or (not (station? s)) (station/walkable? a b))
+                               (not (bumps? s [x y] [a b]))))]
     (cond
       (ok? nx ny) (assoc h :pos [nx ny] :vel vel)
       (ok? nx y)  (assoc h :pos [nx y] :vel [vx (- vy)])
@@ -339,20 +384,142 @@
   "What `h` does to the nearest enemy this step (as seen before anyone
   moved): a laser shot if it's in range, in sight and the laser is
   ready, a claw if it's within reach."
-  [s h kit {:keys [enemy enemy-d]}]
+  [s h kit {:keys [enemy enemy-d build build-d]}]
   (let [{:keys [lasers arms range]} kit
-        shoot? (and enemy (pos? lasers) (<= (:cool h 0) 0) (<= enemy-d range)
+        ready? (and (pos? lasers) (<= (:cool h 0) 0))
+        shoot? (and enemy ready? (<= enemy-d range)
                     (clear-line? s (:pos h) (:pos enemy)))
-        claw?  (and enemy (pos? arms) (<= enemy-d reach))]
+        claw?  (and enemy (pos? arms) (<= enemy-d reach))
+        ;; Nobody to fight: a build of another side will do.
+        b-shoot? (and build (not shoot?) ready? (<= build-d range)
+                      (clear-line? s (:pos h) (:pos build) (:id build)))
+        b-claw?  (and build (not claw?) (pos? arms)
+                      (<= build-d (+ reach (:radius (build-kinds (:kind build))))))]
     {:hits   (cond-> []
-               shoot? (conj [(:id enemy) (* 5.0 lasers) (:id h)])
-               claw?  (conj [(:id enemy) (* 1.2 arms) (:id h)]))
-     :shot   (when shoot? [(:pos h) (:pos enemy)])
-     :spark  (when (and claw? (< (rand) 0.3)) (:pos enemy))
-     :fired? (boolean shoot?)}))
+               shoot?   (conj [(:id enemy) (* 5.0 lasers) (:id h)])
+               claw?    (conj [(:id enemy) (* 1.2 arms) (:id h)])
+               b-shoot? (conj [(:id build) (* 5.0 lasers) (:id h)])
+               b-claw?  (conj [(:id build) (* 1.2 arms) (:id h)]))
+     :shot   (cond shoot?   [(:pos h) (:pos enemy)]
+                   b-shoot? [(:pos h) (:pos build)])
+     :spark  (cond (and claw? (< (rand) 0.3))   (:pos enemy)
+                   (and b-claw? (< (rand) 0.3)) (:pos build))
+     :fired? (boolean (or shoot? b-shoot?))}))
 
 (defn- wreck [h]
   (let [[x y] (:pos h)] [x y (long (:hue h 0)) (faction-index (:faction h))]))
+
+;; ---------------------------------------------------------------------------
+;; Builds
+
+(def build-kinds
+  "What a side can build on its own world. cost is energy, taken from
+  its robots there; radius is how much room it takes, in heights; most
+  is how many a world can hold. Turrets shoot the nearest enemy robot in
+  range every `every` steps."
+  {:turret {:cost 40.0 :hp 120.0 :radius 0.022 :range 0.24 :damage 6.0 :every 12 :most 12}
+   :wall   {:cost 12.0 :hp 160.0 :radius 0.026 :most 60}})
+
+(def ^:private keep-energy
+  "What each robot keeps of its energy when its side builds."
+  2.0)
+
+(defn energy-of
+  "How much energy `faction`'s robots in `s` could spend on building."
+  [s faction]
+  (reduce + 0.0 (keep #(when (= faction (:faction %)) (max 0.0 (- (:energy % 0) keep-energy)))
+                      (vals (:hosts s)))))
+
+(defn- pay
+  "`s` with `cost` energy taken from `faction`'s robots, the richest first."
+  [s faction cost]
+  (loop [s s owed cost [h & more] (sort-by #(- (:energy % 0)) (filter #(= faction (:faction %)) (vals (:hosts s))))]
+    (if (or (nil? h) (<= owed 0))
+      s
+      (let [t (min owed (max 0.0 (- (:energy h 0) keep-energy)))]
+        (recur (update-in s [:hosts (:id h) :energy] - t) (- owed t) more)))))
+
+(defn- build-sized [s faction kind [x y :as p]]
+  (let [{:keys [cost hp radius most]} (build-kinds kind)
+        same (filter #(= kind (:kind %)) (vals (:builds s)))]
+    (cond
+      (nil? cost)                                "kind"
+      (not= faction (:faction s "home"))         "world"
+      (>= (count same) most)                     "full"
+      (not (and (< 0.02 x 0.98) (< 0.02 y 0.98))) "place"
+      (and (station? s) (not (station/walkable? x y))) "place"
+      (some #(< (dist p (gate s %)) 0.07) (:gates s)) "gate"
+      (some #(< (dist p (:pos %)) (* 0.8 (+ radius (:radius (build-kinds (:kind %)))))) (vals (:builds s))) "taken"
+      (< (energy-of s faction) cost)             "energy"
+      :else
+      (let [id (str "b" (:next-build s 1))]
+        (-> s
+            (pay faction cost)
+            (assoc-in [:builds id] {:id id :kind kind :pos [(double x) (double y)] :faction faction :hp hp :cool 0})
+            (assoc :next-build (inc (:next-build s 1))))))))
+
+(defn build
+  "Side `faction` builds a `kind` (a key of `build-kinds`) at [x y] (0-1)
+  on its own world `s`, paid with its robots' energy here. Not on another
+  side's world, too near a gate or another build, off the station's
+  floor, or past the most a world holds. -> [s nil], or [s why not]:
+  \"kind\" \"world\" \"full\" \"place\" \"gate\" \"taken\" \"energy\"."
+  [s faction kind p]
+  (let [r (sized s (build-sized s faction kind p))]
+    (if (string? r) [s r] [r nil])))
+
+(defn unbuild
+  "Side `faction` takes down its build `id` in `s` (no energy back)."
+  [s faction id]
+  (if (= faction (get-in s [:builds id :faction]))
+    (update s :builds dissoc id)
+    s))
+
+(defn- nearest-build
+  "The nearest build of another side than `h`'s within sense: [build d]."
+  [builds h]
+  (let [p (:pos h) f (:faction h)]
+    (reduce (fn [[_ bd :as best] b]
+              (if (= f (:faction b))
+                best
+                (let [d (dist p (:pos b))]
+                  (if (and (< d sense) (< d bd)) [b d] best))))
+            [nil Double/MAX_VALUE] builds)))
+
+(defn- turret-fire
+  "What the turrets of `s` do this step, at `hosts` (as they were before
+  anyone moved): [builds' hits shots]."
+  [s hosts]
+  (let [{:keys [range damage every]} (build-kinds :turret)]
+    (reduce (fn [[bs hits shots] b]
+              (if (or (not= :turret (:kind b)) (pos? (:cool b 0)))
+                [(cond-> bs (= :turret (:kind b)) (update-in [(:id b) :cool] dec)) hits shots]
+                (let [[t d] (reduce (fn [[_ bd :as best] h]
+                                      (if (= (:faction b) (:faction h))
+                                        best
+                                        (let [d (dist (:pos b) (:pos h))]
+                                          (if (< d bd) [h d] best))))
+                                    [nil Double/MAX_VALUE] hosts)]
+                  (if (and t (<= d range) (clear-line? s (:pos b) (:pos t)))
+                    [(assoc-in bs [(:id b) :cool] every)
+                     (conj hits [(:id t) damage (:id b)])
+                     (conj shots [(:pos b) (:pos t)])]
+                    [bs hits shots]))))
+            [(:builds s) [] []] (vals (:builds s)))))
+
+(defn- damage-builds
+  "`s` with the damage done to its builds this step; builds worn to
+  nothing come down and leave a wreck. Builds mend slowly."
+  [s dmg]
+  (reduce (fn [s b]
+            (let [hp (min (:hp (build-kinds (:kind b))) (- (+ (:hp b) 0.02) (get-in dmg [(:id b) :d] 0.0)))]
+              (if (<= hp 0)
+                (-> s
+                    (update :builds dissoc (:id b))
+                    (update-in [:events :wrecks] (fnil conj [])
+                               (let [[x y] (:pos b)] [x y 0 (faction-index (:faction b))])))
+                (assoc-in s [:builds (:id b) :hp] hp))))
+          s (vals (:builds s))))
 
 ;; ---------------------------------------------------------------------------
 ;; A step
@@ -384,14 +551,18 @@
         g     (grid hosts)
         s     (assoc s ::fronts (fronts hosts))
         kits  (mapv kit-of hosts)
-        seen  (mapv (fn [h] (scan h (around g h))) hosts)
+        builds (vals (:builds s))
+        seen  (mapv (fn [h] (cond-> (scan h (around g h))
+                              builds (merge (let [[b d] (nearest-build builds h)]
+                                              (when b {:build b :build-d d})))))
+                    hosts)
+        [bs t-hits t-shots] (if builds (turret-fire s hosts) [nil [] []])
+        s     (cond-> s builds (assoc :builds bs))
         acts  (mapv (fn [h kit sn] [(move s h kit sn dt) (attacks s h kit sn)]) hosts kits seen)
         moved (mapv first acts)
-        dmg   (reduce (fn [m [_ {:keys [hits]}]]
-                        (reduce (fn [m [id d by]]
-                                  (-> m (update-in [id :d] (fnil + 0.0) d) (assoc-in [id :by] by)))
-                                m hits))
-                      {} acts)
+        dmg   (reduce (fn [m [id d by]]
+                        (-> m (update-in [id :d] (fnil + 0.0) d) (assoc-in [id :by] by)))
+                      {} (concat t-hits (mapcat (comp :hits second) acts)))
         by-id (into {} (map (juxt :id identity)) moved)
         s     (reduce
                (fn [s [h {:keys [fired?]}]]
@@ -401,10 +572,13 @@
                        h   (assoc h :hp hp :cool (if fired? (+ 8 (rand-int 5)) (dec (:cool h 0))))]
                    (cond
                      (<= hp 0)
-                     (let [killer (get by-id by)]
+                     (let [killer (get by-id by)
+                           turret (get-in s [:builds by])]
                        (-> s
                            (update :hosts dissoc (:id h))
-                           (bury h (str "destroyed by a " (or (:faction killer) "stranger") " robot"))
+                           (bury h (if turret
+                                     (str "destroyed by a " (:faction turret) " turret")
+                                     (str "destroyed by a " (or (:faction killer) "stranger") " robot")))
                            (update-in [:events :wrecks] (fnil conj []) (wreck h))
                            (cond-> (get-in s [:hosts by])
                              (update-in [:hosts by :energy] #(min (:max-energy p 40) (+ (or % 0) 6.0))))))
@@ -419,7 +593,8 @@
                s acts)
         ;; A robot that took its killer's last shot this step may have been
         ;; written back after the loot: the loot goes to the living only.
-        shots  (keep (fn [[_ {:keys [shot]}]] shot) acts)
+        s      (cond-> s builds (damage-builds dmg))
+        shots  (concat t-shots (keep (fn [[_ {:keys [shot]}]] shot) acts))
         sparks (keep (fn [[_ {:keys [spark]}]] spark) acts)]
     (-> s
         (update :frame (fnil inc 0))
@@ -486,7 +661,16 @@
      :shots  (mapv #(mapv q %) (get-in s [:events :shots]))
      :sparks (mapv #(mapv q %) (get-in s [:events :sparks]))
      :wrecks (mapv (fn [[x y hue f]] [(q x) (q y) hue f]) (get-in s [:events :wrecks]))
-     :gates  (into {} (for [k (:gates s)] [k (mapv q (gate s k))]))}))
+     :gates  (into {} (for [k (:gates s)] [k (mapv q (gate s k))]))
+     ;; Builds: [id-number x y kind faction health 0-3], kind 0 turret 1 wall.
+     :builds (mapv (fn [b] (let [[x y] (:pos b) most (:hp (build-kinds (:kind b)))]
+                             [(parse-long (subs (:id b) 1)) (q x) (q y) (if (= :wall (:kind b)) 1 0)
+                              (faction-index (:faction b)) (min 3 (long (* 4 (/ (max 0 (:hp b)) most))))]))
+                   (vals (:builds s)))
+     ;; What each side here could spend on building: {faction energy}.
+     :energy (into {} (for [[f hs] (group-by :faction hs)]
+                        [(faction-index f)
+                         (Math/round (reduce + 0.0 (map #(max 0.0 (- (:energy % 0) keep-energy)) hs)))]))}))
 
 (def hold-steps
   "How long a robot stays held after the last word from the page holding
