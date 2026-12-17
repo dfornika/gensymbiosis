@@ -1,0 +1,44 @@
+/* The EVA look for the Lab and Monitor: the page's own panels recoloured
+   with EVA-UI's tokens (set on .eu-shell by the theme picked), in its faces.
+   Loaded only once someone picks the look; the canvas never uses it. */
+
+.eva-root { flex: 1 0 auto; display: flex; flex-direction: column; }
+.eu-shell.gs-eva {
+  min-height: 0; flex: 1 0 auto;
+  --fg: var(--eu-ink); --muted: var(--eu-muted); --line: var(--eu-border-soft);
+  --bg: var(--eu-bg); --panel: var(--eu-surface); --accent: var(--eu-accent);
+  --ok: var(--eu-mint); --bad: var(--eu-alert); --new: var(--eu-surface-2);
+  font: 13px/1.45 var(--eva-mono), ui-monospace, monospace;
+}
+.eu-shell.gs-eva[data-fui] { font-family: var(--eva-geist-mono), ui-monospace, monospace; }
+
+.gs-eva section { border-radius: 0; border-color: var(--eu-border); box-shadow: inset 0 0 0 1px var(--eu-border-soft); }
+.gs-eva h2 {
+  font: 700 15px/1.1 var(--eva-telop), "Barlow Condensed", sans-serif;
+  letter-spacing: .14em; color: var(--eu-accent);
+  border-bottom: 1px solid var(--eu-border); padding-bottom: .3rem;
+}
+.gs-eva[data-fui] h2 { font-family: var(--eva-geist), sans-serif; letter-spacing: .08em; }
+.gs-eva button { border-radius: 0; font: 700 12px/1.2 var(--eva-telop), sans-serif; letter-spacing: .1em;
+                 text-transform: uppercase; background: var(--eu-accent); color: var(--eu-accent-ink); border-color: var(--eu-accent); }
+.gs-eva button.quiet { background: transparent; color: var(--eu-accent); }
+.gs-eva button.quiet:not(:disabled):hover { background: var(--eu-accent); color: var(--eu-accent-ink); }
+.gs-eva select, .gs-eva textarea, .gs-eva input, .gs-eva pre { border-radius: 0; }
+.gs-eva textarea, .gs-eva pre, .gs-eva code { font-family: var(--eva-mono), ui-monospace, monospace; }
+.gs-eva td, .gs-eva th { border-color: var(--eu-border-soft); }
+.gs-eva th { font: 700 11px/1.2 var(--eva-telop), sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--eu-accent); }
+.gs-eva .lab-thumb { border-radius: 0; box-shadow: 0 0 0 1px var(--eu-border); }
+.gs-eva .watch-est { color: var(--eu-alert); font-family: var(--eva-display), var(--eva-telop), sans-serif; font-size: 1.4rem; letter-spacing: .04em; }
+.gs-eva .watch-budget { border-radius: 0; }
+.gs-eva .watch-budget i { background: var(--eu-accent); }
+
+/* The ribosome scope on the bench */
+.gs-eva .lab-bench { position: relative; }
+.eva-scope { margin: .8rem 0; }
+.eva-scope .eu-wf { width: 100%; }
+.eva-scope-row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-top: .5rem; }
+
+/* The Monitor's headline readouts */
+.eva-tiles { display: flex; flex-wrap: wrap; gap: .6rem; align-items: stretch; margin: 0 0 .8rem; }
+.eva-tiles > .eu-sync-ro { flex: 1 1 8rem; min-width: 8rem; }
+.eva-tiles > .eu-sync-plate { align-self: center; }

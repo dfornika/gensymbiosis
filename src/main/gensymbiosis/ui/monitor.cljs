@@ -6,6 +6,7 @@
   (:require [clojure.string :as str]
             [gensymbiosis.life.places :as places]
             [gensymbiosis.ui.api :as api]
+            [gensymbiosis.ui.eva :as eva]
             [uix.core :as uix :refer [defui $]]))
 
 (defn- pct [x] (if (number? x) (str (js/Math.round (* 100 x)) "%") "?"))
@@ -324,12 +325,32 @@
                   ($ :td s) ($ :td rounds) ($ :td (pct infected)) ($ :td (fmt points)))))))
      ($ :p {:class "muted"} (score-verdict scores setup))))
 
+(defui eva-tiles
+  "The Monitor's headline numbers as EVA readouts, in the EVA look."
+  [{:keys [report]}]
+  (let [{:keys [envs budget round fog]} report
+        {:keys [points cap]} budget
+        gap  (reduce max 0 (map #(get-in % [:variety :gap] 0) envs))
+        sick (reduce + 0 (keep #(when (number? (:truth %)) (:truth %)) envs))]
+    ($ :div {:class "eva-tiles"}
+       ($ eva/stat-tile #js {:label "ROUND" :labelJp "回" :value (str (or round 0)) :caption ""})
+       ($ eva/stat-tile #js {:label "BUDGET" :labelJp "予算" :value (fmt points) :unit (str "/ " (fmt cap))
+                             :caption "points" :tone (if (< (or points 0) (* 0.2 (or cap 1))) "warn" "default")})
+       ($ eva/stat-tile #js {:label "VARIETY GAP" :labelJp "多様性" :value (.toFixed gap 1) :unit "bits"
+                             :caption "worst world" :tone (cond (>= gap 1.5) "alert" (>= gap 0.5) "warn" :else "ok")})
+       (when-not fog
+         ($ eva/stat-tile #js {:label "INFECTED" :labelJp "感染" :value (pct (/ sick (max 1 (count envs))))
+                               :caption "mean of the worlds" :tone (if (> sick (* 0.3 (count envs))) "alert" "default")}))
+       ($ eva/status-plate #js {:tone (if fog "warn" "ok") :live false
+                                :label (if fog "FOG OF WAR" "TRUTH") :labelJp (if fog "霧" "真実")}))))
+
 (defui monitor-view [{:keys [token]}]
   (let [[report refresh!]    (use-watch)
         [status set-status!] (uix/use-state nil)
         act! (fn [action]
                (post! token "/api/watch/intervene" action (fn [err] (set-status! err) (refresh!))))
-        {:keys [envs links closed budget spent log fog round]} report]
+        {:keys [envs links closed budget spent log fog round]} report
+        look (eva/use-look)]
     ($ :main {:class "monitor"}
        ($ :div
           (when report ($ settings {:report report :token token :refresh! refresh! :set-status! set-status!}))
@@ -339,6 +360,8 @@
              ($ :strong (str "Round " (or round 0)))
              ($ :span {:class "muted"} (if fog "fog of war: pages see only estimates" "pages see the truth"))
              (when status ($ :span {:class "bad" :role "status"} status)))
+          (when (and report (eva/eva? look))
+            ($ eva-tiles {:report report}))
           (if-not report
             ($ :p {:class "muted"} "Waiting for the server…")
             (for [e envs]

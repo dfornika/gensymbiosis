@@ -416,6 +416,79 @@ try {
   }
 
   try {
+    // The EVA look (EVA-UI) in the Lab and Monitor, beside the pixel shots
+    // above: the ribosome scope on an infected robot, then the Monitor.
+    await page.getByRole('tab', { name: 'Lab' }).click();
+    await page.getByLabel('Look of the Lab and Monitor').selectOption('original');
+    await page.locator('.eu-shell.gs-eva').waitFor({ timeout: 10000 });
+    await page.waitForFunction(() => [...document.styleSheets].some(s => (s.href || '').includes('/ui/eva/skin.css')), null, { timeout: 10000 });
+    await page.waitForTimeout(1500); // the fonts
+    const envSelect = page.getByLabel('Environment', { exact: true });
+    const sample = page.getByRole('list', { name: 'Organisms pulled' });
+    const goto = page.getByRole('button', { name: 'Go to the virus' });
+    let found = false;
+    for (const env of ['marsh', 'highlands', 'dunes', 'home']) {
+      if (await envSelect.locator(`option[value="${env}"]`).count() === 0) continue;
+      await envSelect.selectOption(env);
+      await page.getByLabel('Kind', { exact: true }).selectOption('host');
+      await page.waitForTimeout(1500);
+      const sick = sample.getByRole('button').filter({ hasText: /host I ·/ });
+      const n = await sick.count();
+      for (let i = 0; i < n && !found; i++) {
+        await sick.nth(i).click();
+        await page.waitForTimeout(200);
+        found = (await goto.count()) > 0 && await goto.isEnabled();
+      }
+      console.log(`eva: ${n} infected robots in ${env}${found ? ', one on the bench' : ''}`);
+      if (found) break;
+    }
+    if (found) {
+      await goto.click();
+      await page.waitForTimeout(700);
+      const flashing = await page.locator('.eu-af').count();
+      console.log(`eva: knockout flash ${flashing ? 'showing' : 'not showing (the virus went in between genes)'}`);
+      await shot('14-eva-lab-knockout', 'the EVA look: the ribosome scope at the bytes a virus wrote in' + (flashing ? ', the knockout alarm up' : ''));
+      await page.waitForTimeout(3000);
+      await page.locator('.lab-bench').screenshot({ path: `${dir}/14a-eva-lab-scope.png` });
+      console.log('shot - 14a-eva-lab-scope: the bench in the EVA look, the scope out of step in the viral bytes');
+      for (let i = 0; i < 40; i++) await page.getByRole('button', { name: 'Back one instruction' }).click();
+      for (let i = 0; i < 7; i++) await page.getByRole('button', { name: 'Read one instruction' }).click();
+    } else {
+      await sample.getByRole('button').first().click();
+      for (let i = 0; i < 7; i++) await page.getByRole('button', { name: 'Read one instruction' }).click();
+    }
+    await page.waitForTimeout(500);
+    await shot('14b-eva-lab-own-gene', 'the EVA look: the ribosome stepped a few instructions into the robot\'s genome');
+    await page.getByLabel('Look of the Lab and Monitor').selectOption('modern');
+    await page.waitForTimeout(800);
+    await shot('14c-eva-lab-modern', 'the Lab in EVA-UI\'s Modern theme');
+    await page.getByLabel('Look of the Lab and Monitor').selectOption('original');
+    await page.getByRole('tab', { name: 'Monitor' }).click();
+    await page.locator('section.watch-env[data-env="home"]').waitFor({ timeout: 15000 });
+    await page.waitForTimeout(1500);
+    await shot('15-eva-monitor', 'the Monitor in the EVA look, its headline numbers as EVA readouts');
+    await page.getByLabel('Look of the Lab and Monitor').selectOption('mono');
+    await page.waitForTimeout(800);
+    await shot('15a-eva-monitor-mono', 'the Monitor in EVA-UI\'s Mono theme');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByLabel('Look of the Lab and Monitor').selectOption('original');
+    await page.waitForTimeout(800);
+    await shot('15b-eva-monitor-narrow', 'the Monitor in the EVA look, 390 wide');
+    await page.getByRole('tab', { name: 'Lab' }).click();
+    await page.locator('.eva-scope').waitFor({ timeout: 10000 });
+    await page.locator('.eva-scope').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(500);
+    await shot('14d-eva-lab-narrow', 'the Lab in the EVA look, 390 wide, at the scope');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByLabel('Look of the Lab and Monitor').selectOption('pixel');
+    await page.getByRole('tab', { name: 'Canvas' }).click();
+  } catch (e) {
+    console.log(`eva shots failed: ${e.message.split('\n')[0]}`);
+    await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+    await page.evaluate(() => localStorage.setItem('gensymbiosis-look', 'pixel')).catch(() => {});
+  }
+
+  try {
     // Night on home: wait for it (a day is 256 ticks, two minutes), then
     // look at the canvas and what home has learnt in its dreams.
     await page.getByRole('tab', { name: 'Canvas' }).click();

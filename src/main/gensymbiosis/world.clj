@@ -316,7 +316,7 @@
   [o]
   (cond-> (into {} (remove (comp nil? val)) (select-keys o [:id :name :kind :genome :parent :hue :state :age :host :faction]))
     (:energy o)    (assoc :energy (/ (Math/round (* 10.0 (:energy o))) 10.0))
-    (:infection o) (assoc :infection (select-keys (:infection o) [:virus :genes :since]))
+    (:infection o) (assoc :infection (select-keys (:infection o) [:virus :genes :since :at :len]))
     (seq (:memory o)) (assoc :memory (:memory o))
     (seq (:patches o)) (assoc :patches (count (:patches o)))
     (:macros o)    (assoc :macros (:macros o))

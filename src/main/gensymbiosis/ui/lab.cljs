@@ -17,6 +17,7 @@
             [gensymbiosis.ui.genome :as genome-ui]
             [gensymbiosis.ui.names :as names]
             [gensymbiosis.ui.binding :as binding-ui]
+            [gensymbiosis.ui.eva :as eva]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.sound :as sound]
             [uix.core :as uix :refer [defui $]]))
@@ -199,8 +200,9 @@
   the family picks the note, the upper half of a family goes up an
   octave, an instruction with operands lasts longer, and bytes outside a
   gene go by fast and quiet. start and stop are a bass note, a macro a
-  high one. Each note carries the bytes it was read from (:at, :n), so the
-  genome map can follow along. -> [{:t :note :dur :vel :at :n}]"
+  high one. Each note carries the bytes it was read from (:at, :n, the
+  first :b) and the instruction's :op, so the genome map and the EVA scope
+  can follow along. -> [{:t :note :dur :vel :at :n :op :b}]"
   ([genome macros] (score genome macros nil))
   ([genome macros code]
    (let [ins (binding [dna/*code* (not-empty code)] (dna/decode genome macros))]
@@ -218,7 +220,7 @@
                step   (cond (not (or gene? gene?')) 0.06 long? 0.2 :else 0.13)]
            (recur more (+ t step) gene?'
                   (conj out {:t (/ (js/Math.round (* 1000 t)) 1000)
-                             :at (:at i) :n (count (:bytes i))
+                             :at (:at i) :n (count (:bytes i)) :op (str op) :b b
                              :note note :dur (if long? "8n" "16n")
                              :vel (if (or gene? gene?') 0.8 0.25)}))))))))
 
@@ -343,6 +345,7 @@
         frame-ref              (uix/use-ref nil)
         [tree? set-tree!]      (uix/use-state false)
         [duels set-duels!]     (uix/use-state nil)
+        look                   (eva/use-look)
         my-macros              (merge macros (:macros selected))
         ;; The text as it was when the organism was picked: while it's
         ;; unchanged the bench holds the organism's own bytes, since
@@ -535,6 +538,9 @@
                      (str "Release into " env)))
                (when status
                  ($ :p {:class (name (first status)) :role "status"} (second status)))
+               (when (and ok? (eva/eva? look))
+                 ($ eva/ribosome-scope {:genome genome :macros my-macros :code code :organism selected :notes notes :head head
+                                        :go! (fn [i] (stop-reading!) (set-head! i))}))
                (when ok? ($ genome-ui/genome-map {:genome genome :macros my-macros :code code
                                                    :head (when head (get notes head))}))
                (when ok? ($ annotation {:genome genome :macros my-macros :code code :virus? (= "virus" bench-kind)})))))

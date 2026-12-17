@@ -1,0 +1,187 @@
+(ns gensymbiosis.ui.eva
+  "The EVA look for the Lab and the Monitor: a few EVA-UI components
+  (vendor/eva-ui, MIT) and a skin that recolours the panels in its tokens.
+  The canvas and its sprites stay pixel art; only the Lab and Monitor
+  change. The look is the player's to pick, and kept in localStorage.
+
+  The ribosome scope reads a genome the way the Lab's stepper does: a trace
+  that stays in step while the ribosome reads the robot's own genes, and
+  falls out of step in bytes a virus wrote in. When those bytes broke a
+  gene, the bench flashes KNOCKOUT."
+  (:require ["eva-ui" :as eva-ui]
+            [gensymbiosis.life.dna :as dna]
+            [uix.core :as uix :refer [defui $]]))
+
+;; ---------------------------------------------------------------------------
+;; The look
+
+(def looks
+  "[id label]: pixel is the page's own look; the rest are EVA-UI's themes."
+  [["pixel" "Pixel"] ["original" "EVA"] ["modern" "EVA modern"] ["mono" "EVA mono"]])
+
+(def look-key "gensymbiosis-look")
+
+(defonce !look
+  (atom (let [v (try (.getItem js/localStorage look-key) (catch :default _ nil))]
+          (if (some #(= v (first %)) looks) v "pixel"))))
+
+(defn eva? [look] (not= "pixel" look))
+
+(def fonts-href
+  (str "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..700"
+       "&family=Barlow+Condensed:wght@500;700&family=Courier+Prime:wght@400;700"
+       "&family=Geist+Mono:wght@400..700&family=Geist:wght@400..700&family=League+Gothic"
+       "&family=Newsreader:wght@600;700&family=Share+Tech+Mono&family=Shippori+Mincho+B1:wght@800"
+       "&display=swap"))
+
+(defn- ensure-styles!
+  "EVA-UI's stylesheet, our skin and the fonts, added to the page the first
+  time someone picks the EVA look, so the pixel look loads none of them."
+  []
+  (when-not (js/document.getElementById "eva-styles")
+    (doseq [[id href] [["eva-fonts" fonts-href]
+                       ["eva-styles" "/ui/eva/eva-ui.css"]
+                       ["eva-skin" "/ui/eva/skin.css"]]]
+      (let [l (js/document.createElement "link")]
+        (set! (.-id l) id)
+        (set! (.-rel l) "stylesheet")
+        (set! (.-href l) href)
+        (.appendChild js/document.head l)))))
+
+(defn set-look! [v]
+  (try (.setItem js/localStorage look-key v) (catch :default _ nil))
+  (reset! !look v))
+
+(defn use-look []
+  (let [[look set-look-state!] (uix/use-state @!look)]
+    (uix/use-effect
+     (fn []
+       (let [k (gensym "look")]
+         (set-look-state! @!look)
+         (add-watch !look k (fn [_ _ _ v] (set-look-state! v)))
+         #(remove-watch !look k)))
+     [])
+    look))
+
+(defui look-switch []
+  (let [look (use-look)]
+    ($ :label {:class "look-switch"}
+       ($ :span "Look")
+       ($ :select {:aria-label "Look of the Lab and Monitor" :value look
+                   :on-change #(set-look! (.. % -target -value))}
+          (for [[v label] looks] ($ :option {:key v :value v} label))))))
+
+(defui frame
+  "The Lab or the Monitor, in the EVA look when it's picked."
+  [{:keys [children]}]
+  (let [look (use-look)]
+    (uix/use-effect #(when (eva? look) (ensure-styles!)) [look])
+    (if (eva? look)
+      ($ eva-ui/EvaShell {:theme look :post-processing false :class-name "gs-eva"}
+         children)
+      children)))
+
+(defui stat-tile [props] ($ eva-ui/EvaStatTile props))
+(defui status-plate [props] ($ eva-ui/EvaStatusPlate props))
+
+;; ---------------------------------------------------------------------------
+;; Reading a genome
+
+(defn insert-span
+  "[from to): the bytes the virus infecting `o` wrote into its genome, or nil."
+  [o]
+  (let [{:keys [at len]} (:infection o)
+        n (count (:genome o))]
+    (when (and (int? at) (int? len) (pos? len) (<= 0 at) (<= (+ at len) n))
+      [at (+ at len)])))
+
+(defn knockout
+  "When the insert [from to) sits inside one of the genes of the genome as
+  it was before, the gene it broke: {:gene [a b] :weapon? bool}. nil when
+  the virus went in between genes."
+  [genome macros [from to]]
+  (let [g      (vec genome)
+        before (into (subvec g 0 from) (subvec g to))]
+    (some (fn [[a b]]
+            (when (< a from b)
+              {:gene [a b]
+               :weapon? (boolean (some #(and (seq? %) (= 'part (first %)) (#{:dish :arm} (second %)))
+                                       (dna/proteins (subvec before a b) macros)))}))
+          (dna/orfs before macros))))
+
+(defn reading
+  "What the scope shows with the ribosome on `note` (from the Lab's score):
+  {:where :own|:between|:virus :phase :op :at}."
+  [note genes span]
+  (let [{:keys [at op b]} note
+        in?    (fn [[x y]] (and (<= x at) (< at y)))
+        where  (cond (and span (in? span)) :virus
+                     (some in? genes)      :own
+                     :else                 :between)]
+    {:where where :op op :at at
+     :phase (case where
+              :virus   (if (even? (or b 0)) 38 -38)
+              :own     (* 1.4 (- (mod (or b 0) 17) 8))
+              :between 2)}))
+
+(defui ribosome-scope
+  "The ribosome as a scope, for the bench in the EVA look. `notes` and
+  `head` are the Lab's tune and where the stepper is; `go!` moves it."
+  [{:keys [genome macros code organism notes head go!]}]
+  (let [span   (uix/use-memo #(insert-span organism) [organism])
+        ;; Only for the organism's own bytes: an edited genome has moved them.
+        span   (when (and span (= (vec genome) (vec (:genome organism)))) span)
+        ko     (uix/use-memo #(when span (binding [dna/*code* (not-empty code)] (knockout genome macros span)))
+                             [genome macros code span])
+        genes  (uix/use-memo #(binding [dna/*code* (not-empty code)] (dna/orfs genome macros)) [genome macros code])
+        note   (when head (get notes head))
+        r      (when note (reading note genes span))
+        inside (= :virus (:where r))
+        [flash set-flash!] (uix/use-state false)
+        done!  (uix/use-callback #(set-flash! false) [])
+        jump   (when span (first (keep-indexed (fn [i n] (when (>= (:at n) (first span)) i)) notes)))]
+    (uix/use-effect
+     (fn []
+       ;; Into the virus's bytes, where they broke a gene: the alarm.
+       (when (and inside ko) (set-flash! true))
+       js/undefined)
+     [inside ko])
+    ($ :div {:class "eva-scope"}
+       ($ eva-ui/EvaWaveform
+          (clj->js {:title "RIBOSOME"
+                    :subtitle (if note
+                                (str "リボソーム · instruction " (inc head) " of " (count notes))
+                                "リボソーム · step or listen to read the genome")
+                    :phase (:phase r 0)
+                    :tolerance 22
+                    :reference (nil? r)
+                    :amplitude (if (= :between (:where r)) 0.16 0.36)
+                    :readout {:label "OPCODE" :value (or (:op r) "—") :unit (if r (str "@" (:at r)) "")}
+                    :axis false
+                    :height 120
+                    :ariaLabel "The ribosome reading the genome"}))
+       ($ :div {:class "eva-scope-row"}
+          ($ eva-ui/EvaStatusPlate
+             (clj->js (case (:where r)
+                        :virus   {:tone "alert" :label "VIRAL CODE" :labelJp "ウイルス"}
+                        :own     {:tone "ok" :label "OWN GENE" :labelJp "自己"}
+                        :between {:tone "warn" :label "BETWEEN GENES" :labelJp "非コード"}
+                        {:tone "neutral" :label "STANDBY" :labelJp "待機"})))
+          (when span
+            ($ eva-ui/EvaStatTile
+               (clj->js {:label "INSERT" :value (str (- (second span) (first span)))
+                         :unit "bytes" :caption (cond (:weapon? ko) "broke a weapon gene"
+                                                      ko "broke a gene"
+                                                      :else "between genes")
+                         :tone (if ko "alert" "warn")})))
+          (when span
+            ($ :button {:class "quiet small" :disabled (nil? jump)
+                        :title (if jump "Put the ribosome on the first byte the virus wrote in"
+                                   "The virus's bytes are past the end of the tune")
+                        :on-click #(go! jump)}
+               "Go to the virus")))
+       ($ eva-ui/EvaAlertFlash
+          (clj->js {:open flash :contained true :variant "emergency"
+                    :word "KNOCKOUT" :jp "遺伝子破壊"
+                    :tag (if (:weapon? ko) "WEAPON GENE" "GENE")
+                    :duration 2600 :onDone done!})))))

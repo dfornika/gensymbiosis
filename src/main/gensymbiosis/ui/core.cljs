@@ -2,6 +2,7 @@
   "A small UI for watching and changing the genome while it runs."
   (:require [clojure.string :as str]
             [gensymbiosis.ui.api :as api]
+            [gensymbiosis.ui.eva :as eva]
             [gensymbiosis.ui.habitat :as habitat]
             [gensymbiosis.ui.lab :as lab]
             [gensymbiosis.ui.mode :as mode]
@@ -154,6 +155,7 @@
                       :on-click #(set-view! v)}
              label)))
      ($ :span {:class (if live? "ok" "bad")} (if live? "● live" "○ reconnecting"))
+     (when (#{"lab" "monitor"} view) ($ eva/look-switch))
      ($ :span {:class "spacer"})
      (when-let [user (mode/user)]
        ($ user-box {:user user}))
@@ -339,8 +341,8 @@
        ($ header-bar {:live? live? :token token :set-token! set-token! :view view :set-view! set-view!})
        (case (if (and (mode/public?) (= view "workbench")) "canvas" view)
          "workbench" ($ workbench {:defs defs :events events :seen-at-load seen-at-load :token token})
-         "lab"       ($ lab/lab-view {:token token})
-         "monitor"   ($ monitor/monitor-view {:token token})
+         "lab"       ($ eva/frame ($ lab/lab-view {:token token}))
+         "monitor"   ($ eva/frame ($ monitor/monitor-view {:token token}))
          ($ page/page {:token token})))))
 
 ;; ---------------------------------------------------------------------------
