@@ -165,6 +165,14 @@
 
 (defn count-robots [] (count (:robots @!field)))
 
+(defn piloted-positions
+  "Where the robots players' agents drive are now, 0-1 each way:
+  [[id x y] ...]."
+  []
+  (let [f @!field t (now)]
+    (for [[id r] (:robots f) :when (piloted? (:flags r))]
+      (into [id] (where-now id r f t)))))
+
 (defn mine-in
   "Ids of robots of faction number `side` inside the box [x0 y0 x1 y1]
   (0-1, any corners)."
