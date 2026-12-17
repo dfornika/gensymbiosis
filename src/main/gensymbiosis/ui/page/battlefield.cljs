@@ -71,7 +71,7 @@
                                                       :born (or (:born old) t)})))
                                   (transient {}) (partition 4 flat)))
                    ls    (reduce (fn [ls l] (assoc ls (:id l) l)) (:looks f) looks)]
-               (assoc f :robots next :at t :every every :gates gates
+               (assoc f :robots next :at t :every every :gates gates :env (get m "env")
                       :builds (mapv as-vec (as-vec (get m "builds")))
                       :gate-state (try (cljs.reader/read-string (get m "gate-state")) (catch :default _ {}))
                       :energy (get m "energy")

@@ -136,6 +136,8 @@
   (let [c (engine/counts)]
     (clj->js (assoc c :shapes @!drawn :fps @!fps
                     :zoom (:zoom @!view)
+                    ;; Which world's battle the page shows.
+                    :env (:env @battlefield/!field)
                     ;; Fog of war: how many cells are dark, out of how many
                     ;; (nil when this page plays no side).
                     :fog (when-let [f (:fog @battlefield/!field)]
