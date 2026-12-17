@@ -245,7 +245,7 @@
 (declare draw-box!)
 
 (defn- tick! [^js ticker]
-  (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front ^js bf-under ^js bf-layer ^js bf-over ^js fog]} @!pixi
+  (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front ^js bf-under ^js bf-layer ^js bf-over ^js fog ^js labels]} @!pixi
         [w h]  (size)
         [ww wh] (world-size [w h])
         px     (pixel-size w)
@@ -268,7 +268,7 @@
         (draw-shape! (if (= :hud (:layer s)) hud g) s))
       (draw-sprites! back (filter #(= :back (:layer %)) sprites) px)
       (draw-sprites! front (remove #(= :back (:layer %)) sprites) px)
-      (battlefield/draw! bf-under bf-layer bf-over {:ww ww :wh wh :px px :zoom (:zoom view)})
+      (battlefield/draw! bf-under bf-layer bf-over {:ww ww :wh wh :px px :zoom (:zoom view) :labels labels})
       (battlefield/draw-fog! fog ww wh)
       (draw-box! hud)
       (reset! !drawn (count shapes)))))
@@ -427,6 +427,7 @@
                          ^js bf-layer (pixi/Container.)
                          ^js bf-over (pixi/Graphics.)
                          ^js fog (pixi/Sprite.)
+                         ^js labels (pixi/Container.)
                          ^js stage (.-stage app)]
                      (set! (.-blendMode bf-over) "add")
                      (.addChild world back)
@@ -436,6 +437,7 @@
                      (.addChild world front)
                      (.addChild world bf-over)
                      (.addChild world fog)
+                     (.addChild world labels)
                      (.addChild stage world)
                      (.addChild stage hud)
                      (set! (.-eventMode stage) "static")
@@ -447,7 +449,7 @@
                      (.addEventListener (.-canvas app) "wheel" on-wheel #js {:passive false})
                      (set! (.. app -canvas -style -touchAction) "none")
                      (reset! !pixi {:app app :g g :hud hud :world world :back back :front front
-                                    :bf-under bf-under :bf-layer bf-layer :bf-over bf-over :fog fog})
+                                    :bf-under bf-under :bf-layer bf-layer :bf-over bf-over :fog fog :labels labels})
                      (.add (.-ticker app) tick!)
                      (show-in-host!))))))))
 

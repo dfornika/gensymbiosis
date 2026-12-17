@@ -254,6 +254,20 @@
   [kind genome]
   (life/release! (here) kind genome))
 
+(defn drive!
+  "Act as a player's agent named `name` driving `n` robots of `faction`
+  here, to see how driven robots look (and test the pages): their
+  antennas glow and their cards name the driver. They let go after a few
+  quiet minutes. Returns the ids driven."
+  [faction n name]
+  (let [w   (here)
+        ids (->> (vals (:hosts (life/state w))) (filter :pos) (filter #(= faction (:faction %)))
+                 (remove :pilot) (take n) (map :id))]
+    (doseq [id ids]
+      (life/inhabit! w id faction {:sub (str "playground-" name) :name name})
+      (life/say! w id (str "playground-" name) (str name " is at the wheel.")))
+    (vec ids)))
+
 (defn cull! "Take an organism out of the world." [id]
   (life/cull! (here) id))
 
@@ -366,7 +380,7 @@
   '[help world send! set-world! defs define! program cell set-cell!
     set-program! page-eval! page-log! reports on-report! every! stop!
     stop-all! loops reset-page! nudge census census-history
-    organisms organism strains phylogeny express disassemble assemble translate starters release! cull! vaccinate! life-params
+    organisms organism strains phylogeny express disassemble assemble translate starters release! cull! drive! vaccinate! life-params
     set-life-params! reset-life! environments environment in-env! census-everywhere dreams dream!
     define-environment! link-environments! remove-environment! reset-environments! show-on-canvas!])
 

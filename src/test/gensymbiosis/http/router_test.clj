@@ -368,13 +368,13 @@
           (send-text ws {:type "hello" :player "page-test-1"})
           (let [m (next-message q #(and (= "side" (:type %)) (:can %)))]
             (is (true? (:can m)))
-            (is (= ["home" "marsh" "highlands" "dunes"] (map :id (:sides m)))))
+            (is (= ["marsh" "highlands" "dunes"] (map :id (:sides m))) "planets, not the station"))
           (send-text ws {:type "side" :pick "marsh"})
           (is (= "marsh" (:side (next-message q #(and (= "side" (:type %)) (:side %))))))
           (let [m (next-message q2 #(and (= "side" (:type %)) (seq (filter (comp pos? :players) (:sides %)))))]
             (is (nil? (:side m)) "the other page hasn't picked")
             (is (= 1 (:players (first (filter #(= "marsh" (:id %)) (:sides m))))))
-            (is (= "home" (:suggest m))))
+            (is (= "highlands" (:suggest m))))
           (send-text ws {:type "side" :pick "rebels"})
           (is (next-message q #(= "error" (:type %)))))
         (testing "a player orders robots of their own side, and only theirs"

@@ -5,9 +5,12 @@
 
 (def worlds ["home" "marsh" "highlands" "dunes" "rebels"])
 
-(deftest the-sides-on-offer-are-worlds-with-a-floor
-  (is (= ["home" "marsh" "highlands" "dunes"] (sides/choices worlds)))
-  (is (= ["home" "marsh"] (sides/choices ["marsh" "home" "somewhere"]))))
+(deftest the-sides-on-offer-are-planets
+  (is (= ["marsh" "highlands" "dunes"] (sides/choices worlds)))
+  (is (= ["marsh"] (sides/choices ["marsh" "home" "somewhere"])) "not the station")
+  (is (sides/station? "home"))
+  (is (not (sides/pickable? "home")))
+  (is (not (sides/pickable? "rebels"))))
 
 (deftest guests-pick-a-side-on-a-server-without-sign-in
   (let [sd    (sides/create nil)
@@ -17,17 +20,22 @@
     (is (= {:guest "page-abc123"} dan))
     (is (nil? (sides/who sd {:guest "x"})) "too short to be a page's id")
     (is (nil? (sides/who sd {:sub "someone"})) "no accounts here")
-    (is (= "home" (sides/suggest sd offer)) "nobody anywhere yet: the first")
+    (is (= "marsh" (sides/suggest sd offer)) "nobody anywhere yet: the first")
     (sides/watch! sd :w #(swap! told inc))
     (is (= {:side "marsh"} (sides/pick! sd dan "marsh" offer)))
     (is (= "marsh" (sides/side-of sd dan)))
     (is (= 1 @told) "watchers hear about it")
     (testing "the suggestion goes to a side with nobody on it"
-      (sides/pick! sd {:guest "page-def456"} "home" offer)
-      (is (= "highlands" (sides/suggest sd offer))))
+      (sides/pick! sd {:guest "page-def456"} "highlands" offer)
+      (is (= "dunes" (sides/suggest sd offer))))
+    (is (:error (sides/pick! sd dan "home" offer)) "nobody can pick the station")
     (is (:error (sides/pick! sd dan "rebels" offer)) "the rebels have no players")
     (is (:error (sides/pick! sd nil "home" offer)) "nobody can't pick")
-    (is (= {"marsh" 1 "home" 1} (sides/counts sd)))))
+    (is (= {"marsh" 1 "highlands" 1} (sides/counts sd)))
+    (testing "a pick of the station from before counts as none"
+      (swap! (:guests sd) assoc "page-old999" "home")
+      (is (nil? (sides/side-of sd {:guest "page-old999"})))
+      (is (= {"marsh" 1 "highlands" 1} (sides/counts sd))))))
 
 (deftest signed-in-players-keep-their-side-with-their-account
   (let [file  (str (java.io.File/createTempFile "accounts" ".edn"))

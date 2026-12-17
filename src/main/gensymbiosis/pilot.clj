@@ -181,7 +181,10 @@
           :else
           (let [_     (world/touch-pilot! w id (:sub player))
                 s     (world/state w)
-                sees? (sight/in-sight s side)
+                ;; Fog only on rival planets, as on the page.
+                sees? (if (or (= side (:faction s "home")) (sides/station? (:faction s "home")))
+                        (constantly true)
+                        (sight/in-sight s side))
                 p     (:pos h)
                 near  (fn [xs] (->> xs (sort-by #(dist p (:pos %))) (take 30)))
                 hs    (filter :pos (vals (:hosts s)))

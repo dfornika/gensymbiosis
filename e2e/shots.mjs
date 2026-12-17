@@ -46,8 +46,8 @@ try {
   try {
     await page.getByTestId('side-picker').waitFor({ timeout: 15000 });
     await page.waitForTimeout(1500);
-    await shot('00-pick-a-side', 'a new player picks the world whose robots they command');
-    await page.getByTestId('side-picker').locator('[data-env="home"]').click();
+    await shot('00-pick-a-side', 'a new player picks the planet whose robots they command');
+    await page.getByTestId('side-picker').locator('[data-env="marsh"]').click();
   } catch (e) {
     console.log(`side picker shot failed: ${e.message.split('\n')[0]}`);
   }
@@ -61,6 +61,35 @@ try {
   // Let the worlds run a while, so the charts and the canvas have something on them.
   await page.waitForTimeout(25000);
   await shot('01-canvas-home', 'the canvas on home, with the Environments panel');
+  // Your own planet: no fog there.
+  const lookAt = async (env) => {
+    await page.locator(`[data-testid="look-at"][data-env="${env}"]`).click({ timeout: 5000 });
+    await page.waitForFunction(`gensymbiosis.ui.page.stage.debug().env === ${JSON.stringify(env)}`, null, { timeout: 30000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+  };
+  await lookAt('marsh');
+  await shot('01h-own-planet', 'your own planet (Marsh), with no fog: robots in their faction colours, gates and builds');
+  try {
+    // A player's agent drives three robots (done here through the admin
+    // playground; a real agent uses the pilot tools over MCP).
+    const r = await fetch(`${base}/api/eval`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ code: '(do (in-env! "marsh") (let [ids (drive! "marsh" 3 "Dan")] (in-env! "home") ids))' }),
+    });
+    console.log(`driving: ${(await r.text()).slice(0, 200)}`);
+    await page.waitForTimeout(2500);
+    await shot('01i-piloted', 'robots a player\'s agent drives: outlined, named, with a trail');
+    const sb = await page.getByTestId('stage').boundingBox();
+    await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await page.mouse.wheel(0, 1400);
+    await page.waitForTimeout(1200);
+    await shot('01j-piloted-dots', 'zoomed out: driven robots keep a marker on their dot');
+    await page.getByTestId('stage').dblclick();
+    await page.waitForTimeout(300);
+  } catch (e) {
+    console.log(`pilot shots failed: ${e.message.split('\n')[0]}`);
+  }
   try {
     // Your robots may be off screen for a moment: try for a while.
     for (let i = 0; i < 15; i++) {
@@ -105,6 +134,7 @@ try {
   } catch (e) {
     console.log(`build shot failed: ${e.message.split('\n')[0]}`);
   }
+  await lookAt('home');
   await page.screenshot({ path: `${dir}/01b-canvas-home-close.png`, clip: { x: 240, y: 160, width: 480, height: 300 } });
   console.log('shot - 01b-canvas-home-close: a close look at the home station');
   // Zoomed in on the fighting, then out to the dots.
@@ -127,7 +157,7 @@ try {
     for (const env of ['marsh', 'dunes']) {
       await page.locator(`[data-testid="look-at"][data-env="${env}"]`).click({ timeout: 5000 });
       await page.waitForTimeout(3000);
-      await shot(`01e-watch-${env}`, `watching ${env}'s battlefield from the switcher, the canvas still on home`);
+      await shot(`01e-watch-${env}`, env === 'marsh' ? 'watching your own planet: no fog' : `watching ${env}, a rival planet, through your fog`);
     }
     await page.locator('[data-testid="look-at"][data-env="home"]').click({ timeout: 5000 });
     await page.waitForTimeout(1500);

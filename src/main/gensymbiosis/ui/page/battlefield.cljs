@@ -60,7 +60,12 @@
   (let [t      (now)
         flat   (as-vec (get m "robots"))
         looks  (try (cljs.reader/read-string (get m "looks")) (catch :default _ []))
-        gates  (try (cljs.reader/read-string (get m "gates")) (catch :default _ {}))]
+        ;; Gates and builds come in thousandths, like the robots: here
+        ;; they're kept as fractions of the world (0-1).
+        gates  (into {} (map (fn [[k [x y]]] [k [(/ x 1000) (/ y 1000)]]))
+                     (try (cljs.reader/read-string (get m "gates")) (catch :default _ {})))
+        builds (mapv (fn [b] (let [[n x y & more] (as-vec b)] (into [n (/ x 1000) (/ y 1000)] more)))
+                     (as-vec (get m "builds")))]
     (swap! !field
            (fn [{:keys [robots at] :as f}]
              (let [every (max 100 (min 500 (- t at)))
@@ -79,7 +84,8 @@
                                   (transient {}) (partition 4 flat)))
                    ls    (reduce (fn [ls l] (assoc ls (:id l) l)) (:looks f) looks)]
                (assoc f :robots next :at t :every every :gates gates :env (get m "env")
-                      :builds (mapv as-vec (as-vec (get m "builds")))
+                      :pilots (into {} (map (fn [[n nm]] [(id-of n) nm])) (partition 2 (as-vec (get m "pilots"))))
+                      :builds builds
                       :gate-state (try (cljs.reader/read-string (get m "gate-state")) (catch :default _ {}))
                       :energy (get m "energy")
                       :fog (get m "fog") :cols (get m "cols") :rows (get m "rows")
@@ -210,10 +216,31 @@
 ;; robot is gone.
 (defonce !robot-textures (atom {}))
 
-(defn- robot-texture [id look state]
-  (let [k [id state (:parts look)]]
+(defn- colour-hue
+  "The hue (0-360) of a 0xrrggbb colour."
+  [c]
+  (let [r (/ (bit-and (bit-shift-right c 16) 255) 255) g (/ (bit-and (bit-shift-right c 8) 255) 255) b (/ (bit-and c 255) 255)
+        mx (max r g b) mn (min r g b) d (- mx mn)]
+    (if (zero? d)
+      0
+      (mod (* 60 (cond (= mx r) (mod (/ (- g b) d) 6)
+                       (= mx g) (+ 2 (/ (- b r) d))
+                       :else    (+ 4 (/ (- r g) d))))
+           360))))
+
+(def ^:private faction-hues (mapv colour-hue faction-colours))
+
+(defn- robot-hue
+  "A robot is painted in its faction's colour, the same as its dot when
+  zoomed out, with its lineage's hue nudging it a little either way so
+  families still differ."
+  [fi look]
+  (+ (nth faction-hues (bit-and fi 7)) (- (mod (or (:hue look) 0) 24) 12)))
+
+(defn- robot-texture [id look state fi]
+  (let [k [id state (:parts look) fi]]
     (or (get @!robot-textures k)
-        (let [t (textures/make-texture (sprites/robot (vec (:genome look)) (:parts look) (:hue look) state))]
+        (let [t (textures/make-texture (sprites/robot (vec (:genome look)) (:parts look) (robot-hue fi look) state))]
           (swap! !robot-textures assoc k t)
           t))))
 
@@ -224,6 +251,35 @@
              (reduce (fn [m [[id :as k] ^js t]]
                        (if (ids id) m (do (.destroy t true) (dissoc m k))))
                      m m)))))
+
+;; Driven robots leave a short trail: {id [[x y ms] ...]}, newest last.
+(defonce ^:private !trails (atom {}))
+
+(def ^:private trail-ms 1400)
+
+(defn- trail! [id x y t]
+  (swap! !trails update id
+         (fn [ps]
+           (let [ps (filterv #(< (- t (nth % 2)) trail-ms) (or ps []))
+                 [lx ly] (peek ps)]
+             (if (and lx (< (js/Math.hypot (- x lx) (- y ly)) 0.002)) ps (conj ps [x y t]))))))
+
+(defn- draw-trail! [^js g ps t ww wh px]
+  (doseq [[[x1 y1 t1] [x2 y2]] (partition 2 1 ps)]
+    (let [a (max 0 (- 1 (/ (- t t1) trail-ms)))]
+      (-> g (.moveTo (* x1 ww) (* y1 wh)) (.lineTo (* x2 ww) (* y2 wh))
+          (.stroke #js {:width (* 2 px) :color pilot-colour :alpha (* 0.6 a)})))))
+
+(defn- label!
+  "The `i`th name label in `labels` (a Container), made the first time."
+  [^js labels i]
+  (or (aget (.-children labels) i)
+      (let [^js tx (pixi/Text. #js {:text ""
+                                    :style #js {:fontFamily "monospace" :fontSize 24 :fontWeight "bold"
+                                                :fill pilot-colour :stroke #js {:color 0x05030c :width 5}}})]
+        (.set (.-anchor tx) 0.5 1)
+        (.addChild labels tx)
+        tx)))
 
 (def ^:private wind 0.012)
 
@@ -289,7 +345,7 @@
   "The world the gate nearest x, y (0-1) leads to, if one is close."
   [x y]
   (some->> (:gates @!field)
-           (map (fn [[to [gx gy]]] [to (js/Math.hypot (* 1.5 (- x (/ gx 1000))) (- y (/ gy 1000)))]))
+           (map (fn [[to [gx gy]]] [to (js/Math.hypot (* 1.5 (- x gx)) (- y gy))]))
            (filter #(< (second %) 0.07))
            (sort-by second)
            ffirst))
@@ -314,7 +370,7 @@
   [fi x y]
   (some->> (:builds @!field)
            (filter (fn [[_ _ _ _ f]] (= f fi)))
-           (map (fn [[n bx by]] [n (js/Math.hypot (* 1.5 (- x (/ bx 1000))) (- y (/ by 1000)))]))
+           (map (fn [[n bx by]] [n (js/Math.hypot (* 1.5 (- x bx)) (- y by))]))
            (filter #(< (second %) 0.05))
            (sort-by second)
            ffirst
@@ -391,9 +447,10 @@
 (defn draw!
   "Draw the robots and effects: `under` (Graphics, below the robots),
   `layer` (a Container of Sprites, reused), `over` (Graphics, on top, for
-  lasers and sparks). ww, wh: the world's size in pixels; px: canvas
+  lasers and sparks), and in the options `labels` (a Container of the
+  names over driven robots). ww, wh: the world's size in pixels; px: canvas
   pixel size; zoom: the view's zoom."
-  [^js under ^js layer ^js over {:keys [ww wh px zoom]}]
+  [^js under ^js layer ^js over {:keys [ww wh px zoom ^js labels]}]
   (let [t     (now)
         ts    (/ t 1000)
         f     @!field
@@ -406,6 +463,8 @@
         dots? (or (< zoom 0.9) (and (> n 180) (< zoom 1.4)))
         kids  (.-children layer)
         i     (volatile! 0)
+        li    (volatile! 0)
+        pilots (:pilots f)
         ids   (index-of-faction (:gates f))
         sel   @!selected]
     (.clear under)
@@ -423,6 +482,7 @@
             c     (faction-colour fi)
             sx    (* x ww) sy (* y wh)
             look  (get-in f [:looks id])]
+        (when (piloted? flags) (trail! id x y t))
         (if (or dots? (nil? look))
           (let [s (* px (if dots? 2 3))]
             (when (contains? sel id)
@@ -431,9 +491,15 @@
             (when (= 1 (bit-and flags 3))
               (-> under (.rect (- sx (* 0.5 s)) (- sy (* 0.5 s)) s s) (.fill #js {:color 0xff3b3b})))
             (when (piloted? flags)
-              (-> over (.rect (- sx (* 1.5 s)) (- sy (* 1.5 s)) (* 3 s) (* 3 s)) (.stroke #js {:width px :color pilot-colour :alpha 0.9}))))
+              ;; Driven: a ring, and a diamond over the dot.
+              (let [pulse (+ 0.6 (* 0.4 (js/Math.sin (* 5 ts))))
+                    d (* 2 s) dy (- sy (* 3.5 s))]
+                (draw-trail! under (get @!trails id) t ww wh px)
+                (-> over (.circle sx sy (* 3 s)) (.stroke #js {:width (* 1.5 px) :color pilot-colour :alpha pulse}))
+                (-> over (.moveTo sx (- dy d)) (.lineTo (+ sx d) dy) (.lineTo sx (+ dy d)) (.lineTo (- sx d) dy)
+                    (.closePath) (.fill #js {:color pilot-colour :alpha 0.95})))))
           (let [state  (if (and (pos? (bit-and flags 4)) (not= 1 (bit-and flags 3))) :latent (flag-state flags))
-                ^js tx (robot-texture id look state)
+                ^js tx (robot-texture id look state fi)
                 ^js s  (or (aget kids @i) (let [s (pixi/Sprite.)] (.addChild layer s) s))
                 flip?  (pos? (bit-and flags 64))
                 scale  px
@@ -445,8 +511,8 @@
             ;; Picked for orders: a bright ring.
             (when (contains? sel id)
               (-> over (.circle sx sy (* 0.55 (max w h))) (.stroke #js {:width px :color 0xfff6a0 :alpha 0.9})))
-            ;; The faction's mark under its feet.
-            (-> under (.ellipse sx (+ sy (* 0.45 h)) (* 0.4 w) (* 2 px)) (.fill #js {:color c :alpha 0.7}))
+            ;; A plain shadow under its feet (its colour is its faction's).
+            (-> under (.ellipse sx (+ sy (* 0.45 h)) (* 0.4 w) (* 2 px)) (.fill #js {:color 0x05030c :alpha 0.45}))
             (set! (.-texture s) tx)
             (set! (.-visible s) true)
             (.set (.-anchor s) 0.5 0.5)
@@ -463,6 +529,22 @@
             ;; Driven by a player's agent: its antenna glows, and a small
             ;; badge floats beside its head.
             (when (piloted? flags)
+              (let [pulse (+ 0.55 (* 0.3 (js/Math.sin (* 5 ts))))
+                    r (* 0.75 (max w h))]
+                ;; A glowing outline, bigger than the robot.
+                (-> under (.circle sx sy r) (.fill #js {:color pilot-colour :alpha 0.12}))
+                (-> over (.circle sx sy r) (.stroke #js {:width (* 1.5 px) :color pilot-colour :alpha pulse}))
+                (draw-trail! under (get @!trails id) t ww wh px)
+                ;; The pilot's name over its head.
+                (when-let [nm (get pilots id)]
+                  (let [^js tx (label! labels @li)]
+                    (vswap! li inc)
+                    (when (not= nm (.-text tx)) (set! (.-text tx) nm))
+                    (set! (.-visible tx) true)
+                    (.set (.-scale tx) (/ px 4) (/ px 4))
+                    (set! (.-x tx) sx)
+                    (set! (.-y tx) (- sy (* 0.62 h) (* 3 px)))))))
+            (when (piloted? flags)
               (let [ax (* px (js/Math.round (/ sx px)))
                     ay (- (* px (js/Math.round (/ (+ sy bob) px))) (* 0.52 h))
                     pulse (+ 0.35 (* 0.25 (js/Math.sin (* 5 ts))))]
@@ -473,6 +555,9 @@
                       (.closePath) (.fill #js {:color pilot-colour :alpha 0.95})))))))))
     (doseq [j (range @i (.-length kids))]
       (set! (.-visible ^js (aget kids j)) false))
+    (when labels
+      (doseq [j (range @li (.. labels -children -length))]
+        (set! (.-visible ^js (aget (.-children labels) j)) false)))
     ;; Lasers: a glow and a bright core, fading fast.
     (doseq [{:keys [x1 y1 x2 y2 born]} (:shots fx)
             :let [a (- 1 (/ (- t born) 260))]
@@ -487,4 +572,5 @@
         (-> over (.rect px' py' px px) (.fill #js {:color c :alpha (- 1 (/ s 0.4))}))))
     (when (> (- t @!pruned) 5000)
       (reset! !pruned t)
-      (prune-textures! (keys (:robots f))))))
+      (prune-textures! (keys (:robots f)))
+      (swap! !trails select-keys (keys (:robots f))))))
