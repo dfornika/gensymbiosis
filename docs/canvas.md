@@ -35,6 +35,20 @@ everywhere else. Other sides' robots, and the shots, sparks and wrecks,
 show only where it's clear or still fading. The server does the hiding, so
 a page can't peek. A page on no side sees everything.
 
+Orders: "Squad" picks your robots on screen (or long-press and drag a box
+round some), then hold, guard, swarm or hunt, or tap the ground to send
+them there (`gensymbiosis.battle/modes`). An order lasts until "Let go".
+
+Building: on your own world, "Build" places turrets (they shoot enemy
+robots in range) and walls (they stop robots and lasers), paid with your
+robots' energy there. Enemy robots with nobody to fight attack them.
+
+Gates: each gate out of a world belongs to that world's side. On a side
+with players, a gate uses up power and shuts when it runs out (a full one
+lasts about twenty minutes), or when enemies wear it down; robots only
+leave through an open gate. "Power" in the build tools fills one, paid with
+energy. The bars under each gate show its power (blue) and health.
+
 The canvas used to run an editable program (SCI over DataScript, with a
 code view); that's gone from the page, so the canvas runs much faster. A
 render error anywhere on the page lands in an error boundary with a way
