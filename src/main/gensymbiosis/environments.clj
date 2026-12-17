@@ -57,7 +57,14 @@
 ;; macro bytes 240-255. dna/assemble is there to help write :bytes.
 (def about \"Where it all started: food from 0 to 19, the default numbers.\")
 
-(def params {})
+(def params {:max-age 240 :min-hosts 16 :spawn-rate 2 :knockout 0.5 :faction-cap 40 :rebels 14})
+
+;; Robots live two minutes (:max-age 240 ticks); when there are fewer than
+;; 16 of home's own, two more turn up each tick, and no faction here grows
+;; past 40 by dividing (:faction-cap). Half the viruses that get in write
+;; themselves into a weapon gene (:knockout 0.5) and disarm the robot until
+;; it gets over them. Up to 14 rebels hold out in the bunks, as long as
+;; their supplies last: they eat poorly and have weak immune systems.
 ")
 
 (def starters
@@ -70,7 +77,8 @@
 (def about \"Crowded and wet: viruses spread easily and last; food comes in small numbers.\")
 
 (def params {:contact 0.12 :virus-ttl 45 :nutrients 300 :bloom 1.4 :graze 0.03
-             :paralogs 0.5 :word-drift 0.3})
+             :paralogs 0.5 :word-drift 0.3
+             :max-age 240 :min-hosts 16 :spawn-rate 2 :knockout 0.5 :faction-cap 40})
 
 ;; The food grows in a Lenia bloom (gensymbiosis.life.bloom), a drifting
 ;; pattern of algae: each tick it makes 1.4 numbers of food per unit of
@@ -92,7 +100,7 @@
 (def about \"Cold and sparse: little food, numbers that drift with the seasons, short-lived viruses.\")
 
 (def params {:nutrients 120 :virus-ttl 12 :contact 0.03 :code 1 :reward-sum 2
-             :fantasies 8})
+             :fantasies 8 :max-age 240 :min-hosts 16 :spawn-rate 2 :knockout 0.5 :faction-cap 40})
 
 ;; :fantasies 8: at each nightfall the moon dreams up 8 robots (real
 ;; genomes with one of its words written in and extra mutations) and tries
@@ -124,8 +132,8 @@
 "))
 
 (def starter-links
-  [[home "marsh" 0.05] ["marsh" home 0.05]
-   [home "highlands" 0.03] ["highlands" home 0.03]])
+  [[home "marsh" 0.2] ["marsh" home 0.2]
+   [home "highlands" 0.15] ["highlands" home 0.15]])
 
 ;; ---------------------------------------------------------------------------
 ;; Evaluating an environment's namespace

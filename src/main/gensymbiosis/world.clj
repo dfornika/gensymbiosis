@@ -145,10 +145,22 @@
    :word-drift     0     ; chance each night that each copy changes a byte
    :move-ms        100   ; how often the robots move and fight (gensymbiosis.battle), while
                          ; the world runs on its own thread; 0 is never
-   :knockout       0})   ; chance a virus writes itself into a weapon gene (a dish or an arm),
+   :knockout       0     ; chance a virus writes itself into a weapon gene (a dish or an arm),
                          ; breaking it until the host recovers, instead of between genes
+   :spawn-rate     0     ; most new hosts spawned a tick when there are fewer than :min-hosts;
+                         ; 0 is as many as it takes, at once
+   :faction-cap    0     ; the most robots of one faction here that can divide; 0 is no limit
+   :rebels         0     ; how many rebels the world would like (a faction of their own, coming
+                         ; in from the rebels' gate, with weak immune systems and poor food),
+                         ; as far as their supplies go; 0 is none
+   :rebel-supply   20    ; the most rebels their supplies can send in, saved up
+   :rebel-refill   0.15})  ; supplies the rebels get back each tick (a rebel's worth)
 
 (def param-keys (set (keys default-params)))
+
+(def rebels "The rebels' faction (see `spawn-rebels`)." "rebels")
+
+(defn rebel? [host] (= rebels (:faction host)))
 
 (def seed-hosts (vec (vals modules/host-genomes)))
 (def seed-viruses (vec (vals modules/virus-genomes)))
@@ -345,8 +357,11 @@
   signature is too bored to fire) and viruses it remembers.
   -> [stopped? s], s with the signature's boredom raised when it fired."
   [s p host vg]
-  (if (= :R (:state host))
-    [true s]
+  (cond
+    (= :R (:state host)) [true s]
+    ;; Rebels have weak immune systems: no signatures, no memory.
+    (rebel? host) [false s]
+    :else
     (let [h   (:habituation p 0)
           sig (some #(when (dna/contains-run? vg %) %) (get-in host [:traits :signatures]))]
       (cond
@@ -442,7 +457,9 @@
                      (if (< (rand) (/ (double stolen) (max 1 (:cpu-budget p)))) 1 0))
                   0)
         bonus   (+ 1 (* (:receptor-bonus p) (min 2 (count (get-in host [:traits :receptors])))))
-        gain    (+ (* food (:food-value p) bonus) (reward-of p host))
+        gain    (* (+ (* food (:food-value p) bonus) (reward-of p host))
+                   ;; Rebels live on poor rations.
+                   (if (rebel? host) 0.75 1.0))
         cost    (+ (* (:metabolism p) (if rest? 0.5 1))
                    (* (:gene-cost p) (count (:proteins host)))
                    (* (:byte-cost p) (count (:genome host)))
@@ -864,11 +881,15 @@
                         (read-organism s (-> host
                                              (assoc :state :I :infection (assoc (:provirus host) :since (:tick s) :reactivated? true))
                                              (dissoc :provirus)))
-                        (and (= :I (:state host)) (< (rand) (:recovery p))) (recover p s host)
+                        (and (= :I (:state host)) (< (rand) (* (:recovery p) (if (rebel? host) 0.5 1.0))))
+                        (recover p s host)
                         (and (= :R (:state host)) (>= (:tick s) (:r-until host 0))) (assoc host :state :S)
                         :else host)
                  s (assoc-in s [:hosts id] host)]
-             (if (and divide? (>= (:energy host) (:divide-at p)) (< (count (:hosts s)) (:max-hosts p)))
+             (if (and divide? (>= (:energy host) (:divide-at p)) (< (count (:hosts s)) (:max-hosts p))
+                      ;; Each faction here can only grow so big.
+                      (or (zero? (:faction-cap p 0))
+                          (< (count (filter #(= (:faction host) (:faction %)) (vals (:hosts s)))) (:faction-cap p))))
                (let [[host child] (divide p s host)]
                  (-> s (assoc-in [:hosts id] host) (add-organism child)))
                s)))))
@@ -959,12 +980,33 @@
         (vec (concat coat shed))))
     (in-local-code s (rand-nth seed-viruses))))
 
+(defn- spawn-rebels
+  "Rebels come in two at a time while there are fewer than :rebels and
+  their supplies last; the supplies come back slowly."
+  [{:keys [params hosts] :as s}]
+  (let [p      params
+        target (:rebels p 0)]
+    (if (pos? target)
+      (let [supply (:rebel-supply s (:rebel-supply p 20))
+            have   (count (filter rebel? (vals hosts)))
+            k      (max 0 (min 2 (- target have) (long supply)))
+            s      (reduce add-organism s
+                           (for [_ (range k)]
+                             (assoc (new-host (dna/mutate (in-local-code s (rand-nth seed-hosts)) 1)
+                                              :hue (+ 15 (rand-int 25)) :energy 12.0)
+                                    :faction rebels :entry rebels)))]
+        (assoc s :rebel-supply (min (:rebel-supply p 20) (+ (- supply k) (:rebel-refill p 0.15)))))
+      s)))
+
 (defn- spawn [{:keys [params hosts viruses] :as s}]
   (let [p     params
-        short (- (:min-hosts p) (count hosts))
+        own   (:faction s "home")
+        short (- (:min-hosts p) (count (filter #(= own (:faction % own)) (vals hosts))))
+        n     (if (pos? (:spawn-rate p 0)) (min (:spawn-rate p) short) short)
         s     (reduce add-organism s
-                      (for [_ (range (max 0 short))]
+                      (for [_ (range (max 0 n))]
                         (new-host (dna/mutate (in-local-code s (rand-nth seed-hosts)) 1))))
+        s     (spawn-rebels s)
         ;; Quiet means no host infected: free viruses that can't get in don't count.
         quiet (if (some :infection (vals (:hosts s))) 0 (inc (:quiet s 0)))]
     (if (>= quiet (:spillover p))

@@ -124,3 +124,18 @@
         (is (= "home" (:faction there)) "an invader keeps its faction")
         (is (= "home" (:entry there)) "and comes in by the gate from home"))
       (is (= #{"marsh"} (:gates (world/state home)))))))
+
+(deftest rebels-come-in-while-supplies-last
+  (let [s  (-> (world/seeded) (assoc-in [:params :rebels] 6) (assoc-in [:params :rebel-supply] 4)
+               (assoc-in [:params :rebel-refill] 0))
+        s' (nth (iterate world/step s) 5)
+        rebels (filter world/rebel? (vals (:hosts s')))]
+    (is (<= 1 (count rebels) 4) "no more than the supplies allow")
+    (is (every? #(= "rebels" (:entry %)) rebels) "in by the rebels' gate")
+    (is (< (:rebel-supply s') 1))))
+
+(deftest factions-stop-growing-at-the-cap
+  (let [s  (-> (world/seeded) (assoc-in [:params :faction-cap] 10) (assoc-in [:params :divide-at] 0)
+               (assoc-in [:params :max-age] 100000))
+        s' (nth (iterate world/step s) 30)]
+    (is (<= (count (:hosts s')) 26) "the 24 starters, no more than spawned, can't divide past 10")))
