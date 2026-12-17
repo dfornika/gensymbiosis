@@ -10,6 +10,7 @@
             [clojure.string :as str]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.lab :as lab]
+            [gensymbiosis.life.places :as places]
             [gensymbiosis.life.modules :as modules]
             [gensymbiosis.life.sprites :as sprites]
             [gensymbiosis.ui.api :as api]
@@ -425,7 +426,7 @@
           ($ :h2 "Pull from")
           ($ :div {:class "row"}
              ($ :select {:aria-label "Environment" :value env :on-change #(set-env! (.. % -target -value))}
-                (for [e envs] ($ :option {:key e :value e} e)))
+                (for [e envs] ($ :option {:key e :value e} (places/name-of e))))
              ($ :select {:aria-label "Kind" :value kind :on-change #(set-kind! (.. % -target -value))}
                 ($ :option {:value ""} "all")
                 ($ :option {:value "host"} "robots")

@@ -3,6 +3,7 @@
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [gensymbiosis.environments :as envs]
             [gensymbiosis.life.dna :as dna]
+            [gensymbiosis.life.places :as places]
             [gensymbiosis.life.rng :as rng]
             [gensymbiosis.world :as world]))
 
@@ -85,8 +86,8 @@
 
 (deftest starters-and-saving
   (let [es (envs/install-starters! (fresh))]
-    (is (= #{"home" "marsh" "highlands"} (set (envs/ids es))))
-    (is (= 4 (count (envs/links es))))
+    (is (= #{"home" "marsh" "highlands" "dunes"} (set (envs/ids es))))
+    (is (= 8 (count (envs/links es))))
     (is (= "home" (:id (first (envs/describe es)))))
     (testing "the highlands' food drifts with the seasons"
       (let [w (envs/world-of es "highlands")]
@@ -118,7 +119,7 @@
         (is (= 0.123 (:contact (world/params (envs/world-of es2 "home")))))))
     (testing "reset goes back to the starters"
       (envs/reset-environments! es)
-      (is (= #{"home" "marsh" "highlands"} (set (envs/ids es))))
+      (is (= #{"home" "marsh" "highlands" "dunes"} (set (envs/ids es))))
       (is (zero? (:tick (world/census (envs/world-of es "marsh"))))))))
 
 (deftest the-canvas-and-the-view
@@ -140,8 +141,8 @@
       (let [{:keys [canvas envs links]} (envs/view es)
             marsh (some #(when (= "marsh" (:id %)) %) envs)]
         (is (= "marsh" canvas))
-        (is (= ["home" "highlands" "marsh"] (map :id envs)))
-        (is (= 4 (count links)))
+        (is (= ["home" "dunes" "highlands" "marsh"] (map :id envs)))
+        (is (= 8 (count links)))
         (is (= 5 (count (:history marsh))))
         (is (every? #(= 4 (count %)) (:history marsh)))
         (is (nat-int? (:strains marsh)))
@@ -182,3 +183,10 @@
       (is (= 17 (count rs) (count cs)) "16 sites and none")
       (is (= (get (:receptors c) :none 0) (nth rs 16)))
       (is (= 1 (count (:types v))) "a point every types-every ticks"))))
+
+(deftest every-place-has-a-name-players-see
+  (let [es (envs/install-starters! (fresh))]
+    (doseq [id (envs/ids es)]
+      (is (contains? places/by-id id) (str id " is in gensymbiosis.life.places"))
+      (is (seq (places/name-of id))))
+    (is (= "Unknown-place" (places/name-of "unknown-place")) "a place with no name gets its id, capitalised")))

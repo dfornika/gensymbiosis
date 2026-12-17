@@ -276,7 +276,7 @@
     (is (= {:on true :floor 0.1} (sv/set-ration! es {:on true})))
     (rounds es 1)
     (let [allow (get-in (sv/report es) [:ration :allow])]
-      (is (= #{"home" "marsh" "highlands"} (set (keys allow))))
+      (is (= #{"home" "marsh" "highlands" "dunes"} (set (keys allow))))
       (is (< (Math/abs (- 1.0 (reduce + (vals allow)))) 0.01) "one round's income, shared out")
       (is (= "off + rationing" (:setup (sv/report es)))))
     (testing "the controller can't spend past a world's allowance"

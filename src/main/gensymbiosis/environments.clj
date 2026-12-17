@@ -129,11 +129,27 @@
 (defn food [tick]
   (let [season (quot (mod tick 400) 100)]
     (range (* 4 season) (+ 16 (* 4 season)))))
+"
+
+   "dunes"
+   ";; dunes: hot and bright. Food is plentiful and comes in big numbers, but
+;; everything here changes fast: viruses mutate twice as much, and a robot
+;; that got over one is only safe from it for a short while.
+(def about \"Hot and bright: plenty of food in big numbers; fast-changing viruses and short immunity.\")
+
+(def params {:nutrients 320 :virus-mutation 1.0 :immunity-ticks 25 :contact 0.06
+             :max-age 200 :min-hosts 16 :spawn-rate 2 :knockout 0.5 :faction-cap 40})
+
+(defn food [tick]
+  (range 8 28))
 "))
 
 (def starter-links
   [[home "marsh" 0.2] ["marsh" home 0.2]
-   [home "highlands" 0.15] ["highlands" home 0.15]])
+   [home "highlands" 0.15] ["highlands" home 0.15]
+   [home "dunes" 0.15] ["dunes" home 0.15]
+   ;; Two planets that see each other, so not every raid goes by the station.
+   ["marsh" "dunes" 0.08] ["dunes" "marsh" 0.08]])
 
 ;; ---------------------------------------------------------------------------
 ;; Evaluating an environment's namespace
