@@ -149,6 +149,8 @@
    :spawn-rate     0     ; most new hosts spawned a tick when there are fewer than :min-hosts;
                          ; 0 is as many as it takes, at once
    :faction-cap    0     ; the most robots of one faction here that can divide; 0 is no limit
+   :own-divide     1     ; 0 stops this world's own faction dividing here (the station, which
+                         ; makes no robots of its own); 1 lets them
    :production     0     ; robots a minute this world makes for its own faction, one at a time,
                          ; on top of the :min-hosts floor, while it has fewer than :faction-cap
                          ; (or :max-hosts) of them; 0 is none
@@ -902,6 +904,9 @@
                         :else host)
                  s (assoc-in s [:hosts id] host)]
              (if (and divide? (>= (:energy host) (:divide-at p)) (< (count (:hosts s)) (:max-hosts p))
+                      ;; A world may stop its own faction dividing here.
+                      (or (pos? (:own-divide p 1))
+                          (not= (:faction host (:faction s "home")) (:faction s "home")))
                       ;; Each faction here can only grow so big.
                       (or (zero? (:faction-cap p 0))
                           (< (count (filter #(= (:faction host) (:faction %)) (vals (:hosts s)))) (:faction-cap p))))

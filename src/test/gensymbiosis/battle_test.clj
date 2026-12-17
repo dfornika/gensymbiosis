@@ -140,6 +140,18 @@
         s' (nth (iterate world/step s) 30)]
     (is (<= (count (:hosts s')) 26) "the 24 starters, no more than spawned, can't divide past 10")))
 
+(deftest the-station-makes-no-robots-of-its-own
+  (let [s  (-> (world/seeded) (assoc-in [:params :divide-at] 0) (assoc-in [:params :max-age] 100000)
+               (assoc-in [:params :min-hosts] 0) (assoc-in [:params :own-divide] 0))
+        ;; Half its robots are visitors from a planet.
+        s  (update s :hosts (fn [hs] (into {} (map-indexed (fn [i [id h]] [id (cond-> h (odd? i) (assoc :faction "marsh"))]) hs))))
+        n  (fn [s f] (count (filter #(= f (:faction % "home")) (vals (:hosts s)))))
+        s' (nth (iterate world/step s) 10)]
+    (is (<= (n s' "home") (n s "home")) "its own crew don't divide")
+    (is (> (n s' "marsh") (n s "marsh")) "visitors from the planets still do")
+    (is (> (n (nth (iterate world/step (assoc-in s [:params :own-divide] 1)) 10) "home") (n s "home"))
+        "where its own may divide, they do")))
+
 (deftest a-robot-can-be-carried
   (let [s  {:faction "marsh" :frame 5 :params {}
             :hosts {"h1" {:id "h1" :faction "marsh" :pos [0.2 0.2] :vel [0.1 0.0] :hp 20}}}

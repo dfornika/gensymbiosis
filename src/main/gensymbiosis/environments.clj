@@ -56,11 +56,13 @@
 ;; macro bytes 240-255. dna/assemble is there to help write :bytes.
 (def about \"Where it all started: food from 0 to 19, the default numbers.\")
 
-(def params {:max-age 240 :min-hosts 16 :spawn-rate 2 :knockout 0.5 :faction-cap 40 :rebels 14})
+(def params {:max-age 240 :min-hosts 0 :own-divide 0 :knockout 0.5 :faction-cap 40 :rebels 14})
 
-;; Robots live two minutes (:max-age 240 ticks); when there are fewer than
-;; 16 of home's own, two more turn up each tick, and no faction here grows
-;; past 40 by dividing (:faction-cap). Half the viruses that get in write
+;; The station makes no robots of its own (:min-hosts 0), and the first crew
+;; it starts with don't divide (:own-divide 0): robots come from their home
+;; planets and reach the station through its gates. They live
+;; two minutes (:max-age 240 ticks), and no faction here grows past 40 by
+;; dividing (:faction-cap). Half the viruses that get in write
 ;; themselves into a weapon gene (:knockout 0.5) and disarm the robot until
 ;; it gets over them. Up to 14 rebels hold out in the bunks, as long as
 ;; their supplies last: they eat poorly and have weak immune systems.
