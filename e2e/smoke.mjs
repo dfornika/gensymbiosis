@@ -59,18 +59,20 @@ try {
       await page.locator(`[data-testid="look-at"][data-env="${env}"]`).click();
       await page.waitForFunction(`gensymbiosis.ui.page.stage.debug().env === ${JSON.stringify(env)}`, null, { timeout: 30000 });
     };
-    // Fog only on rival planets: none on the station or your own planet.
-    await page.waitForFunction(() => { const d = gensymbiosis.ui.page.stage.debug(); return d.env === 'home' && !d.fog; }, null, { timeout: 15000 });
-    check(true, 'the station has no fog for anyone');
+    // Fog only on rival planets: none on your own planet (where picking
+    // takes you) or on the station.
+    await page.waitForFunction(() => { const d = gensymbiosis.ui.page.stage.debug(); return d.env === 'marsh' && d.robots.length > 0 && !d.fog; }, null, { timeout: 30000 });
+    check(true, 'your own planet has no fog');
     await lookAt('dunes');
     await page.waitForFunction(() => {
       const f = gensymbiosis.ui.page.stage.debug().fog;
       return f && f.cells === 600;
     }, null, { timeout: 15000 });
     check(true, 'a rival planet comes through your fog of war');
+    await lookAt('home');
+    await page.waitForFunction(() => { const d = gensymbiosis.ui.page.stage.debug(); return d.robots.length > 0 && !d.fog; }, null, { timeout: 15000 });
+    check(!(await page.evaluate(debug)).fog, 'and the station has none for anyone');
     await lookAt('marsh');
-    await page.waitForFunction(() => !gensymbiosis.ui.page.stage.debug().fog, null, { timeout: 15000 });
-    check(!(await page.evaluate(debug)).fog, 'and your own planet has none');
 
     // Orders: pick the squad on screen, give it a mode, let it go.
     const bar = page.getByTestId('squad-bar');
