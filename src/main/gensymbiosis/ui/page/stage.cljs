@@ -118,6 +118,10 @@
   (let [c (engine/counts)]
     (clj->js (assoc c :shapes @!drawn :fps @!fps
                     :zoom (:zoom @!view)
+                    ;; Fog of war: how many cells are dark, out of how many
+                    ;; (nil when this page plays no side).
+                    :fog (when-let [f (:fog @battlefield/!field)]
+                           {:dark (count (filter #{"4"} f)) :cells (count f)})
                     :screen {:robots (vec (keep on-screen (:robots c)))
                              :where  (into {} (keep (fn [[k p]] (when-let [s (on-screen p)] [k s]))) (:where c))}))))
 
@@ -219,7 +223,7 @@
       (.resize r w h want))))
 
 (defn- tick! [^js ticker]
-  (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front ^js bf-under ^js bf-layer ^js bf-over]} @!pixi
+  (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front ^js bf-under ^js bf-layer ^js bf-over ^js fog]} @!pixi
         [w h]  (size)
         [ww wh] (world-size [w h])
         px     (pixel-size w)
@@ -243,6 +247,7 @@
       (draw-sprites! back (filter #(= :back (:layer %)) sprites) px)
       (draw-sprites! front (remove #(= :back (:layer %)) sprites) px)
       (battlefield/draw! bf-under bf-layer bf-over {:ww ww :wh wh :px px :zoom (:zoom view)})
+      (battlefield/draw-fog! fog ww wh)
       ;; The motes' bounces used to sing here; the battle's own sounds
       ;; (gensymbiosis.ui.page.sound/battle-sounds!) took their place.
       (reset! !drawn (count shapes)))))
@@ -362,6 +367,7 @@
                          ^js bf-under (pixi/Graphics.)
                          ^js bf-layer (pixi/Container.)
                          ^js bf-over (pixi/Graphics.)
+                         ^js fog (pixi/Sprite.)
                          ^js stage (.-stage app)]
                      (set! (.-blendMode bf-over) "add")
                      (.addChild world back)
@@ -370,6 +376,7 @@
                      (.addChild world bf-layer)
                      (.addChild world front)
                      (.addChild world bf-over)
+                     (.addChild world fog)
                      (.addChild stage world)
                      (.addChild stage hud)
                      (set! (.-eventMode stage) "static")
@@ -381,7 +388,7 @@
                      (.addEventListener (.-canvas app) "wheel" on-wheel #js {:passive false})
                      (set! (.. app -canvas -style -touchAction) "none")
                      (reset! !pixi {:app app :g g :hud hud :world world :back back :front front
-                                    :bf-under bf-under :bf-layer bf-layer :bf-over bf-over})
+                                    :bf-under bf-under :bf-layer bf-layer :bf-over bf-over :fog fog})
                      (.add (.-ticker app) tick!)
                      (show-in-host!))))))))
 

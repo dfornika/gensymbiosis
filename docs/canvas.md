@@ -28,6 +28,13 @@ side; the picker marks the one with the fewest players. Signed in, the
 side is kept with the account; on a server without sign-in, the browser
 keeps a made-up id and the server remembers its side until a restart.
 
+A player on a side sees each world through that side's fog of war
+(`gensymbiosis.sight`): clear around their own robots and in the middle of
+their own world, fading over three seconds once their robots move on, dark
+everywhere else. Other sides' robots, and the shots, sparks and wrecks,
+show only where it's clear or still fading. The server does the hiding, so
+a page can't peek. A page on no side sees everything.
+
 The canvas used to run an editable program (SCI over DataScript, with a
 code view); that's gone from the page, so the canvas runs much faster. A
 render error anywhere on the page lands in an error boundary with a way

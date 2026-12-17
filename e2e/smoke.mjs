@@ -53,6 +53,12 @@ try {
     await picker.waitFor({ state: 'hidden', timeout: 5000 });
     await page.getByTestId('side-chip').getByText('You: Home').waitFor({ timeout: 10000 });
     check(true, 'picking Home puts the player on its side');
+    // On a side, the battle comes through that side's fog of war.
+    await page.waitForFunction(() => {
+      const f = gensymbiosis.ui.page.stage.debug().fog;
+      return f && f.cells === 600 && f.dark < f.cells;
+    }, null, { timeout: 15000 });
+    check(true, 'a player on a side sees the battle through its fog of war');
   }
 
   // The canvas page: motes, portals and the server's robots, in compiled code.
