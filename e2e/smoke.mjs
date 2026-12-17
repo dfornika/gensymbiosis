@@ -63,8 +63,9 @@ try {
     // Orders: pick the squad on screen, give it a mode, let it go.
     const bar = page.getByTestId('squad-bar');
     await bar.waitFor({ timeout: 10000 });
+    // Early on, Home's robots may all be off screen or not born yet: keep trying.
     let picked = false;
-    for (let i = 0; i < 10 && !picked; i++) {
+    for (let i = 0; i < 45 && !picked; i++) {
       await bar.getByTestId('squad-pick').click();
       picked = await bar.getByTestId('squad-count').isVisible();
       if (!picked) await page.waitForTimeout(1000);
