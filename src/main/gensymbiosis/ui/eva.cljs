@@ -88,12 +88,20 @@
 ;; Reading a genome
 
 (defn insert-span
-  "[from to): the bytes the virus infecting `o` wrote into its genome, or nil."
+  "[from to): the bytes the virus infecting `o` wrote into its genome, or
+  nil. Where it went in (:at) is right for the robot it went into; a child
+  carries the bytes too, maybe moved, so look for them where :at is wrong."
   [o]
-  (let [{:keys [at len]} (:infection o)
-        n (count (:genome o))]
-    (when (and (int? at) (int? len) (pos? len) (<= 0 at) (<= (+ at len) n))
-      [at (+ at len)])))
+  (let [{:keys [at len genes]} (:infection o)
+        g     (vec (:genome o))
+        n     (count g)
+        genes (when (seq genes) (vec genes))
+        len   (or len (count genes))
+        fits? (and (int? at) (pos? len) (<= 0 at) (<= (+ at len) n)
+                   (or (nil? genes) (= genes (subvec g at (+ at len)))))]
+    (cond
+      fits? [at (+ at len)]
+      genes (when-let [i (dna/find-segment g genes)] [i (+ i (count genes))]))))
 
 (defn knockout
   "When the insert [from to) sits inside one of the genes of the genome as

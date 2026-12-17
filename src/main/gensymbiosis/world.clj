@@ -1308,12 +1308,12 @@
           timers (volatile! -1)
           genes  (vec (for [[a b :as span] (dna/orfs g ms)
                             :let [ps     (read (subvec g a (min b (count g))))
-                                  timed? (some timed? ps)
-                                  t      (when timed? (vswap! timers inc))]]
+                                  clock? (some timed? ps)
+                                  t      (when clock? (vswap! timers inc))]]
                         {:at a :to b
                          :makes (vec (distinct (map short-protein (take 4 ps))))
-                         :role (gene-role (if timed? (mapcat #(if (timed? %) (drop 3 %) [%]) ps) ps))
-                         :on (if timed? (contains? (or (:expressing h) #{}) t) true)
+                         :role (gene-role (if clock? (mapcat #(if (timed? %) (drop 3 %) [%]) ps) ps))
+                         :on (if clock? (contains? (or (:expressing h) #{}) t) true)
                          :virus (boolean (inside span))}))
           parts  (frequencies (get-in h [:traits :parts]))
           before (when (and at len (<= (+ at len) (count g)))

@@ -20,7 +20,11 @@
   (is (= [1 (inc (count virus))] (eva/insert-span (infected 1))))
   (is (nil? (eva/insert-span {:genome robot})) "no infection, nothing to show")
   (is (nil? (eva/insert-span {:genome robot :infection {:at 3}})) "an old server sends no length")
-  (is (nil? (eva/insert-span {:genome [1 2] :infection {:at 1 :len 9}})) "past the end"))
+  (is (nil? (eva/insert-span {:genome [1 2] :infection {:at 1 :len 9}})) "past the end")
+  (let [o (infected 1)]
+    (is (= [1 (inc (count virus))] (eva/insert-span (assoc-in o [:infection :genes] virus))))
+    (is (= [1 (inc (count virus))] (eva/insert-span (assoc o :infection {:at 5 :len 2 :genes virus})))
+        "a child's bytes moved: found where they are")))
 
 (deftest a-virus-inside-a-gene-knocks-it-out
   (let [{:keys [genome] :as o} (infected 1)
