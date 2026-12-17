@@ -11,3 +11,9 @@
   to other pages, so the page hides the parts that would."
   []
   (true? (:public @!mode)))
+
+(defn user
+  "Who is signed in, on a server with sign-in: {:email :name :admin :csrf},
+  or nil."
+  []
+  (:user @!mode))

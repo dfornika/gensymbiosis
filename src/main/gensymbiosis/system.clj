@@ -5,7 +5,9 @@
   request, so the handler can be rebuilt (new routes, new middleware) without
   restarting Jetty."
   (:require [clojure.tools.logging :as log]
+            [gensymbiosis.accounts :as accounts]
             [gensymbiosis.config :as config]
+            [gensymbiosis.http.auth-api :as auth-api]
             [gensymbiosis.nrepl :as nrepl]
             [gensymbiosis.db :as db]
             [gensymbiosis.environments :as environments]
@@ -94,7 +96,7 @@
 (defn init
   "Everything except the HTTP server. Handy for tests."
   [config]
-  (let [config (config/validate! (config/harden config))
+  (let [config (config/with-base-origin (config/validate! (config/harden config)))
         genome (evolve/create (:evolve config))
         hab    (habitat/start! (habitat/create genome))
         pg     (page/create)
@@ -117,6 +119,8 @@
          :world      w
          :environments es
          :journal    jnl
+         :accounts   (when (config/auth? config) (accounts/create (:auth config)))
+         :session-store (when (config/auth? config) (auth-api/session-store (get-in config [:auth :session-secret])))
          :middleware (atom [])
          :handler    (atom nil)}
         playground/install!
@@ -137,6 +141,7 @@
                                 {:host host :port port :join? false})]
     (log/info "gensymbiosis listening on" (str host ":" port)
               (if (config/public? config) "| PUBLIC" "| local")
+              (if (config/auth? config) "| Google sign-in" "| no sign-in")
               "| evolution" (if (get-in config [:evolve :enabled?]) "ENABLED" "disabled")
               "| storage" (if (:journal system) "XTDB" "memory only"))
     (when-not (or (loopback? host) (config/public? config))
