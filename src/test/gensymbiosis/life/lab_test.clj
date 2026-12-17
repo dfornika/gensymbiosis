@@ -79,7 +79,7 @@
 
 (deftest search-ranks-the-closest-first
   (let [db (concat [{:id "same" :genome tinker}
-                    {:id "mutant" :genome (dna/mutate tinker 3)}]
+                    {:id "mutant" :genome (-> (vec tinker) (update 10 bit-xor 1) (update 20 bit-xor 1))}]
                    (for [[k g] modules/host-genomes :when (not= k :tinker)] {:id (name k) :genome g}))
         hits (lab/search tinker db)]
     (is (= "same" (:id (first hits))))
