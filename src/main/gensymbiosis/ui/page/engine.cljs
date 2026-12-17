@@ -93,7 +93,8 @@
 
 ;; The environment whose battlefield this page shows, if the player picked
 ;; one; nil follows the canvas.
-(defonce !looking (atom (let [v (.getItem js/localStorage looking-key)] (when (seq v) v))))
+(defonce !looking (atom (when (exists? js/localStorage)
+                           (let [v (.getItem js/localStorage looking-key)] (when (seq v) v)))))
 
 (defn shown-env
   "The environment whose battlefield this page shows."
@@ -111,9 +112,10 @@
   [id]
   (let [id (when (and id (not= id (canvas-env))) id)]
     (when (not= id @!looking)
-      (if id
-        (.setItem js/localStorage looking-key id)
-        (.removeItem js/localStorage looking-key))
+      (when (exists? js/localStorage)
+        (if id
+          (.setItem js/localStorage looking-key id)
+          (.removeItem js/localStorage looking-key)))
       (reset! !looking id)
       (battlefield/reset-field!))
     (link! :view id)))
