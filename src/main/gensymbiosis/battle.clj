@@ -89,7 +89,7 @@
   "How big the world being stepped is, in planets each way (see `sized`)."
   1.0)
 
-(defn size-of [s] (if (station? s) station/size 1.0))
+(defn size-of [s] (if (station? s) station/size places/planet-size))
 
 (defmacro ^:private sized
   "Body with distances and speeds scaled to world `s`'s size."
@@ -223,6 +223,7 @@
 ;; Moving
 
 (defn- add [[a b] [c d]] [(+ a c) (+ b d)])
+
 (defn- sub [[a b] [c d]] [(- a c) (- b d)])
 (defn- scale [[a b] k] [(* a k) (* b k)])
 (defn- towards
@@ -232,6 +233,12 @@
         dx (* aspect dx)
         d  (Math/hypot dx dy)]
     (if (< d 1e-6) [0.0 0.0] [(/ dx d) (/ dy d)])))
+
+(defn- toward
+  "A unit vector for going from p to q: straight there, but on the station
+  by the corridors when a wall is in the way (station/next-spot)."
+  [s p q]
+  (towards p (if (station? s) (station/next-spot p q) q)))
 
 (defn- unit [[a b]] (let [d (Math/hypot a b)] (if (< d 1e-6) [0.0 0.0] [(/ a d) (/ b d)])))
 
@@ -254,7 +261,7 @@
           (if (= f (:faction o))
             (if (< d 0.12)
               (let [[ovx ovy] (:vel o)
-                    push (if (and (< d 0.03) (> d 1e-6)) (/ (* 2.0 (- 1.0 (/ d 0.03))) d) 0.0)]
+                    push (if (and (< d 0.045) (> d 1e-6)) (/ (* 2.5 (- 1.0 (/ d 0.045))) d) 0.0)]
                 (recur (inc i) (inc friends) (+ mx ox) (+ my oy) (+ vx ovx) (+ vy ovy)
                        (- sx (* push dx)) (- sy (* push dy)) ed enemy))
               (recur (inc i) friends mx my vx vy sx sy ed enemy))
@@ -334,37 +341,37 @@
         a       (* 2 Math/PI (rand))
         wander  (if (= mode :hold) 0.05 0.3)]
     (cond-> [(* wander (Math/cos a)) (* wander (Math/sin a))]
-      (:exit h) (add (scale (towards p (gate s (:exit h))) 3.0))
+      (:exit h) (add (scale (toward s p (gate s (:exit h))) 3.0))
       mid       (add (scale (towards p mid) (if (= mode :swarm) 1.2 0.4)))
       heading   (add (scale (unit heading) 0.5))
       true      (add apart)
       engage?
       (add (cond
              (not armed?)  (scale (towards (:pos enemy) p) 1.5)
-             (pos? lasers) (scale (towards p (:pos enemy)) (if (> enemy-d (* 0.7 range)) 1.2 -0.6))
-             :else         (scale (towards p (:pos enemy)) (if (= mode :hunt) 2.0 1.6))))
+             (pos? lasers) (scale (toward s p (:pos enemy)) (if (> enemy-d (* 0.7 range)) 1.2 -0.6))
+             :else         (scale (toward s p (:pos enemy)) (if (= mode :hunt) 2.0 1.6))))
       siege?
       (add (if (pos? lasers)
-             (scale (towards p (:pos build)) (if (> build-d (* 0.7 range)) 1.2 0.0))
-             (scale (towards p (:pos build)) 1.6)))
-      hungry?   (add (scale (towards p (food-spot s)) 0.6))
+             (scale (toward s p (:pos build)) (if (> build-d (* 0.7 range)) 1.2 0.0))
+             (scale (toward s p (:pos build)) 1.6)))
+      hungry?   (add (scale (toward s p (food-spot s)) 0.6))
       ;; Falling back: away from the nearest enemy it can see.
       (and away? enemy (< enemy-d sense))
       (add (scale (towards (:pos enemy) p) (* 2.0 (- 1.0 (/ enemy-d sense)))))
       ;; The robot it was sent after, while it's still out of sight.
       (and tpos (not engage?) (not away?) (not (:exit h)))
-      (add (scale (towards p tpos) 1.6))
+      (add (scale (toward s p tpos) 1.6))
       ;; Armed robots with nobody in sight go looking: toward the middle
       ;; of the nearest other faction here. Hunters always do.
       (and (or free? (= mode :hunt)) armed? (not (:exit h)) (or (nil? enemy) (>= enemy-d sense)))
-      (add (if-let [front (nearest-front s h)] (scale (towards p front) (if free? 0.7 1.4)) [0.0 0.0]))
+      (add (if-let [front (nearest-front s h)] (scale (toward s p front) (if free? 0.7 1.4)) [0.0 0.0]))
       ;; Invaders with nobody to fight push on toward the middle.
       (and free? (not= (:faction h) (:faction s "home")) (not (:exit h))
            (or (nil? enemy) (>= enemy-d sense)))
-      (add (scale (towards p (home-spot s (:faction s "home"))) 0.4))
+      (add (scale (toward s p (home-spot s (:faction s "home"))) 0.4))
       ;; The spot it was sent to.
       (and to (not= mode :hunt))
-      (add (scale (towards p to)
+      (add (scale (toward s p to)
                   (case mode
                     :hold  (min 4.0 (/ d-to 0.015))
                     :guard (min 3.0 (/ d-to 0.08))

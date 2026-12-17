@@ -2,7 +2,8 @@
   "The canvas page: the server's battlefield under a drift of dust, drawn
   with Pixi, with the environments panel and a robot's profile beside
   it."
-  (:require [gensymbiosis.life.places :as places]
+  (:require [clojure.string :as str]
+            [gensymbiosis.life.places :as places]
             [gensymbiosis.ui.mode :as mode]
             [gensymbiosis.ui.page.battlefield :as battlefield]
             [gensymbiosis.ui.page.engine :as engine]
@@ -117,6 +118,17 @@
        ($ fps)
        ($ link-status))))
 
+(defui world-count
+  "How many robots of each side are on a world, as small coloured numbers,
+  biggest side first (nothing when the census is hidden, as in the fog)."
+  [{:keys [census]}]
+  (let [fs (->> (:factions census) (filter (comp pos? val)) (sort-by (comp - val)))]
+    (when (seq fs)
+      ($ :span {:class "world-count" :data-testid "world-count"
+                :aria-label (str/join ", " (for [[f n] fs] (str n " " (places/name-of f))))}
+         (for [[f n] fs]
+           ($ :b {:key f :style {:color (hex (get-in places/by-id [f :colour] 0xbbbbbb))}} n))))))
+
 (defui world-switch
   "A row of buttons along the bottom of the canvas, one for each world:
   tap one to watch its battlefield. Big enough for a thumb, and it
@@ -126,6 +138,7 @@
         _       (hooks/use-atom engine/!looking)
         mine    (:side (hooks/use-atom engine/!side))
         shown   (engine/shown-env)
+        by-id   (into {} (map (juxt :id identity)) (:envs view))
         ids     (let [have (set (map :id (:envs view)))]
                   (concat (filter have places/ids) (sort (remove (set places/ids) have))))]
     (when (< 1 (count ids))
@@ -143,7 +156,8 @@
                                    (reset! engine/!picked nil)
                                    (engine/look-at! id))}
               ($ :i {:aria-hidden true :style {:background (if colour (hex colour) "#888")}})
-              (places/name-of id)))))))
+              (places/name-of id)
+              ($ world-count {:census (:census (by-id id))})))))))
 
 (def mode-buttons
   [[:hold "Hold" "Stay on the spot and fire at whatever comes in range"]

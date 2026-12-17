@@ -5,6 +5,7 @@
             [gensymbiosis.environments :as environments]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.rng :as rng]
+            [gensymbiosis.life.places :as places]
             [gensymbiosis.life.station :as station]
             [gensymbiosis.world :as world]))
 
@@ -180,7 +181,7 @@
 
 (deftest the-station-is-bigger-than-a-planet
   (is (= station/size (battle/size-of {:faction "home"})))
-  (is (= 1.0 (battle/size-of {:faction "marsh"})))
+  (is (= places/planet-size (battle/size-of {:faction "marsh"})))
   (testing "a lone robot sent to its gate covers less of the station than of a planet"
     (let [s0     (world/seeded)
           robot  (-> (with-parts s0 [:wheel] "home" (station/room-centre :command))
@@ -259,7 +260,7 @@
         (is (empty? (:builds end)) "worn down and gone")))
     (testing "a wall stops robots walking through it"
       (let [[s _] (battle/build s "marsh" :wall [0.5 0.5])
-            inside? (fn [s] (some (fn [h] (< (Math/hypot (* battle/aspect (- (first (:pos h)) 0.5)) (- (second (:pos h)) 0.5)) 0.02))
+            inside? (fn [s] (some (fn [h] (< (* (battle/size-of s) (Math/hypot (* battle/aspect (- (first (:pos h)) 0.5)) (- (second (:pos h)) 0.5))) 0.02))
                                   (vals (:hosts s))))
             [s _] (battle/order s ["h1" "h2"] "marsh" :hold [0.8 0.5])]
         (is (not-any? inside? (take 60 (iterate #(battle/step % bury) s))))))
@@ -394,7 +395,7 @@
         foe (assoc (with-parts (world/seeded) [] "highlands" [0.5 0.5]) :id "h2" :order {:mode :hold :to [0.5 0.5]})
         me  (assoc (with-parts (world/seeded) [:dish :arm] "marsh" [0.56 0.5]) :id "h1" :energy 30.0
                    :order {:mode :retreat :to [0.9 0.5]})
-        end (steps (-> s0 (assoc-in [:hosts "h1"] me) (assoc-in [:hosts "h2"] foe)) 40)]
+        end (steps (-> s0 (assoc-in [:hosts "h1"] me) (assoc-in [:hosts "h2"] foe)) 60)]
     (is (> (first (get-in end [:hosts "h1" :pos])) 0.7) "it pulls back toward the spot")))
 
 (deftest a-robot-takes-its-parents-side-and-sometimes-defects
