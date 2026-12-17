@@ -47,6 +47,9 @@
         energy there (gensymbiosis.battle/build). Answered
         {\"type\": \"built\", \"ok\", \"kind\"} or {\"type\": \"built\", \"ok\": false, \"why\", \"error\"}
     {\"type\": \"unbuild\", \"id\": \"b3\"}  take one of your side's builds down
+    {\"type\": \"power\", \"to\": \"marsh\"}  fill your world's gate to the marsh with
+        power, paid with your robots' energy (gensymbiosis.battle/power-gate);
+        answered like build
   and, with the token first:
     {\"type\": \"auth\", \"token\": \"...\"}
     {\"type\": \"eval\", \"id\": n, \"code\": \"...\"}   Clojure for the server to eval
@@ -136,7 +139,8 @@
               :shots (:shots msg) :sparks (:sparks msg) :wrecks (:wrecks msg)
               :looks (pr-str (:looks msg)) :gates (pr-str (:gates msg))
               :fog (:fog msg) :cols sight/cols :rows sight/rows
-              :builds (:builds msg) :energy (:energy msg)}
+              :builds (:builds msg) :energy (:energy msg)
+              :gate-state (pr-str (:gate-state msg))}
     nil))
 
 (defn- over-rate? [rate]
@@ -163,6 +167,13 @@
    "place"  "You can't build there."
    "gate"   "Too close to a gate."
    "taken"  "Something's already built there."
+   "energy" "Your robots here don't have enough energy for that yet."})
+
+(def ^:private gate-refusals
+  "What a page says when filling a gate is refused (gensymbiosis.battle/power-gate)."
+  {"world"  "You can only power the gates on your own world."
+   "gate"   "There's no gate there."
+   "full"   "That gate is already full."
    "energy" "Your robots here don't have enough energy for that yet."})
 
 (defn ws-listener
@@ -350,6 +361,20 @@
                                                 :error (build-refusals why why)})
                             (send-json! socket {:type "built" :ok true :kind (name kind)}))))))
 
+           "power"
+           (limited (fn []
+                      (let [side (when (and sd @player) (sides/side-of sd @player))
+                            w    (and es (envs/world-of es (looking)))]
+                        (cond
+                          (nil? side) (refuse "pick a side first")
+                          (nil? w) (refuse "no world here")
+                          (not (string? (:to msg))) (refuse "to should be the world the gate leads to")
+                          :else
+                          (if-let [why (world/power-gate! w side (:to msg))]
+                            (send-json! socket {:type "built" :ok false :why why
+                                                :error (gate-refusals why why)})
+                            (send-json! socket {:type "built" :ok true :kind "power"}))))))
+
            "unbuild"
            (limited (fn []
                       (let [side (when (and sd @player) (sides/side-of sd @player))
@@ -385,7 +410,7 @@
                       (refuse "no environments on this server")
                       (answer (envs/set-canvas! es (:env msg))))))
 
-           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, view, card, hello, side, order, build, unbuild, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
+           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, view, card, hello, side, order, build, unbuild, power, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
 
      :on-close
      (fn [socket _ _]

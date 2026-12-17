@@ -404,6 +404,11 @@
           (send-text ws2 {:type "order" :ids [] :mode "hold"})
           (is (re-find #"side" (:message (next-message q2 #(= "error" (:type %)))))
               "a page on no side can't give orders"))
+        (testing "battle messages carry the builds, the side's energy and the gates"
+          (let [m (next-message q #(= "battle" (:type %)))]
+            (is (vector? (:builds m)))
+            (is (map? (:energy m)))
+            (is (string? (:gate-state m)))))
         (testing "a player builds only on their own side's world"
           (send-text ws {:type "build" :kind "turret" :x 0.5 :y 0.5})
           (let [m (next-message q #(= "built" (:type %)))]

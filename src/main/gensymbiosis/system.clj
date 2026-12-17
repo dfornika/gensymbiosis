@@ -72,11 +72,15 @@
   every robot is, and the shots, sparks and wrecks, each time the events
   are cleared (gensymbiosis.battle), tagged with the environment. Each
   page picks the environment it's looking at (gensymbiosis.http.page-api)."
-  [pg id]
+  [pg sd w id]
   (let [known (atom {})
         fog   (atom {})
         sides (sides/choices places/ids)]
     (fn [s]
+      ;; Now and then: does this world's side have players? Their gates
+      ;; then use up power (gensymbiosis.battle).
+      (when (and sd (zero? (mod (:frame s) 50)))
+        (world/claim! w (pos? (get (sides/counts sd) (:faction s "home") 0))))
       (when (and (zero? (mod (:frame s) world/events-every)) (page/watched? pg))
         (let [[robots k] (battle/looks-to-send s @known)
               fog        (swap! fog sight/observe s sides)]
@@ -91,11 +95,11 @@
   "Every environment's battlefield goes to the pages; `attached` remembers
   which worlds already send theirs ({id world}), so this can run every
   round and catch new environments."
-  [es pg attached]
+  [es pg sd attached]
   (doseq [id (environments/ids es)
           :let [w (environments/world-of es id)]
           :when (and w (not (identical? w (get @attached id))))]
-    (world/on-move! w (battle-sender pg id))
+    (world/on-move! w (battle-sender pg sd w id))
     (swap! attached assoc id w)))
 
 (defn connect-environments!
@@ -103,15 +107,15 @@
   shows gets the census and the portals (organisms that fall into a portal
   go into it), and every open page gets a view of all of them each
   second."
-  [es pg ps]
+  [es pg ps sd]
   (environments/on-canvas! es (fn [w on?] (attach-world! pg ps w on?)))
   (portals/on-intake! ps (fn [portal-id organisms]
                            (some-> (environments/world-of es (environments/canvas es))
                                    (world/arrive! portal-id organisms))))
   (let [attached (atom {})]
-    (attach-battles! es pg attached)
+    (attach-battles! es pg sd attached)
     (environments/on-round! es #(do (surveillance/round! es)
-                                    (attach-battles! es pg attached))))
+                                    (attach-battles! es pg sd attached))))
   (environments/on-view! es (fn [v]
                               (when (page/watched? pg)
                                 (page/emit! pg {:kind :environments :view (surveillance/through-fog es v)}))))
@@ -143,11 +147,12 @@
         ps     (portals/create pg)
         _      (portals/reset-portals! ps)
         w      (world/create)
+        accts  (when (config/auth? config) (accounts/create (:auth config)))
+        sd     (sides/create accts)
         es     (doto (environments/create w)
                  (environments/define! environments/home environments/home-source)
-                 (connect-environments! pg ps))
-        jnl    (open-journal (:db config) genome hab pg ps w es)
-        accts  (when (config/auth? config) (accounts/create (:auth config)))]
+                 (connect-environments! pg ps sd))
+        jnl    (open-journal (:db config) genome hab pg ps w es)]
     (if (:restored? @(:state es))
       (surveillance/restore! es (:watch-saved @(:state es)))
       (environments/install-starters! es))
@@ -161,7 +166,7 @@
          :environments es
          :journal    jnl
          :accounts   accts
-         :sides      (sides/create accts)
+         :sides      sd
          :session-store (when (config/auth? config) (auth-api/session-store (get-in config [:auth :session-secret])))
          :middleware (atom [])
          :handler    (atom nil)}

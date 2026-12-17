@@ -154,6 +154,7 @@
 (def build-buttons
   [[:turret "Turret" "Shoots enemy robots that come near"]
    [:wall "Wall" "Stops robots and lasers"]
+   [:power "Power" "Tap one of your gates to keep it open: they use up power, and close when it runs out"]
    [:remove "Remove" "Tap one of your builds to take it down"]])
 
 (defui build-bar
@@ -180,6 +181,7 @@
        ($ :span {:class "muted-light hint" :data-testid "build-said"}
           (cond (and recent? (not ok) error) error
                 (= :remove tool) "tap a build to take it down"
+                (= :power tool) "tap a gate to fill it"
                 tool "tap the ground to build"
                 :else "pick what to build")))))
 

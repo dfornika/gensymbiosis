@@ -63,8 +63,9 @@ try {
     // Orders: pick the squad on screen, give it a mode, let it go.
     const bar = page.getByTestId('squad-bar');
     await bar.waitFor({ timeout: 10000 });
+    // Early on, Home's robots may all be off screen or not born yet: keep trying.
     let picked = false;
-    for (let i = 0; i < 10 && !picked; i++) {
+    for (let i = 0; i < 45 && !picked; i++) {
       await bar.getByTestId('squad-pick').click();
       picked = await bar.getByTestId('squad-count').isVisible();
       if (!picked) await page.waitForTimeout(1000);
@@ -246,10 +247,13 @@ try {
     const marsh = page.locator('[data-testid="look-at"][data-env="marsh"]');
     await marsh.click();
     check(await marsh.getAttribute('aria-pressed') === 'true', 'the switcher watches the marsh');
-    await worldIn(page, (w) => w.robots.length > 0, 'robots of the marsh arrive', 30000);
+    // Home's side sees the marsh through its fog: its robots only where
+    // Home's robots are, which may be nowhere just now.
+    await worldIn(page, (w) => w.env === 'marsh' && (w.robots.length > 0 || w.fog), "the marsh's battle arrives, through Home's fog", 30000);
     const home = page.locator('[data-testid="look-at"][data-env="home"]');
     await home.click();
     check(await home.getAttribute('aria-pressed') === 'true', 'and back to home');
+    await worldIn(page, (w) => w.env === 'home', "and home's battle comes back", 30000);
   }
   // Clicking a robot opens its profile card, with a name from its genome.
   await worldIn(page, (w) => w.robots.length > 0, 'robots are on the canvas', 60000);
