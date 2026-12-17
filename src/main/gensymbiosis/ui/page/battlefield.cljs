@@ -1,0 +1,289 @@
+(ns gensymbiosis.ui.page.battlefield
+  "The server's robots, drawn: where they are comes from the server five
+  times a second (gensymbiosis.battle/snapshot), and this page moves each
+  one smoothly from where it was to where it is, in compiled code rather
+  than the editable canvas program. Lasers, sparks and burning wrecks are
+  drawn here too, from what the snapshot says happened.
+
+  Zoomed in, each robot is its pixel sprite (built once from its genome,
+  and again only when its parts or state change), with a mark in its
+  faction's colour under its feet. Zoomed out, or in a big crowd, each is
+  a dot in its faction's colour."
+  (:require ["pixi.js" :as pixi]
+            [cljs.reader]
+            [gensymbiosis.life.sprites :as sprites]
+            [gensymbiosis.ui.page.textures :as textures]))
+
+;; {:robots {id {:x0 :y0 :x1 :y1 :flags}} :looks {id look} :at ms
+;;  :every ms :gates {id [x y]}}
+(defonce !field (atom {:robots {} :looks {} :at 0 :every 200 :gates {}}))
+
+;; Effects, each with :born (ms): shots, sparks (particles) and wrecks.
+(defonce !fx (atom {:shots [] :sparks [] :wrecks []}))
+
+(def faction-names ["home" "marsh" "highlands" "rebels"])
+
+(def faction-colours
+  "Home cyan, marsh green, highlands violet, rebels orange; others pink,
+  gold, white, red."
+  [0x4fd6ff 0x8cff5a 0xc9a7ff 0xff7a2f 0xff6fd8 0xffd84a 0xf2f2f2 0xff4a4a])
+
+(defn- faction-colour [i] (nth faction-colours (bit-and i 7)))
+
+(defn- now [] (js/performance.now))
+
+(defn- id-of [n] (str "h" n))
+
+(defn- flag-state [flags] (case (bit-and flags 3) 1 :I 2 :R :S))
+(defn- flag-faction [flags] (bit-and (bit-shift-right flags 3) 7))
+
+(defn- as-vec [x] (if (array? x) (js->clj x) (vec x)))
+
+(defn receive!
+  "A battle message from the server (decoded JSON as a Clojure map with
+  string keys)."
+  [m]
+  (let [t      (now)
+        flat   (as-vec (get m "robots"))
+        looks  (try (cljs.reader/read-string (get m "looks")) (catch :default _ []))
+        gates  (try (cljs.reader/read-string (get m "gates")) (catch :default _ {}))]
+    (swap! !field
+           (fn [{:keys [robots at] :as f}]
+             (let [every (max 100 (min 500 (- t at)))
+                   next  (persistent!
+                          (reduce (fn [acc [n x y flags]]
+                                    (let [id  (id-of n)
+                                          x   (/ x 1000) y (/ y 1000)
+                                          old (get robots id)
+                                          ;; Where it is on screen now, so it
+                                          ;; carries on from there.
+                                          k   (if old (min 1 (/ (- t at) (:every f 200))) 1)
+                                          ox  (if old (+ (:x0 old) (* k (- (:x1 old) (:x0 old)))) x)
+                                          oy  (if old (+ (:y0 old) (* k (- (:y1 old) (:y0 old)))) y)]
+                                      (assoc! acc id {:x0 ox :y0 oy :x1 x :y1 y :flags flags
+                                                      :born (or (:born old) t)})))
+                                  (transient {}) (partition 4 flat)))
+                   ls    (reduce (fn [ls l] (assoc ls (:id l) l)) (:looks f) looks)]
+               (assoc f :robots next :at t :every every :gates gates
+                      :looks (select-keys ls (keys next))))))
+    (swap! !fx
+           (fn [fx]
+             (-> fx
+                 (update :shots into (map (fn [s] (let [[x1 y1 x2 y2] (as-vec s)]
+                                                    {:x1 (/ x1 1000) :y1 (/ y1 1000) :x2 (/ x2 1000) :y2 (/ y2 1000)
+                                                     :born (+ t (rand-int 150))})))
+                         (as-vec (get m "shots")))
+                 (update :sparks into (mapcat (fn [s] (let [[x y] (as-vec s)]
+                                                        (for [_ (range 5)]
+                                                          {:x (/ x 1000) :y (/ y 1000) :born t
+                                                           :vx (- (rand 0.16) 0.08) :vy (- (rand 0.12) 0.1)
+                                                           :c (rand-nth [0xffffff 0xfff2a0 0xffb030])}))))
+                         (as-vec (get m "sparks")))
+                 (update :wrecks (fn [ws]
+                                   (vec (take-last 80 (into ws (map (fn [w] (let [[x y hue fi] (as-vec w)]
+                                                                              {:x (/ x 1000) :y (/ y 1000) :hue hue :fi fi
+                                                                               :born t :seed (rand)})))
+                                                                (as-vec (get m "wrecks"))))))))))
+    nil))
+
+(defn reset-field!
+  "Forget the robots (the canvas switched to another world)."
+  []
+  (reset! !field {:robots {} :looks {} :at 0 :every 200 :gates {}})
+  (reset! !fx {:shots [] :sparks [] :wrecks []}))
+
+(defn- where
+  "Where robot `r` is now, 0-1 each way."
+  [{:keys [x0 y0 x1 y1]} {:keys [at every]} t]
+  (let [k (min 1 (max 0 (/ (- t at) every)))]
+    [(+ x0 (* k (- x1 x0))) (+ y0 (* k (- y1 y0)))]))
+
+(defn positions
+  "Every robot's position now, 0-1 each way: [[id x y] ...]."
+  []
+  (let [f @!field t (now)]
+    (for [[id r] (:robots f)] (into [id] (where r f t)))))
+
+(defn count-robots [] (count (:robots @!field)))
+
+(defn organism
+  "Robot `id` as an organism map, for its profile, or nil if it's gone."
+  [id]
+  (let [f @!field]
+    (when-let [r (get-in f [:robots id])]
+      (let [l (get-in f [:looks id])]
+        (cond-> {:id id :kind :host :state (flag-state (:flags r))
+                 :faction (get faction-names (flag-faction (:flags r)) "stranger")}
+          l (merge (select-keys l [:name :genome :hue :parent :age :energy])))))))
+
+(defn pick
+  "The robot nearest world point x, y (pixels in a world `width` by
+  `height`), within `radius` pixels, or nil."
+  [{:keys [x y width height]} radius]
+  (let [f @!field t (now)]
+    (->> (:robots f)
+         (keep (fn [[id r]]
+                 (when (get-in f [:looks id])
+                  (let [[rx ry] (where r f t)
+                       d (js/Math.hypot (- x (* width rx)) (- y (* height ry)))]
+                   (when (< d radius) [d id])))))
+         (sort-by first)
+         first
+         second)))
+
+;; ---------------------------------------------------------------------------
+;; Drawing
+
+;; Textures of robots, by [id state parts]: made once, destroyed once the
+;; robot is gone.
+(defonce !robot-textures (atom {}))
+
+(defn- robot-texture [id look state]
+  (let [k [id state (:parts look)]]
+    (or (get @!robot-textures k)
+        (let [t (textures/make-texture (sprites/robot (vec (:genome look)) (:parts look) (:hue look) state))]
+          (swap! !robot-textures assoc k t)
+          t))))
+
+(defn- prune-textures! [ids]
+  (let [ids (set ids)]
+    (swap! !robot-textures
+           (fn [m]
+             (reduce (fn [m [[id :as k] ^js t]]
+                       (if (ids id) m (do (.destroy t true) (dissoc m k))))
+                     m m)))))
+
+(def ^:private wind 0.012)
+
+(defn- draw-wreck!
+  "A wreck: a dark heap that burns for a few seconds, smokes, then drifts
+  off on the wind and fades."
+  [^js g {:keys [x y fi seed born]} t ww wh px]
+  (let [age   (/ (- t born) 1000)
+        blow  (max 0 (- age 7))
+        x     (+ x (* wind blow blow) (* 0.002 (js/Math.sin (* 3 (+ age (* 10 seed))))))
+        y     (- y (* 0.004 blow))
+        fade  (max 0 (- 1 (/ blow 6)))
+        cx    (js/Math.round (/ (* x ww) px))
+        cy    (js/Math.round (/ (* y wh) px))
+        r     (fn [dx dy w h c a] (-> g (.rect (* px (+ cx dx)) (* px (+ cy dy)) (* px w) (* px h))
+                                      (.fill #js {:color c :alpha (* fade a)})))]
+    (when (pos? fade)
+      ;; The heap, with a glint of its faction's colour.
+      (r -3 0 7 2 0x2a2a30 1)
+      (r -2 -1 4 1 0x3c3c46 1)
+      (r (if (> seed 0.5) 1 -2) -1 1 1 (faction-colour fi) 0.8)
+      (cond
+        (< age 4)                       ; burning
+        (let [flick (fn [i] (js/Math.sin (+ (* 17 age) (* 5 i) (* 9 seed))))]
+          (doseq [i (range 3)]
+            (let [h (+ 2 (js/Math.round (* 1.5 (+ 1 (flick i)))))]
+              (r (- i 1) (- -1 h) 1 h 0xff6a1a 0.9)
+              (r (- i 1) (- -1 (js/Math.round (* 0.6 h))) 1 1 0xffe066 1))))
+        :else                           ; smoking
+        (doseq [i (range 2)]
+          (let [s   (mod (+ age (* i 0.8)) 1.6)
+                sx  (+ cx (js/Math.round (* 4 s (+ 0.5 seed))))
+                sy  (- cy 2 (js/Math.round (* 6 s)))]
+            (-> g (.rect (* px sx) (* px sy) (* px 2) (* px 2))
+                (.fill #js {:color 0x6a6a72 :alpha (* fade 0.5 (- 1 (/ s 1.6)))}))))))))
+
+(defn- draw-gate!
+  "A gate to another world: a dark throat with a turning ring of pixels in
+  the colour of the world it leads to."
+  [^js g [x y] fi t ww wh px]
+  (let [cx (* x ww) cy (* y wh) r (* px 9)
+        c  (faction-colour fi)]
+    (-> g (.circle cx cy r) (.fill #js {:color 0x05030c :alpha 0.85}))
+    (dotimes [i 12]
+      (let [a (+ (* 1.6 t) (* i (/ (* 2 js/Math.PI) 12)))
+            rr (* r (+ 0.8 (* 0.15 (js/Math.sin (+ (* 3 t) i)))))]
+        (-> g (.rect (- (+ cx (* rr (js/Math.cos a))) px) (- (+ cy (* rr (js/Math.sin a))) px) (* 2 px) (* 2 px))
+            (.fill #js {:color c :alpha (if (even? i) 0.95 0.5)}))))))
+
+(defn- index-of-faction
+  "Gate id -> faction index (for its colour)."
+  [gates]
+  (into {} (for [[id _] gates] [id (let [i (.indexOf (clj->js faction-names) id)] (if (neg? i) 6 i))])))
+
+(defonce ^:private !pruned (atom 0))
+
+(defn draw!
+  "Draw the robots and effects: `under` (Graphics, below the robots),
+  `layer` (a Container of Sprites, reused), `over` (Graphics, on top, for
+  lasers and sparks). ww, wh: the world's size in pixels; px: canvas
+  pixel size; zoom: the view's zoom."
+  [^js under ^js layer ^js over {:keys [ww wh px zoom]}]
+  (let [t     (now)
+        ts    (/ t 1000)
+        f     @!field
+        fx    (swap! !fx (fn [fx]
+                           (-> fx
+                               (update :shots (fn [ss] (filterv #(< (- t (:born %)) 260) ss)))
+                               (update :sparks (fn [ss] (filterv #(< (- t (:born %)) 400) ss)))
+                               (update :wrecks (fn [ws] (filterv #(< (- t (:born %)) 13000) ws))))))
+        n     (count (:robots f))
+        dots? (or (< zoom 0.9) (and (> n 180) (< zoom 1.4)))
+        kids  (.-children layer)
+        i     (volatile! 0)
+        ids   (index-of-faction (:gates f))]
+    (.clear under)
+    (.clear over)
+    (doseq [[gid p] (:gates f)]
+      (draw-gate! under p (get ids gid 6) ts ww wh px))
+    (doseq [w (:wrecks fx)]
+      (draw-wreck! under w t ww wh px))
+    (doseq [[id r] (:robots f)]
+      (let [[x y] (where r f t)
+            flags (:flags r)
+            fi    (flag-faction flags)
+            c     (faction-colour fi)
+            sx    (* x ww) sy (* y wh)
+            look  (get-in f [:looks id])]
+        (if (or dots? (nil? look))
+          (let [s (* px (if dots? 2 3))]
+            (-> under (.rect (- sx s) (- sy s) (* 2 s) (* 2 s)) (.fill #js {:color c :alpha 0.9}))
+            (when (= 1 (bit-and flags 3))
+              (-> under (.rect (- sx (* 0.5 s)) (- sy (* 0.5 s)) s s) (.fill #js {:color 0xff3b3b}))))
+          (let [state  (if (and (pos? (bit-and flags 4)) (not= 1 (bit-and flags 3))) :latent (flag-state flags))
+                ^js tx (robot-texture id look state)
+                ^js s  (or (aget kids @i) (let [s (pixi/Sprite.)] (.addChild layer s) s))
+                flip?  (pos? (bit-and flags 64))
+                scale  px
+                w      (* scale sprites/w) h (* scale sprites/h)
+                bob    (* px (js/Math.round (js/Math.sin (+ (* 8 ts) (* 7 x) (* 13 y)))))
+                health (bit-and (bit-shift-right flags 7) 3)
+                sick?  (= 1 (bit-and flags 3))]
+            (vswap! i inc)
+            ;; The faction's mark under its feet.
+            (-> under (.ellipse sx (+ sy (* 0.45 h)) (* 0.4 w) (* 2 px)) (.fill #js {:color c :alpha 0.7}))
+            (set! (.-texture s) tx)
+            (set! (.-visible s) true)
+            (.set (.-anchor s) 0.5 0.5)
+            (.set (.-scale s) (if flip? (- scale) scale) scale)
+            (set! (.-x s) (* px (js/Math.round (/ (+ sx (if (and sick? (< (rand) 0.2)) (* px (- (rand-int 3) 1)) 0)) px))))
+            (set! (.-y s) (* px (js/Math.round (/ (+ sy bob) px))))
+            (set! (.-tint s) (if (and sick? (< (rand) 0.1)) 0xff66ff 0xffffff))
+            (set! (.-alpha s) 1)
+            ;; Hurt: a short bar over its head.
+            (when (< health 3)
+              (-> over (.rect (- sx (* 0.3 w)) (- sy (* 0.6 h)) (* 0.6 w) px) (.fill #js {:color 0x300000 :alpha 0.8}))
+              (-> over (.rect (- sx (* 0.3 w)) (- sy (* 0.6 h)) (* 0.6 w (/ (inc health) 4)) px)
+                  (.fill #js {:color (if (< health 2) 0xff4a3a 0xffc040)})))))))
+    (doseq [j (range @i (.-length kids))]
+      (set! (.-visible ^js (aget kids j)) false))
+    ;; Lasers: a glow and a bright core, fading fast.
+    (doseq [{:keys [x1 y1 x2 y2 born]} (:shots fx)
+            :let [a (- 1 (/ (- t born) 260))]
+            :when (<= a 1)]
+      (let [ax (* x1 ww) ay (* y1 wh) bx (* x2 ww) by (* y2 wh)]
+        (-> over (.moveTo ax ay) (.lineTo bx by) (.stroke #js {:width (* 4 px) :color 0xff3060 :alpha (* 0.35 a)}))
+        (-> over (.moveTo ax ay) (.lineTo bx by) (.stroke #js {:width px :color 0xfff0f4 :alpha a}))
+        (-> over (.circle bx by (* 3 px a)) (.fill #js {:color 0xffd0a0 :alpha a}))))
+    (doseq [{:keys [x y vx vy born c]} (:sparks fx)]
+      (let [s (/ (- t born) 1000)
+            px' (+ (* (+ x (* vx s)) ww)) py' (* (+ y (* vy s) (* 0.4 s s)) wh)]
+        (-> over (.rect px' py' px px) (.fill #js {:color c :alpha (- 1 (/ s 0.4))}))))
+    (when (> (- t @!pruned) 5000)
+      (reset! !pruned t)
+      (prune-textures! (keys (:robots f))))))

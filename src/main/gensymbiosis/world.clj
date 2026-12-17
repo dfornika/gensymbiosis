@@ -1199,7 +1199,9 @@
         out (when (and (zero? (mod (:tick s) (get-in s [:params :migrate-every])))
                        (@can-migrate))
               (let [o (volatile! nil)]
-                (swap! state (fn [s] (let [[s' x] (emigrate s)] (vreset! o x) s')))
+                ;; Robots stay on the server's battlefield (the pages draw
+                ;; it); free viruses still drift out to the pages.
+                (swap! state (fn [s] (let [[s' x] (emigrate s :viruses-only true)] (vreset! o x) s')))
                 @o))]
     (when-let [f @on-tick] (f @state))
     (when (and out @on-emigrate) (@on-emigrate out))

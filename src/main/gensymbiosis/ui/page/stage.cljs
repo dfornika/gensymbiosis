@@ -5,7 +5,9 @@
   React only supplies the element it lives in, and the canvas follows that
   element's size."
   (:require ["pixi.js" :as pixi]
+            [gensymbiosis.ui.page.battlefield :as battlefield]
             [gensymbiosis.ui.page.engine :as engine]
+            [gensymbiosis.ui.page.textures :as textures]
             [gensymbiosis.ui.page.sound :as sound]
             [uix.core :as uix :refer [defui $]]))
 
@@ -131,38 +133,7 @@
                   (.stroke #js {:width (num (:width s) 1) :color color :alpha alpha}))
       nil)))
 
-;; Sprites: {:w :h :data [index ...] :palette [colour ...]}, made into
-;; textures once and kept (the same map gives the same texture).
-(defonce !textures (atom {}))
-(def max-textures 800)
-
-(defn- texture-of [{:keys [w h data palette] :as sprite}]
-  (or (get @!textures sprite)
-      (let [w (max 1 (min 1024 (num w 1))) h (max 1 (min 1024 (num h 1)))
-            canvas (js/document.createElement "canvas")
-            _      (set! (.-width canvas) w)
-            _      (set! (.-height canvas) h)
-            ctx    (.getContext canvas "2d")
-            img    (.createImageData ctx w h)
-            px     (.-data img)
-            pal    (vec palette)]
-        (dotimes [i (min (* w h) (count data))]
-          (let [k (nth data i)]
-            (when (and (number? k) (pos? k))
-              (let [c (num (get pal (dec k)) 0xff00ff)
-                    o (* 4 i)]
-                (aset px o (bit-and (bit-shift-right c 16) 255))
-                (aset px (+ o 1) (bit-and (bit-shift-right c 8) 255))
-                (aset px (+ o 2) (bit-and c 255))
-                (aset px (+ o 3) 255)))))
-        (.putImageData ctx img 0 0)
-        (let [^js t (.from pixi/Texture canvas)]
-          (set! (.. t -source -scaleMode) "nearest")
-          (when (> (count @!textures) max-textures)
-            (doseq [[_ ^js old] @!textures] (.destroy old true))
-            (reset! !textures {}))
-          (swap! !textures assoc sprite t)
-          t))))
+(def texture-of textures/texture-of)
 
 ;; Springy sprites. A sprite shape with :spring [key part] doesn't jump to
 ;; its x, y: it's pulled there by a spring, so a robot's head and arms
@@ -236,7 +207,7 @@
       (.resize r w h want))))
 
 (defn- tick! [^js ticker]
-  (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front]} @!pixi
+  (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front ^js bf-under ^js bf-layer ^js bf-over]} @!pixi
         [w h]  (size)
         [ww wh] (world-size [w h])
         px     (pixel-size w)
@@ -259,7 +230,8 @@
         (draw-shape! (if (= :hud (:layer s)) hud g) s))
       (draw-sprites! back (filter #(= :back (:layer %)) sprites) px)
       (draw-sprites! front (remove #(= :back (:layer %)) sprites) px)
-      (reset! !drawn (count shapes)))
+      (battlefield/draw! bf-under bf-layer bf-over {:ww ww :wh wh :px px :zoom (:zoom view)})
+      (reset! !drawn (+ (count shapes) (battlefield/count-robots))))
     (sound/play! notes)))
 
 (defn- screen-point [^js e]
@@ -297,7 +269,7 @@
       (do (reset! !press nil)
           (reset! !pinch (assoc (two-fingers ps) :zoom (:zoom @!view))))
       (when-let [at (->world sp)]
-        (when-not (or (engine/grab! at) (engine/pick! at))
+        (when-not (or (engine/grab! at) (engine/pick-robot! at) (engine/pick! at))
           (reset! !press {:from sp :view (when-let [s (size)] (fit-view @!view s)) :moved? false}))))))
 
 (defn- on-pointer-move [^js e]
@@ -373,10 +345,17 @@
                          ^js world (pixi/Container.)
                          ^js back  (pixi/Container.)
                          ^js front (pixi/Container.)
+                         ^js bf-under (pixi/Graphics.)
+                         ^js bf-layer (pixi/Container.)
+                         ^js bf-over (pixi/Graphics.)
                          ^js stage (.-stage app)]
+                     (set! (.-blendMode bf-over) "add")
                      (.addChild world back)
                      (.addChild world g)
+                     (.addChild world bf-under)
+                     (.addChild world bf-layer)
                      (.addChild world front)
+                     (.addChild world bf-over)
                      (.addChild stage world)
                      (.addChild stage hud)
                      (set! (.-eventMode stage) "static")
@@ -387,7 +366,8 @@
                      (.on stage "pointerupoutside" on-pointer-up)
                      (.addEventListener (.-canvas app) "wheel" on-wheel #js {:passive false})
                      (set! (.. app -canvas -style -touchAction) "none")
-                     (reset! !pixi {:app app :g g :hud hud :world world :back back :front front})
+                     (reset! !pixi {:app app :g g :hud hud :world world :back back :front front
+                                    :bf-under bf-under :bf-layer bf-layer :bf-over bf-over})
                      (.add (.-ticker app) tick!)
                      (show-in-host!))))))))
 
