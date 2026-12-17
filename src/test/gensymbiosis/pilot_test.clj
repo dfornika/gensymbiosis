@@ -89,4 +89,33 @@
   (let [{:keys [ctx dan]} (system)
         ctx (assoc ctx :pilot-limiter (gensymbiosis.http.limits/rate-limiter {:calls 3 :window-ms 60000 :in-flight 2}))]
     (dotimes [_ 3] (tool ctx dan "pilot_robots" {}))
-    (is (re-find #"slow down" (:error (data (tool ctx dan "pilot_robots" {})))))))
+    (is (re-find #"try again" (:error (data (tool ctx dan "pilot_robots" {})))))))
+
+(deftest a-lost-robot-says-what-became-of-it-and-its-line-goes-on
+  (let [{:keys [ctx w dan]} (system)
+        [id kid] (map :id (:robots (data (tool ctx dan "pilot_robots" {:env "home"}))))]
+    (tool ctx dan "pilot_inhabit" {:id id})
+    (swap! (:state w) update-in [:hosts kid] assoc :parent id)
+    (world/cull! w id)
+    (let [r (data (tool ctx dan "pilot_look" {:id id}))]
+      (is (re-find #"is gone: culled on home" (:note r)) "how and where")
+      (is (re-find #"offspring" (:note r)))
+      (is (= kid (:now_driving r)) "the wheel passes to its child")
+      (is (= kid (get-in r [:robot :id])) "and the look is through the child"))
+    (is (= [id] (map :id (:lost (data (tool ctx dan "pilot_robots" {:env "home"})))))
+        "pilot_robots lists the lost one")
+    (world/cull! w kid)
+    (is (re-find #"None of its line" (:error (data (tool ctx dan "pilot_order" {:id kid :mode "hold"})))))
+    (is (re-find #"is gone" (:error (data (tool ctx dan "pilot_inhabit" {:id kid})))))))
+
+(deftest inhabit-the-strongest-near-a-spot-and-retreat
+  (let [{:keys [ctx w dan]} (system)
+        [x y] (:pos (first (filter :pos (vals (:hosts (world/state w))))))
+        r     (data (tool ctx dan "pilot_inhabit" {:env "home" :x x :y y}))
+        id    (get-in r [:robot :id])]
+    (is (:ok r))
+    (is (= "Dan" (get-in (world/state w) [:hosts id :pilot :name])))
+    (is (true? (:ok (data (tool ctx dan "pilot_order" {:id id :mode "retreat"})))))
+    (is (= :retreat (get-in (world/state w) [:hosts id :order :mode])))
+    (is (re-find #"none of your side's free robots" (:error (data (tool ctx dan "pilot_inhabit" {:env "dunes" :x 0.5 :y 0.5})))))
+    (is (<= (count (:enemies (data (tool ctx dan "pilot_look" {:id id})))) pilot/max-enemies))))

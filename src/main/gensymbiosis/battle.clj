@@ -5,10 +5,11 @@
   fight. The genetics (eating, dividing, infection) keeps its own slower
   tick; this namespace only reads what the genome made.
 
-  Factions: a robot belongs to the faction of the world it was born in
-  (the world's :faction, its environment's id), or to its parent's, and
-  keeps it when it goes through a gate to another world, where it's an
-  invader. Robots of a faction flock: they keep a little apart, line up,
+  Factions: a robot takes its parent's faction wherever it's born (now
+  and then one born on a rival's world defects, see world/divide); robots
+  a world makes from scratch are of that world's faction (its :faction,
+  its environment's id). It keeps its faction when it goes through a gate
+  to another world, where it's an invader. Robots of a faction flock: they keep a little apart, line up,
   and close in. They go for robots of other factions they can see, or run
   from them when they can't fight, and head for the food when hungry.
 
@@ -301,8 +302,10 @@
     :hold   stay on the spot and fire at whatever comes in range
     :guard  stay near the spot, chase off enemies that come close, come back
     :swarm  go to the spot together, packed tight, fighting on the way
-    :hunt   go after the nearest enemies anywhere, eating only when starving"
-  #{:hold :guard :swarm :hunt})
+    :hunt   go after the nearest enemies anywhere, eating only when starving
+    :retreat  fall back to the spot (or where its side comes in here), keeping
+            away from enemies; it still fires at what comes in range"
+  #{:hold :guard :swarm :hunt :retreat})
 
 (defn- wants
   "Where `h` would like to go, as a vector: its flock, the enemy, the food,
@@ -311,6 +314,8 @@
   (let [{:keys [lasers arms range max-hp]} kit
         p       (:pos h)
         {mode :mode to :to fire :fire} (when-not (:exit h) (:order h))
+        to      (if (= mode :retreat) (or to (home-spot s (:faction h))) to)
+        away?   (= mode :retreat)
         quiet?  (false? fire)
         tpos    (:target-pos seen)
         d-to    (when to (dist p to))
@@ -318,11 +323,11 @@
         hungry? (and (< (:energy h 0) 10)
                      (not= mode :hold)
                      (or (not= mode :hunt) (< (:energy h 0) 4)))
-        engage? (and enemy (< enemy-d sense) (not quiet?)
+        engage? (and enemy (< enemy-d sense) (not quiet?) (not away?)
                      (not= mode :hold)
                      (or (not= mode :guard) (< d-to 0.3)))
         {build :build build-d :build-d} seen
-        siege?  (and build (not engage?) armed? (< build-d sense) (not (:exit h)) (not quiet?)
+        siege?  (and build (not engage?) armed? (< build-d sense) (not (:exit h)) (not quiet?) (not away?)
                      (not= mode :hold)
                      (or (not= mode :guard) (< (dist to (:pos build)) 0.3)))
         free?   (nil? mode)
@@ -343,8 +348,11 @@
              (scale (towards p (:pos build)) (if (> build-d (* 0.7 range)) 1.2 0.0))
              (scale (towards p (:pos build)) 1.6)))
       hungry?   (add (scale (towards p (food-spot s)) 0.6))
+      ;; Falling back: away from the nearest enemy it can see.
+      (and away? enemy (< enemy-d sense))
+      (add (scale (towards (:pos enemy) p) (* 2.0 (- 1.0 (/ enemy-d sense)))))
       ;; The robot it was sent after, while it's still out of sight.
-      (and tpos (not engage?) (not (:exit h)))
+      (and tpos (not engage?) (not away?) (not (:exit h)))
       (add (scale (towards p tpos) 1.6))
       ;; Armed robots with nobody in sight go looking: toward the middle
       ;; of the nearest other faction here. Hunters always do.
@@ -643,6 +651,18 @@
           h     (if (and (seq away) (< (rand) 0.7)) (rand-nth (vec away)) (some-> (seq cands) vec rand-nth))]
       (if h (assoc-in s [:hosts (:id h) :exit] to) s))))
 
+(def plating
+  "Command plating: the armour a robot gains while a player's agent drives
+  it, on top of its panels' (see `plated-armour`)."
+  0.35)
+
+(def plated-armour "The most armour a driven robot can have." 0.8)
+
+(def plated-mend
+  "Hit points a driven robot mends a step (ten steps a second); an
+  ordinary one mends 0.04."
+  0.15)
+
 (declare step-sized)
 
 (declare quiet-pilots-leave)
@@ -679,8 +699,12 @@
         s     (reduce
                (fn [s [h {:keys [fired?]}]]
                  (let [{:keys [armour max-hp]} (kit-of h)
+                       ;; Command plating: a driven robot takes less and mends.
+                       [armour mend] (if (:pilot h)
+                                       [(min plated-armour (+ armour plating)) plated-mend]
+                                       [armour 0.04])
                        {:keys [d by]} (get dmg (:id h))
-                       hp  (min max-hp (+ (- (:hp h max-hp) (* (or d 0.0) (- 1 armour))) 0.04))
+                       hp  (min max-hp (+ (- (:hp h max-hp) (* (or d 0.0) (- 1 armour))) mend))
                        h   (assoc h :hp hp :cool (if fired? (+ 8 (rand-int 5)) (dec (:cool h 0))))]
                    (cond
                      (<= hp 0)

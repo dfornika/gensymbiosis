@@ -77,8 +77,13 @@
 
 (def params {:contact 0.12 :virus-ttl 45 :nutrients 300 :bloom 1.4 :graze 0.03
              :paralogs 0.5 :word-drift 0.3
-             :max-age 240 :min-hosts 16 :spawn-rate 2 :knockout 0.5 :faction-cap 40})
+             :max-age 240 :min-hosts 16 :spawn-rate 2 :knockout 0.5 :faction-cap 40
+             :production 6 :defection 0.02})
 
+;; Like every planet, it makes 6 robots a minute for its own side
+;; (:production), on top of the 16 it keeps; a robot born here to an
+;; invader has a 2% chance per antenna of joining the marsh (:defection).
+;;
 ;; The food grows in a Lenia bloom (gensymbiosis.life.bloom), a drifting
 ;; pattern of algae: each tick it makes 1.4 numbers of food per unit of
 ;; bloom (about 300 when it's full grown, so :nutrients goes unused), and
@@ -99,7 +104,8 @@
 (def about \"Cold and sparse: little food, numbers that drift with the seasons, short-lived viruses.\")
 
 (def params {:nutrients 120 :virus-ttl 12 :contact 0.03 :code 1 :reward-sum 2
-             :fantasies 8 :max-age 240 :min-hosts 16 :spawn-rate 2 :knockout 0.5 :faction-cap 40})
+             :fantasies 8 :max-age 240 :min-hosts 16 :spawn-rate 2 :knockout 0.5 :faction-cap 40
+             :production 6 :defection 0.02})
 
 ;; :fantasies 8: at each nightfall the moon dreams up 8 robots (real
 ;; genomes with one of its words written in and extra mutations) and tries
@@ -137,7 +143,8 @@
 (def about \"Hot and bright: plenty of food in big numbers; fast-changing viruses and short immunity.\")
 
 (def params {:nutrients 320 :virus-mutation 1.0 :immunity-ticks 25 :contact 0.06
-             :max-age 200 :min-hosts 16 :spawn-rate 2 :knockout 0.5 :faction-cap 40})
+             :max-age 200 :min-hosts 16 :spawn-rate 2 :knockout 0.5 :faction-cap 40
+             :production 6 :defection 0.02})
 
 (defn food [tick]
   (range 8 28))

@@ -50,6 +50,11 @@
         ;; Where accounts are kept (EDN). Unset = memory only, gone on restart.
         :accounts-file #or [#env GENSYMBIOSIS_ACCOUNTS_FILE "accounts.edn"]}
 
+ ;; The game. GENSYMBIOSIS_PRODUCTION: robots a minute each planet makes for
+ ;; its own side, over what the planets' own definitions say (6 for the
+ ;; starters); unset leaves those alone. 0 turns the trickle off.
+ :battle {:production #env GENSYMBIOSIS_PRODUCTION}
+
  ;; nil path = state lives in memory only
  :store {:path #env GENSYMBIOSIS_STATE_FILE}
 

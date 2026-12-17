@@ -355,3 +355,44 @@
             s   (battle/release s "h1" "s1")]
         (is (nil? (get-in s [:hosts "h1" :pilot])))
         (is (nil? (get-in s [:hosts "h1" :order])))))))
+
+(deftest home-planets-make-a-steady-trickle
+  (let [s   (-> (world/seeded) (assoc :faction "marsh")
+                (update :hosts update-vals #(assoc % :faction "marsh"))
+                (assoc-in [:params :min-hosts] 0) (assoc-in [:params :max-age] 100000))
+        made (fn [p] (let [e (nth (iterate world/step (update s :params merge p)) 20)]
+                       (count (filter #(and (nil? (:parent %)) (not (contains? (:hosts s) (:id %)))
+                                            (= "marsh" (:faction %)))
+                                      (vals (:hosts e))))))]
+    (is (zero? (made {})) "no production, no robots from scratch")
+    (is (<= 9 (made {:production 60}) 10) "60 a minute at two ticks a second: ten in 20 ticks")
+    (is (zero? (made {:production 60 :faction-cap 1})) "none past the cap")))
+
+(deftest driven-robots-wear-command-plating
+  (let [s0  (assoc (world/seeded) :faction "marsh" :hosts {})
+        a   (assoc (with-parts (world/seeded) [:dish :dish :tank :wheel] "marsh" [0.45 0.5]) :id "h1")
+        b   (assoc (with-parts (world/seeded) [] "highlands" [0.55 0.5]) :id "h2")
+        hp  (fn [driven?] (let [b (cond-> b driven? (assoc :pilot {:sub "s1" :name "Dan"} :order {:mode :hold :pilot? true}))
+                                 s (-> s0 (assoc-in [:hosts "h1"] a) (assoc-in [:hosts "h2"] b))]
+                             (get-in (steps s 12) [:hosts "h2" :hp] 0)))]
+    (is (> (hp true) (hp false)) "a driven robot lasts longer under the same fire")))
+
+(deftest a-robot-in-retreat-backs-away
+  (let [s0  (assoc (world/seeded) :faction "marsh" :hosts {})
+        foe (assoc (with-parts (world/seeded) [] "highlands" [0.5 0.5]) :id "h2" :order {:mode :hold :to [0.5 0.5]})
+        me  (assoc (with-parts (world/seeded) [:dish :arm] "marsh" [0.56 0.5]) :id "h1" :energy 30.0
+                   :order {:mode :retreat :to [0.9 0.5]})
+        end (steps (-> s0 (assoc-in [:hosts "h1"] me) (assoc-in [:hosts "h2"] foe)) 40)]
+    (is (> (first (get-in end [:hosts "h1" :pos])) 0.7) "it pulls back toward the spot")))
+
+(deftest a-robot-takes-its-parents-side-and-sometimes-defects
+  (let [s    (-> (world/seeded) (assoc :faction "marsh") (assoc-in [:params :divide-at] 0)
+                 (assoc-in [:params :max-age] 100000) (assoc-in [:params :min-hosts] 0)
+                 (update :hosts update-vals #(assoc % :faction "dunes" :energy 39.0)))
+        sides #(frequencies (map :faction (vals (:hosts %))))
+        never (nth (iterate world/step s) 30)
+        often (nth (iterate world/step (-> (assoc-in s [:params :defection] 1.0)
+                                           (update :hosts update-vals #(assoc-in % [:traits :parts] [:antenna]))))
+                   30)]
+    (is (= #{"dunes"} (set (keys (sides never)))) "born on the marsh, but dunes like their parents")
+    (is (pos? (get (sides often) "marsh" 0)) "with antennae and defection on, some take the marsh's side")))
