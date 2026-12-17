@@ -333,15 +333,15 @@
         gap  (reduce max 0 (map #(get-in % [:variety :gap] 0) envs))
         sick (reduce + 0 (keep #(when (number? (:truth %)) (:truth %)) envs))]
     ($ :div {:class "eva-tiles"}
-       ($ eva/stat-tile #js {:label "ROUND" :labelJp "回" :value (str (or round 0)) :caption ""})
-       ($ eva/stat-tile #js {:label "BUDGET" :labelJp "予算" :value (fmt points) :unit (str "/ " (fmt cap))
+       ($ eva/stat-tile {:label "ROUND" :labelJp "回" :value (str (or round 0)) :caption ""})
+       ($ eva/stat-tile {:label "BUDGET" :labelJp "予算" :value (fmt points) :unit (str "/ " (fmt cap))
                              :caption "points" :tone (if (< (or points 0) (* 0.2 (or cap 1))) "warn" "default")})
-       ($ eva/stat-tile #js {:label "VARIETY GAP" :labelJp "多様性" :value (.toFixed gap 1) :unit "bits"
+       ($ eva/stat-tile {:label "VARIETY GAP" :labelJp "多様性" :value (.toFixed gap 1) :unit "bits"
                              :caption "worst world" :tone (cond (>= gap 1.5) "alert" (>= gap 0.5) "warn" :else "ok")})
        (when-not fog
-         ($ eva/stat-tile #js {:label "INFECTED" :labelJp "感染" :value (pct (/ sick (max 1 (count envs))))
+         ($ eva/stat-tile {:label "INFECTED" :labelJp "感染" :value (pct (/ sick (max 1 (count envs))))
                                :caption "mean of the worlds" :tone (if (> sick (* 0.3 (count envs))) "alert" "default")}))
-       ($ eva/status-plate #js {:tone (if fog "warn" "ok") :live false
+       ($ eva/status-plate {:tone (if fog "warn" "ok") :live false
                                 :label (if fog "FOG OF WAR" "TRUTH") :labelJp (if fog "霧" "真実")}))))
 
 (defui monitor-view [{:keys [token]}]

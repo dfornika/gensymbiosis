@@ -2,7 +2,21 @@
    with EVA-UI's tokens (set on .eu-shell by the theme picked), in its faces.
    Loaded only once someone picks the look; the canvas never uses it. */
 
-.eva-root { flex: 1 0 auto; display: flex; flex-direction: column; }
+.eva-root {
+  flex: 1 0 auto; display: flex; flex-direction: column;
+  /* The faces EVA-UI's stylesheets read. The original sets these with
+     next/font; here the Google Fonts link in ui/eva.cljs loads them. The
+     Modern and Mono themes swap most of them for Geist on .eu-shell. */
+  --eva-mincho: "Shippori Mincho B1", "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --eva-telop: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --eva-display: "League Gothic", "Arial Narrow", sans-serif;
+  --eva-serif: "Newsreader", Georgia, serif;
+  --eva-mono: "Share Tech Mono", ui-monospace, monospace;
+  --eva-wide: "Archivo", sans-serif;
+  --eva-type: "Courier Prime", "Courier New", monospace;
+  --eva-geist: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --eva-geist-mono: "Geist Mono", ui-monospace, monospace;
+}
 .eu-shell.gs-eva {
   min-height: 0; flex: 1 0 auto;
   --fg: var(--eu-ink); --muted: var(--eu-muted); --line: var(--eu-border-soft);
@@ -42,3 +56,7 @@
 .eva-tiles { display: flex; flex-wrap: wrap; gap: .6rem; align-items: stretch; margin: 0 0 .8rem; }
 .eva-tiles > .eu-sync-ro { flex: 1 1 8rem; min-width: 8rem; }
 .eva-tiles > .eu-sync-plate { align-self: center; }
+
+/* The sample list keeps the page's own row type: EVA's button face is too
+   wide for an id and a name side by side. */
+.gs-eva .lab-pick { font: inherit; letter-spacing: normal; text-transform: none; }

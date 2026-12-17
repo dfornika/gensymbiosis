@@ -463,6 +463,14 @@ try {
     await page.waitForTimeout(800);
     await shot('14c-eva-lab-modern', 'the Lab in EVA-UI\'s Modern theme');
     await page.getByLabel('Look of the Lab and Monitor').selectOption('original');
+    // A phone width while the bench still holds the robot (the Lab forgets
+    // it once we leave the tab).
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(500);
+    await page.locator('.eva-scope').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(500);
+    await shot('14d-eva-lab-narrow', 'the Lab in the EVA look, 390 wide, at the scope');
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole('tab', { name: 'Monitor' }).click();
     await page.locator('section.watch-env[data-env="home"]').waitFor({ timeout: 15000 });
     await page.waitForTimeout(1500);
@@ -474,11 +482,6 @@ try {
     await page.getByLabel('Look of the Lab and Monitor').selectOption('original');
     await page.waitForTimeout(800);
     await shot('15b-eva-monitor-narrow', 'the Monitor in the EVA look, 390 wide');
-    await page.getByRole('tab', { name: 'Lab' }).click();
-    await page.locator('.eva-scope').waitFor({ timeout: 10000 });
-    await page.locator('.eva-scope').scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
-    await shot('14d-eva-lab-narrow', 'the Lab in the EVA look, 390 wide, at the scope');
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByLabel('Look of the Lab and Monitor').selectOption('pixel');
     await page.getByRole('tab', { name: 'Canvas' }).click();
