@@ -24,7 +24,7 @@
 | POST | `/api/page/reset` | known-good program, server loops stopped (token) |
 | GET | `/api/environments` | every environment: about, params, census, links out; and which one the canvas shows |
 | POST | `/api/eval` | `{"code": "..."}` → real `eval` on the server (token) |
-| GET | `/api/page/ws` | WebSocket: code both ways (see [Code both ways](canvas.md#code-both-ways)) |
+| GET | `/api/page/ws` | WebSocket for the canvas page (see [The link to the server](canvas.md#the-link-to-the-server)) |
 | GET/POST | `/x/{name}` | call a definition |
 | POST | `/mcp` | MCP server for agents (see [MCP](mcp.md)) |
 

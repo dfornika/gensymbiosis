@@ -43,10 +43,12 @@ and the browser draws it. Click handlers in it are data too: an event
 map, not a function. So the server writes the page and the page writes
 the server's world.
 
-The canvas goes further. Its program is a handful of Clojure cells run in
-the browser by [SCI](https://github.com/babashka/sci), the Small Clojure
-Interpreter, so the server can send code to every open page and pages can
-send code back. That's [Code both ways](../canvas.md#code-both-ways).
+The canvas used to go further: its program was a handful of Clojure cells
+run in the browser by [SCI](https://github.com/babashka/sci), the Small
+Clojure Interpreter, so the server could send code to every open page and
+pages could send code back. That was fun but slow, so the canvas is
+compiled now ([The canvas](../canvas.md)); SCI still runs portal code on
+the server.
 
 ## Transducers as enzymes
 
