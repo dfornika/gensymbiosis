@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gensymbiosis is resting</title>
+<meta name="description" content="A world of robots and computer viruses that evolves on a server while you watch. It isn't running right now.">
+<meta name="robots" content="noindex">
+<style>
+  :root {
+    color-scheme: light dark;
+    --ink: #1d2030;
+    --muted: #5c6178;
+    --paper: #fbfbfd;
+    --accent: #3b5bdb;
+    --line: #dfe2ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #e6e8f2;
+      --muted: #a2a7bd;
+      --paper: #14161f;
+      --accent: #8ea6ff;
+      --line: #2b2f40;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    display: grid;
+    place-items: center;
+    padding: 2rem 1.25rem;
+    background: var(--paper);
+    color: var(--ink);
+    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 34rem; }
+  .motes { display: flex; gap: .5rem; margin-bottom: 1.75rem; }
+  .motes span {
+    width: .7rem; height: .7rem; border-radius: 50%;
+    background: var(--accent);
+    opacity: .25;
+    animation: breathe 4s ease-in-out infinite;
+  }
+  .motes span:nth-child(2) { animation-delay: .6s; }
+  .motes span:nth-child(3) { animation-delay: 1.2s; }
+  @keyframes breathe { 50% { opacity: .9; } }
+  @media (prefers-reduced-motion: reduce) {
+    .motes span { animation: none; opacity: .6; }
+  }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 1rem; letter-spacing: -.01em; }
+  p { margin: 0 0 1rem; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-underline-offset: .15em; }
+  footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--line); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <div class="motes" aria-hidden="true"><span></span><span></span><span></span></div>
+  <h1>gensymbiosis is resting</h1>
+  <p>
+    gensymbiosis is a world of robots and computer viruses that evolves on a
+    server while you watch: genomes of bytes, viruses that splice themselves
+    in, and a public health centre for looking after it all.
+  </p>
+  <p class="muted">
+    The server isn't running right now. It's switched on from time to time,
+    and this page will give way to the live world when it is. Try again later.
+  </p>
+  <footer class="muted">
+    The code and docs are on
+    <a href="https://github.com/dfornika/gensymbiosis">GitHub</a>, and you can
+    run your own copy.
+  </footer>
+</main>
+</body>
+</html>

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import * as cdk from 'aws-cdk-lib';
 import { GensymbiosisStack } from '../lib/gensymbiosis-stack';
+import { PlaceholderStack } from '../lib/placeholder-stack';
 
 const app = new cdk.App();
 
@@ -16,6 +17,8 @@ function setting(name: string, required = true): string | undefined {
 }
 
 const domainName = setting('domainName')!;
+const hostedZoneName = setting('hostedZoneName')!;
+const hostedZoneId = setting('hostedZoneId')!;
 
 // Deploys to whichever account and region your AWS credentials and profile
 // point at (CDK_DEFAULT_ACCOUNT and CDK_DEFAULT_REGION, set by the cdk CLI).
@@ -23,9 +26,20 @@ new GensymbiosisStack(app, 'Gensymbiosis', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: process.env.CDK_DEFAULT_REGION },
   description: `gensymbiosis on Fargate behind an ALB at https://${domainName}`,
   domainName,
-  hostedZoneName: setting('hostedZoneName')!,
-  hostedZoneId: setting('hostedZoneId')!,
+  hostedZoneName,
+  hostedZoneId,
   googleClientId: setting('googleClientId')!,
   adminEmails: setting('adminEmails')!,
   allowedEmails: setting('allowedEmails', false),
+});
+
+// The cheap static page shown at the same domain while the app is down. It
+// stays up when the app stack is destroyed. CloudFront only takes certificates
+// from us-east-1, so it lives there whatever region the app is in.
+new PlaceholderStack(app, 'GensymbiosisPlaceholder', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-1' },
+  description: `Static placeholder page for https://${domainName} while gensymbiosis is down`,
+  domainName,
+  hostedZoneName,
+  hostedZoneId,
 });
