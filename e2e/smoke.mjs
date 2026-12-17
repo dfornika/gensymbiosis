@@ -43,27 +43,41 @@ try {
   await page.getByText('● live').waitFor({ timeout: 45000 });
   check(true, 'page loads and the change feed is live');
 
-  // A new player is asked to pick a side: one button per world.
+  // A new player is asked to pick a side: one button per planet (the
+  // station is everyone's).
   {
     const picker = page.getByTestId('side-picker');
     await picker.waitFor({ timeout: 15000 });
     const sides = await picker.getByTestId('pick-side').evaluateAll((bs) => bs.map((b) => b.dataset.env));
-    check(sides.join(',') === 'home,marsh,highlands,dunes', `a new player is asked to pick a side (${sides})`);
-    await picker.locator('[data-env="home"]').click();
+    check(sides.join(',') === 'marsh,highlands,dunes', `a new player is asked to pick a planet (${sides})`);
+    await picker.locator('[data-env="marsh"]').click();
     await picker.waitFor({ state: 'hidden', timeout: 5000 });
-    await page.getByTestId('side-chip').getByText('You: Home').waitFor({ timeout: 10000 });
-    check(true, 'picking Home puts the player on its side');
-    // On a side, the battle comes through that side's fog of war.
+    await page.getByTestId('side-chip').getByText('You: Marsh').waitFor({ timeout: 10000 });
+    check(true, 'picking Marsh puts the player on its side');
+    const debug = () => gensymbiosis.ui.page.stage.debug();
+    const lookAt = async (env) => {
+      await page.locator(`[data-testid="look-at"][data-env="${env}"]`).click();
+      await page.waitForFunction(`gensymbiosis.ui.page.stage.debug().env === ${JSON.stringify(env)}`, null, { timeout: 30000 });
+    };
+    // Fog only on rival planets: none on your own planet (where picking
+    // takes you) or on the station.
+    await page.waitForFunction(() => { const d = gensymbiosis.ui.page.stage.debug(); return d.env === 'marsh' && d.robots.length > 0 && !d.fog; }, null, { timeout: 30000 });
+    check(true, 'your own planet has no fog');
+    await lookAt('dunes');
     await page.waitForFunction(() => {
       const f = gensymbiosis.ui.page.stage.debug().fog;
-      return f && f.cells === 600 && f.dark < f.cells;
+      return f && f.cells === 600;
     }, null, { timeout: 15000 });
-    check(true, 'a player on a side sees the battle through its fog of war');
+    check(true, 'a rival planet comes through your fog of war');
+    await lookAt('home');
+    await page.waitForFunction(() => { const d = gensymbiosis.ui.page.stage.debug(); return d.robots.length > 0 && !d.fog; }, null, { timeout: 15000 });
+    check(!(await page.evaluate(debug)).fog, 'and the station has none for anyone');
+    await lookAt('marsh');
 
     // Orders: pick the squad on screen, give it a mode, let it go.
     const bar = page.getByTestId('squad-bar');
     await bar.waitFor({ timeout: 10000 });
-    // Early on, Home's robots may all be off screen or not born yet: keep trying.
+    // Early on, your robots may all be off screen or not born yet: keep trying.
     let picked = false;
     for (let i = 0; i < 45 && !picked; i++) {
       await bar.getByTestId('squad-pick').click();
@@ -85,6 +99,7 @@ try {
     await bar.getByTestId('build-done').click();
     await bar.getByTestId('squad-pick').waitFor({ timeout: 5000 });
     check(true, 'done building, back to the squad');
+    await lookAt('home');
   }
 
   // The canvas page: the server's robots under a drift of dust, in compiled code.
@@ -241,16 +256,17 @@ try {
     const marsh = page.locator('[data-testid="look-at"][data-env="marsh"]');
     await marsh.click();
     check(await marsh.getAttribute('aria-pressed') === 'true', 'the switcher watches the marsh');
-    // Home's side sees the marsh through its fog: its robots only where
-    // Home's robots are, which may be nowhere just now.
-    await worldIn(page, (w) => w.env === 'marsh' && (w.robots.length > 0 || w.fog), "the marsh's battle arrives, through Home's fog", 30000);
+    await worldIn(page, (w) => w.env === 'marsh' && w.robots.length > 0, "the marsh's robots arrive", 30000);
     const home = page.locator('[data-testid="look-at"][data-env="home"]');
     await home.click();
     check(await home.getAttribute('aria-pressed') === 'true', 'and back to home');
     await worldIn(page, (w) => w.env === 'home', "and home's battle comes back", 30000);
   }
   // Clicking a robot opens its profile card, with a name from its genome.
-  await worldIn(page, (w) => w.robots.length > 0, 'robots are on the canvas', 60000);
+  // On your own planet, where they roam the open ground (on the station
+  // they keep to rooms the buttons can cover).
+  await page.locator('[data-testid="look-at"][data-env="marsh"]').click();
+  await worldIn(page, (w) => w.env === 'marsh' && w.robots.length > 0, 'robots are on the canvas', 60000);
   {
     const box = await page.getByTestId('stage').boundingBox();
     const card = page.getByTestId('profile');
@@ -288,6 +304,8 @@ try {
     await page.keyboard.press('Escape');
     await card.waitFor({ state: 'hidden', timeout: 5000 });
     check(true, 'Escape closes the profile');
+    await page.locator('[data-testid="look-at"][data-env="home"]').click();
+    await worldIn(page, (w) => w.env === 'home', 'and back to the station', 30000);
   }
   // Zoom out with the wheel.
   await page.evaluate(() => {

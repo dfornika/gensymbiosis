@@ -27,8 +27,10 @@
         es    (doto (environments/create w) (environments/define! environments/home environments/home-source))
         g     (evolve/create {:timeout-ms 500})]
     ;; The robots take their places.
-    (swap! (:state w) #(-> % (assoc :faction "home") (battle/step (fn [s _ _] s))))
-    (sides/pick! sd {:sub "s1"} "home" ["home" "marsh"])
+    ;; The station's robots play marsh's here, since nobody can pick the station.
+    (swap! (:state w) #(-> % (assoc :faction "home") (battle/step (fn [s _ _] s))
+                           (update :hosts update-vals (fn [h] (assoc h :faction "marsh")))))
+    (sides/pick! sd {:sub "s1"} "marsh" ["marsh" "dunes"])
     {:w w :sd sd :dan dan :ann ann
      :ctx {:genome g :habitat (habitat/start! (habitat/create g))
            :store (store/create {}) :world w :environments es :sides sd
@@ -49,9 +51,9 @@
 
 (deftest a-player-drives-their-sides-robots
   (let [{:keys [ctx w dan ann]} (system)
-        mine (data (tool ctx dan "pilot_robots" {}))
+        mine (data (tool ctx dan "pilot_robots" {:env "home"}))
         id   (:id (first (:robots mine)))]
-    (is (= "home" (:side mine)))
+    (is (= "marsh" (:side mine)))
     (is (seq (:robots mine)) "their side's robots, with where they are")
     (testing "a player with no side yet can't drive"
       (is (re-find #"side" (:error (data (tool ctx ann "pilot_inhabit" {:id id}))))))
@@ -64,7 +66,7 @@
         (is (= id (get-in seen [:robot :id])))
         (is (= "Dan" (get-in seen [:robot :driver])))
         (is (vector? (:enemies seen)))
-        (is (every? #(not= "home" (:faction %)) (:enemies seen)) "enemies are other sides'")
+        (is (every? #(not= "marsh" (:faction %)) (:enemies seen)) "enemies are other sides'")
         (is (vector? (:gates seen)) "and the gates out"))
       (is (true? (:ok (data (tool ctx dan "pilot_order" {:id id :mode "hold" :x 0.4 :y 0.5 :fire false})))))
       (is (= {:mode :hold :to [0.4 0.5] :fire false :pilot? true}

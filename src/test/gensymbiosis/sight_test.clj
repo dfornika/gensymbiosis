@@ -42,4 +42,7 @@
     (is (= 1 (count (:wrecks home))))
     (is (string? (:fog home)))
     (is (= #{1 2 3} (ids (sight/for-side snap (battle/faction-index "marsh") (sight/view fog "marsh" 50))))
-        "marsh sees its own, and the home robot right by its own robot")))
+        "marsh sees its own, and the home robot right by its own robot")
+    (testing "pilots' names only go with robots in sight"
+      (let [snap (assoc snap :pilots [2 "Ann" 3 "Bo"])]
+        (is (= [2 "Ann"] (:pilots (sight/for-side snap (battle/faction-index "home") (sight/view fog "home" 50)))))))))

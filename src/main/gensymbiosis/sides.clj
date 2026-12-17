@@ -1,7 +1,7 @@
 (ns gensymbiosis.sides
   "Which side each player is on. A player commands one faction, the one
-  whose home world they picked (the station or a planet), and several
-  players can share a side.
+  whose home planet they picked, and several players can share a side.
+  Nobody can pick the station: it's everyone's.
 
   With sign-in on, a player is their account (gensymbiosis.accounts), and
   their side is kept with it, so it lasts. With sign-in off (a server on
@@ -9,8 +9,8 @@
   keeps in its browser; those sides live in memory only.
 
   The sides on offer are the worlds that have a place of their own in
-  gensymbiosis.life.places and are running here: not the rebels, who have
-  no world and no players."
+  gensymbiosis.life.places and are running here: not the station, and not
+  the rebels, who have no world and no players."
   (:require [gensymbiosis.accounts :as accounts]
             [gensymbiosis.life.places :as places]))
 
@@ -21,12 +21,22 @@
    :guests   (atom {})
    :watchers (atom {})})
 
+(defn station?
+  "Is `faction` the station's? It belongs to nobody."
+  [faction]
+  (= :station (get-in places/by-id [faction :backdrop])))
+
+(defn pickable?
+  "Can a player pick `faction`: a planet with a floor of its own."
+  [faction]
+  (boolean (and (get-in places/by-id [faction :backdrop]) (not (station? faction)))))
+
 (defn choices
   "The sides on offer, in places order: worlds in `world-ids` that are a
-  place with a floor of their own."
+  planet with a floor of its own (not the station)."
   [world-ids]
   (let [have (set world-ids)]
-    (filterv #(and (have %) (get-in places/by-id [% :backdrop])) places/ids)))
+    (filterv #(and (have %) (pickable? %)) places/ids)))
 
 (defn who
   "Who a page is: {:sub ...} for a signed-in account, {:guest ...} for a
@@ -38,11 +48,13 @@
     {:guest guest}))
 
 (defn side-of
-  "The faction `player` picked, or nil."
+  "The faction `player` picked, or nil. A pick of the station, from before
+  it was taken off the list, counts as none, so they pick again."
   [sides {:keys [sub guest]}]
-  (cond
-    sub   (some-> (:accounts sides) (accounts/account sub) :side)
-    guest (get @(:guests sides) guest)))
+  (let [f (cond
+            sub   (some-> (:accounts sides) (accounts/account sub) :side)
+            guest (get @(:guests sides) guest))]
+    (when (and f (not (station? f))) f)))
 
 (defn- tell-all! [sides]
   (doseq [[_ f] @(:watchers sides)] (f)))
@@ -64,9 +76,10 @@
   "How many players are on each side: {faction n}."
   [sides]
   (frequencies
+   (remove station?
    (concat (keep :side (some-> (:accounts sides) accounts/all
                                (->> (filter #(= :approved (:status %))))))
-           (vals @(:guests sides)))))
+           (vals @(:guests sides))))))
 
 (defn suggest
   "The side with the fewest players, the first in places order on a tie."

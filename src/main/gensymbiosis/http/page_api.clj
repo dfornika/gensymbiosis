@@ -119,7 +119,7 @@
               :shots (:shots msg) :sparks (:sparks msg) :wrecks (:wrecks msg)
               :looks (pr-str (:looks msg)) :gates (pr-str (:gates msg))
               :fog (:fog msg) :cols sight/cols :rows sight/rows
-              :builds (:builds msg) :energy (:energy msg)
+              :builds (:builds msg) :energy (:energy msg) :pilots (:pilots msg)
               :gate-state (pr-str (:gate-state msg))}
     nil))
 
@@ -163,13 +163,15 @@
   (let [authed?  (atom false)
         player   (atom (when sd (sides/who sd {:sub sub})))
         tell-side! (fn [socket] (when sd (send-json! socket (side-message sd es @player))))
-        ;; A player on a side sees the battle through that side's fog of
-        ;; war; a page on no side sees everything.
+        ;; A player on a side sees rival planets through that side's fog
+        ;; of war; a page on no side sees everything.
         through-fog (fn [msg]
                       (let [side (when (and sd (= :battle (:kind msg)) @player)
                                    (sides/side-of sd @player))
                             v    (get (:views msg) side)]
-                        (if v
+                        ;; No fog on your own planet, and none on the
+                        ;; station, which is everyone's.
+                        (if (and v (not= side (:env msg)) (not (sides/station? (:env msg))))
                           (sight/for-side msg (battle/faction-index side) v)
                           msg)))
         watching (atom nil)

@@ -92,15 +92,17 @@
   (its faction index) sees it through view `v`: its own robots, and
   others only where it can see."
   [snap side v]
-  (let [robots (:robots snap)]
+  (let [robots (into [] (comp (partition-all 4)
+                              (filter (fn [[_ x y flags]]
+                                        (or (= side (bit-and (bit-shift-right (long flags) 3) 7))
+                                            (seen-at? v x y))))
+                              cat)
+                     (:robots snap))
+        shown  (set (take-nth 4 robots))]
     (assoc snap
            :fog v
-           :robots (into [] (comp (partition-all 4)
-                                  (filter (fn [[_ x y flags]]
-                                            (or (= side (bit-and (bit-shift-right (long flags) 3) 7))
-                                                (seen-at? v x y))))
-                                  cat)
-                         robots)
+           :robots robots
+           :pilots (into [] (comp (partition-all 2) (filter (comp shown first)) cat) (:pilots snap))
            :shots  (filterv (fn [[x1 y1 x2 y2]] (or (seen-at? v x1 y1) (seen-at? v x2 y2))) (:shots snap))
            :sparks (filterv (fn [[x y]] (seen-at? v x y)) (:sparks snap))
            :wrecks (filterv (fn [[x y]] (seen-at? v x y)) (:wrecks snap))

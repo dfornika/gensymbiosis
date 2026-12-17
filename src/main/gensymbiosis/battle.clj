@@ -775,6 +775,9 @@
                                        (if (:pilot h) 2048 0))]))
                           (filter :pos hs)))
      :looks  (mapv look robots)
+     ;; Who drives the driven robots: [id-number name ...].
+     :pilots (vec (mapcat (fn [h] [(parse-long (subs (:id h) 1)) (str (get-in h [:pilot :name] "pilot"))])
+                          (filter :pilot hs)))
      :shots  (mapv #(mapv q %) (get-in s [:events :shots]))
      :sparks (mapv #(mapv q %) (get-in s [:events :sparks]))
      :wrecks (mapv (fn [[x y hue f]] [(q x) (q y) hue f]) (get-in s [:events :wrecks]))
