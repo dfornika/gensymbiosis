@@ -9,7 +9,7 @@
             [gensymbiosis.life.thoughts :as thoughts]
             [gensymbiosis.ui.lab :as lab]
             [gensymbiosis.ui.names :as player-names]
-            [gensymbiosis.ui.page.code-view :as code-view]
+            [gensymbiosis.ui.page.hooks :as hooks]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.sound :as sound]
             [uix.core :as uix :refer [defui $]]))
@@ -33,7 +33,7 @@
     o))
 
 (defui name-line [{:keys [organism]}]
-  (let [_                    (code-view/use-atom player-names/!renamed)
+  (let [_                    (hooks/use-atom player-names/!renamed)
         shown                (player-names/display-name organism)
         [editing? set-edit!] (uix/use-state false)
         [text set-text!]     (uix/use-state shown)
@@ -151,7 +151,7 @@
 (defui profile
   "The open profile, if any."
   []
-  (let [picked (code-view/use-atom engine/!picked)]
+  (let [picked (hooks/use-atom engine/!picked)]
     (uix/use-effect
      (fn []
        (let [esc (fn [^js e] (when (= "Escape" (.-key e)) (reset! engine/!picked nil)))]

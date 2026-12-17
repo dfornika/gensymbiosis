@@ -1,5 +1,6 @@
 (ns gensymbiosis.ui.page.stage
-  "Draws the program's shapes with PixiJS, every frame.
+  "Draws the canvas with PixiJS, every frame: the engine's shapes
+  (floor, portals, motes) and the server's battlefield.
 
   The Pixi app is made once and kept across hot reloads and tab switches;
   React only supplies the element it lives in, and the canvas follows that
@@ -260,7 +261,7 @@
 
 (defn- on-pointer-down
   "On a portal's ring: drag it. On a robot: open its profile. Anywhere
-  else: pan by dragging, or the program's `tap` on a click. Two fingers
+  else: pan by dragging, or a burst of motes on a click. Two fingers
   pinch to zoom."
   [^js e]
   (let [sp (screen-point e)
@@ -269,7 +270,7 @@
       (do (reset! !press nil)
           (reset! !pinch (assoc (two-fingers ps) :zoom (:zoom @!view))))
       (when-let [at (->world sp)]
-        (when-not (or (engine/grab! at) (engine/pick-robot! at) (engine/pick! at))
+        (when-not (or (engine/grab! at) (engine/pick-robot! at))
           (reset! !press {:from sp :view (when-let [s (size)] (fit-view @!view s)) :moved? false}))))))
 
 (defn- on-pointer-move [^js e]
@@ -280,9 +281,6 @@
     (cond
       (engine/dragging?)
       (some-> (->world sp) engine/drag!)
-
-      (engine/carrying?)
-      (some-> (->world sp) engine/carry!)
 
       (and @!pinch (= 2 (count @!pointers)))
       (let [{:keys [dist mid]} (two-fingers @!pointers)
@@ -303,7 +301,6 @@
   (swap! !pointers dissoc (.-pointerId e))
   (when (< (count @!pointers) 2) (reset! !pinch nil))
   (engine/drop!)
-  (engine/put-down!)
   (when-let [{:keys [from moved?]} @!press]
     (reset! !press nil)
     (when-not moved?
@@ -386,7 +383,7 @@
 (defui stage
   "The canvas. Clicks on a robot open its profile; portals' rings drag;
   dragging empty space pans and the wheel or a pinch zooms; other clicks
-  go to the program's `tap`. Double-click resets the view."
+  throw a burst of motes. Double-click resets the view."
   []
   (let [ref (uix/use-ref nil)]
     (uix/use-effect

@@ -7,7 +7,7 @@
   (:require [clojure.string :as str]
             [gensymbiosis.ui.api :as api]
             [gensymbiosis.ui.mode :as mode]
-            [gensymbiosis.ui.page.code-view :as code-view]
+            [gensymbiosis.ui.page.hooks :as hooks]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.wire :as wire]
             [uix.core :as uix :refer [defui $]]))
@@ -421,8 +421,8 @@
                  (str from " → " to ": " (pct rate) " a round, " moved " moved"))))))))
 
 (defui panel []
-  (let [view    (code-view/use-atom engine/!environments)
-        authed? (:authed? (code-view/use-atom wire/!wire))
+  (let [view    (hooks/use-atom engine/!environments)
+        authed? (:authed? (hooks/use-atom wire/!wire))
         [picked set-picked!] (uix/use-state nil)
         ids      (set (map :id (:envs view)))
         selected (if (ids picked) picked (:canvas view))

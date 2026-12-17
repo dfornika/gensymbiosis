@@ -1,60 +1,87 @@
 (ns gensymbiosis.ui.page.engine-test
+  "The canvas's own world: motes, portals, the floor, viruses passing through."
   (:require [cljs.test :refer [deftest is testing]]
-            [datascript.core :as d]
-            [gensymbiosis.ui.page.engine :as engine]
-            [gensymbiosis.ui.page.program :as program]))
+            [gensymbiosis.ui.page.engine :as engine]))
 
-(def size {:width 800 :height 600})
+(def size {:width 800 :height 600 :dt 0.016})
 
-(defn- motes []
-  (count (d/q '[:find ?e :where [?e :mote/x]] @(:conn @engine/!run))))
+(defn- with-link [f]
+  (let [sent (atom [])
+        old  @engine/!link]
+    (reset! engine/!link {:through       (fn [p ms] (swap! sent conj [:through p ms]) true)
+                          :portal-update (fn [id ch] (swap! sent conj [:update id ch]) true)})
+    (try (f) (finally (reset! engine/!link old)))
+    @sent))
 
-(deftest the-known-good-page-runs
-  (engine/reset-page!)
-  (is (= 90 (motes)) "setup made the Motes slider's count")
-  (is (= 90 (get-in @engine/!ui [:settings :count])))
-  (let [{:keys [shapes background]} (engine/frame! (assoc size :dt 0.016))]
-    (is (= 244 (count shapes)) "two wormholes of 32 shapes, then a halo and a core per mote")
-    (is (number? background)))
-  (testing "a tap throws a burst, and the count drifts back one per frame"
-    (engine/tap! (assoc size :x 400 :y 300))
-    (is (= 106 (motes)))
-    (engine/frame! (assoc size :dt 0.016))
-    (is (= 105 (motes))))
-  (testing "sliders are settings in the world"
-    (engine/set-setting! :count 10)
-    (is (= 10 (get (engine/settings-of @(:conn @engine/!run)) :count)))))
+(defn- portal [id] (some #(when (= id (:id %)) %) (:portals @engine/!portals)))
 
-(deftest a-broken-edit-falls-back-to-what-worked
-  (engine/reset-page!)
-  (engine/frame! (assoc size :dt 0.016))
-  (engine/apply-cell! "draw" "(defn draw [db frame] (throw (ex-info \"boom\" {})))")
-  (let [{:keys [shapes]} (engine/frame! (assoc size :dt 0.016))]
-    (is (empty? shapes) "the frame that threw draws nothing")
-    (is (re-find #"boom" (get-in @engine/!ui [:errors "draw"]))))
-  (let [{:keys [shapes]} (engine/frame! (assoc size :dt 0.016))]
-    (is (= 244 (count shapes)) "the next frame uses the draw that worked"))
-  (testing "the edited source is still what the code view shows"
-    (is (re-find #"boom" (some #(when (= "draw" (:id %)) (:source %)) (:cells @engine/!ui)))))
-  (testing "a cell that doesn't even read keeps the old hook too"
-    (engine/apply-cell! "step" "(defn step [db")
-    (is (get-in @engine/!ui [:errors "step"]))
-    (engine/frame! (assoc size :dt 0.016))
-    (is (= 90 (motes))))
-  (testing "reset brings back the known-good program and a fresh world"
-    (engine/reset-page!)
-    (is (= {} (:errors @engine/!ui)))
-    (is (= program/known-good (:cells @engine/!ui)))))
+(defn- fresh! []
+  (engine/set-environments! nil)
+  (engine/set-portals! {:portals engine/local-portals})
+  (engine/reset-here!))
 
-(deftest a-change-to-the-program-shows-at-once
-  (engine/reset-page!)
-  (engine/apply-cell! "draw" "(defn draw [db {:keys [width height]}] [{:shape :rect :x 0 :y 0 :w width :h height :color 0x112233}])")
-  (is (= [{:shape :rect :x 0 :y 0 :w 800 :h 600 :color 0x112233}]
-         (:shapes (engine/frame! (assoc size :dt 0.016))))))
+(deftest the-canvas-starts-with-motes-and-two-portals
+  (fresh!)
+  (is (= {:motes 90 :portals 2} (select-keys (engine/counts) [:motes :portals])))
+  (let [{:keys [shapes background]} (engine/frame! size)]
+    (is (number? background))
+    (is (< 200 (count shapes) 300) "motes and portals are drawn")))
+
+(deftest a-tap-throws-a-burst
+  (fresh!)
+  (let [notes (engine/tap! {:x 400 :y 300 :width 800 :height 600})]
+    (is (= 2 (count notes)) "with a chord")
+    (is (= 106 (:motes (engine/counts)))))
+  (engine/frame! size)
+  (is (= 105 (:motes (engine/counts))) "and the count drifts back one a frame"))
+
+(deftest a-mote-in-a-mouth-is-thrown-in
+  (fresh!)
+  (swap! engine/!run assoc :t 10 :sent-at 0)
+  (let [{:keys [x y]} (portal "p1")
+        sent (with-link
+               (fn []
+                 (swap! engine/!run update :motes conj
+                        {:x x :y y :vx 0 :vy 0 :r 1 :born 0 :hue 42 :notes ["C4"]})
+                 (engine/frame! size)))
+        into-p1 (some (fn [[k p ms]] (when (and (= :through k) (= "p1" p)) ms)) sent)]
+    (is (some #(and (= 42 (:hue %)) (= ["C4"] (:notes %))) into-p1)
+        "it went to the server as data, hue and melody included")
+    (is (not-any? #(= 42 (:hue %)) (:motes @engine/!run)) "and left this page")))
+
+(deftest motes-come-back-out-of-the-far-side
+  (fresh!)
+  (engine/emerge! "p2" [{:r 2 :hue 77 :vx 0.1 :vy 0 :notes ["E5" "G5"]}
+                        {:organism {:id "h3" :kind :host :genome []}}])
+  (let [{:keys [notes]} (engine/frame! size)
+        m (some #(when (= 77 (:hue %)) %) (:motes @engine/!run))
+        {:keys [ox oy]} (portal "p2")]
+    (is (some? m) "the mote is in the world")
+    (is (< (js/Math.abs (- ox (:x m))) 0.01))
+    (is (< (js/Math.abs (- oy (:y m))) 0.01) "at the portal's far side")
+    (is (= ["E5" "G5"] (:notes m)) "with its melody")
+    (is (some #{"E5"} notes) "it sings as it arrives")
+    (is (zero? (:organisms (engine/counts))) "a robot is left to the server's battlefield")))
+
+(deftest viruses-pass-through-and-are-drawn
+  (fresh!)
+  (engine/emerge! "p1" (vec (repeat 45 {:organism {:id "v1" :kind :virus :hue 300 :genome []}})))
+  (let [{:keys [shapes]} (engine/frame! size)]
+    (is (= 40 (:organisms (engine/counts))) "at most 40 at a time")
+    (is (some #(= :sprite (:shape %)) shapes) "as sprites")))
+
+(deftest rings-drag
+  (fresh!)
+  (let [{:keys [x y]} (portal "p1")]
+    (is (engine/grab! {:x (* 800 x) :y (* 600 y) :width 800 :height 600}))
+    (engine/drag! {:x 400 :y 300 :width 800 :height 600})
+    (let [sent (with-link engine/drop!)]
+      (is (= [[:update "p1" {:x 0.5 :y 0.5 :ox 0.78 :oy 0.72}]] sent)))
+    (is (= 0.5 (:x (portal "p1"))))))
 
 (deftest pixel-mode-draws-a-floor
-  (engine/reset-page!)
-  (let [{:keys [shapes]} (engine/frame! (assoc size :dt 0.016 :pixel 3))
+  (fresh!)
+  (let [{:keys [shapes]} (engine/frame! (assoc size :pixel 3))
         floor (first (filter #(= :back (:layer %)) shapes))]
     (is (= :sprite (:shape floor)) "the environment's floor is a sprite under the rest")
     (is (= [267 200] [(get-in floor [:sprite :w]) (get-in floor [:sprite :h])])
@@ -62,14 +89,15 @@
     (is (= :station (get-in floor [:sprite :kind])) "home is a space station")))
 
 (deftest a-bloom-is-drawn-where-the-canvas-has-one
-  (engine/reset-page!)
+  (fresh!)
   (engine/set-environments! {:canvas "marsh"
                              :envs [{:id "marsh" :bloom (apply str "f8" (repeat 1022 "0"))}]})
-  (let [{:keys [shapes]} (engine/frame! (assoc size :dt 0.016))
-        green (filter #(= 0x9ccc65 (:color %)) shapes)]
-    (is (= 2 (count green)) "one wash per cell thick enough to see")
-    (is (= [0 25] (mapv :x green)) "32 cells across 800 pixels")
-    (is (< (:alpha (second green)) (:alpha (first green))) "thicker is brighter"))
-  (engine/set-environments! {:canvas "home" :envs [{:id "home"}]})
-  (is (= 244 (count (:shapes (engine/frame! (assoc size :dt 0.016))))) "and none where there isn't")
+  (let [{:keys [shapes]} (engine/frame! size)
+        bloom (some #(when (and (= :back (:layer %)) (= 32 (get-in % [:sprite :w]))) %) shapes)]
+    (is (some? bloom) "as one 32 by 32 sprite")
+    (is (= [15 8 0] (take 3 (get-in bloom [:sprite :data]))) "thick cells show, thin ones don't")
+    (is (= 25 (* (:scale bloom) 1)) "stretched over the canvas"))
+  (testing "and none where there isn't one"
+    (engine/set-environments! {:canvas "home" :envs [{:id "home"}]})
+    (is (not-any? :layer (:shapes (engine/frame! size)))))
   (engine/set-environments! nil))

@@ -1,61 +1,46 @@
 (ns gensymbiosis.ui.page.engine
-  "Runs the page's program against its world.
+  "The canvas's own small world, in compiled code: motes drifting and
+  singing, computer viruses passing through, the server's portals, and
+  the floor of the environment the canvas shows. The robots and their
+  battles come from the server (gensymbiosis.ui.page.battlefield).
 
-  The world is a DataScript connection. Every frame the engine calls the
-  program's `step` (and transacts what it returns) and `draw` (and returns
-  the shapes). Calls are guarded: if a hook throws, the error goes on the
-  cell that defined it and the engine goes back to the last version of that
-  hook that ran cleanly, so a bad edit can't take the page down.
-
-  The program can also reach out: the `page` namespace it sees (page-ns
-  below) has helpers to change its own cells, send code to the server, and
-  run things on a timer. Code the server pushes runs in the same context
-  (eval-pushed!).
-
-  Portals live on the server; the engine keeps a copy of them in the world
-  as :portal/... entities. Motes the program throws (:throw from step or
-  tap) go out in small batches; motes coming back go to its `emerge`."
-  (:require [cljs.reader]
-            [clojure.string :as str]
-            [datascript.core :as d]
-            [gensymbiosis.ui.page.battlefield :as battlefield]
-            [gensymbiosis.life.station :as station]
-            [gensymbiosis.page.cells :as cells]
-            [gensymbiosis.ui.page.console :as console]
-            [gensymbiosis.ui.page.program :as program]
-            [sci.core :as sci]))
-
-(def storage-key "gensymbiosis-page-program")
-
-;; What the UI shows, kept small so React only re-renders on real changes:
-;; {:cells [...] :errors {id msg} :owners {hook id} :controls [...]
-;;  :settings {id value} :dirty? bool}
-(defonce !ui (atom {:cells [] :errors {} :owners {} :controls [] :settings {}}))
-
-;; What the frame loop uses. Not watched by React.
-;; {:conn conn :live {hook value} :good {hook value} :t seconds}
-(defonce !run (atom nil))
+  Every frame `frame!` moves the motes and returns shapes for the stage
+  to draw. A mote that flies into a portal's mouth goes to the server
+  (in small batches) and comes out of the portal's far side in every open
+  page, changed by the portal's code on the server."
+  (:require [gensymbiosis.life.station :as station]
+            [gensymbiosis.ui.page.art :as art :refer [hsl]]
+            [gensymbiosis.ui.page.battlefield :as battlefield]))
 
 ;; How the engine reaches the server; gensymbiosis.ui.page.wire fills it in:
-;; {:eval (fn [code]) :report (fn [data]) :share (fn [cells]) :reset (fn [])
-;;  :through (fn [portal motes]) -> true if sent
+;; {:through (fn [portal motes]) -> true if sent
 ;;  :portal-update (fn [id changes]) -> true if sent}
 (defonce !link (atom {}))
 
 (defn- link! [k & args]
   (when-let [f (get @!link k)] (apply f args)))
 
-(defn- set-error!
-  "Put an error on a cell, or in the console when it's code the server
-  pushed rather than a cell's."
-  [cell-id msg]
-  (if (some #(= cell-id (:id %)) (:cells @!ui))
-    (swap! !ui assoc-in [:errors cell-id] msg)
-    (console/add! :error msg)))
+;; ---------------------------------------------------------------------------
+;; What the canvas shows
 
-(defn- default-schema []
-  {:setting/id {:db/unique :db.unique/identity}
-   :portal/id  {:db/unique :db.unique/identity}})
+(def mote-count "Plain motes the canvas keeps." 90)
+(def speed "How fast motes drift." 1)
+(def base-hue "Plain motes' colour, before speed shifts it." 190)
+(def size "How big a mote is, in canvas pixels per unit of :r." 5)
+(def max-organisms "Viruses passing through, at most; the oldest go first." 40)
+
+(def background (hsl 235 0.35 0.06))
+
+(def scale ["C4" "D4" "E4" "G4" "A4" "C5" "D5" "E5" "G5" "A5"])
+
+(defn note-at
+  "Higher on the screen, higher the note."
+  [y height]
+  (let [i (int (* (- 1 (/ y (max 1 height))) (count scale)))]
+    (nth scale (max 0 (min (dec (count scale)) i)))))
+
+(defn mote-colour [hue v]
+  (hsl (mod (+ hue (* 90 v)) 360) 0.85 0.6))
 
 ;; ---------------------------------------------------------------------------
 ;; Portals, as the server last said (or these two, until it does)
@@ -67,222 +52,91 @@
 ;; {:portals [...] :auto? bool :kinds [{:kind :about}] :from-server? bool}
 (defonce !portals (atom {:portals local-portals :auto? false :kinds [] :from-server? false}))
 
-(defn- portal->entity [{:keys [id kind x y ox oy to]}]
-  (cond-> {:portal/id id :portal/kind (or kind "custom")
-           :portal/x x :portal/y y :portal/ox ox :portal/oy oy}
-    to (assoc :portal/to to)))
+(defn set-portals!
+  "The server's portals."
+  [{:keys [portals auto? kinds]}]
+  (swap! !portals assoc :portals (vec portals) :auto? (boolean auto?)
+         :kinds (vec kinds) :from-server? true))
 
-(defn- sync-portals!
-  "Make the world's :portal/... entities match `ps`."
-  [conn ps]
-  (let [db    @conn
-        ids   (set (map :id ps))
-        stale (for [[e id] (d/q '[:find ?e ?id :where [?e :portal/id ?id]] db)
-                    :when (not (contains? ids id))]
-                e)
-        unlink (for [{:keys [id to]} ps
-                     :when (nil? to)
-                     :let [e (d/entid db [:portal/id id])]
-                     :when e
-                     :let [old (:portal/to (d/entity db e))]
-                     :when old]
-                 [:db/retract e :portal/to old])]
-    (d/transact! conn (vec (concat (for [e stale] [:db/retractEntity e])
-                                   unlink
-                                   (map portal->entity ps))))))
+(def mouth
+  "How big a portal's mouth is, as a fraction of the canvas."
+  0.045)
 
-(defn settings-of
-  "Every control's value, {id value}, read from the world."
-  [db]
-  (into {} (d/q '[:find ?k ?v :where [?e :setting/id ?k] [?e :setting/value ?v]] db)))
+(def portal-hues
+  {"prism" 300 "transpose" 140 "reverse" 30 "split" 200 "grow" 55 "breed" 100 "past" 260})
 
-(defn- sync-controls!
-  "Give every control a setting in the world, keeping existing values."
-  [conn controls]
-  (let [have (settings-of @conn)
-        tx   (for [{:keys [id value]} controls
-                   :when (and (keyword? id) (not (contains? have id)))]
-               {:setting/id id :setting/value (or value 0)})]
-    (when (seq tx) (d/transact! conn (vec tx)))
-    (swap! !ui assoc :controls (vec (filter (comp keyword? :id) controls))
-           :settings (settings-of @conn))))
+(defn portal-hue [p] (get portal-hues (:kind p) 0))
 
-(defn- save! [cells]
-  (try (.setItem js/localStorage storage-key (pr-str cells)) (catch :default _ nil)))
+(defonce !census (atom nil))
 
-(defn saved-cells
-  "The program saved in this browser, or nil."
+(defn set-census!
+  "The server's latest count of its world of hosts and viruses."
+  [c]
+  (reset! !census c))
+
+(defonce !environments (atom nil))
+
+(defn set-environments!
+  "The server's latest view of its environments: {:canvas id :links [...]
+  :envs [{:id :about :census :history :strains :top ...}]}."
+  [v]
+  (reset! !environments v))
+
+(defn- canvas-env [] (or (:canvas @!environments) "home"))
+
+;; ---------------------------------------------------------------------------
+;; Motes
+;;
+;; A mote is {:x :y :vx :vy :r :born} with positions from 0 to 1 across
+;; the world, and maybe :hue and :notes (portals give them), :gen, and
+;; :organism (a virus passing through).
+
+;; {:t seconds :motes [...] :sent-at t}
+(defonce !run (atom nil))
+
+(defn- angle-mote [x y]
+  (let [a (* 2 js/Math.PI (rand))
+        v (+ 0.04 (rand 0.16))]
+    {:x x :y y :vx (* v (js/Math.cos a)) :vy (* v (js/Math.sin a)) :r (+ 0.5 (rand))}))
+
+(defn- new-mote
+  "A plain mote somewhere: on the station, somewhere on its floor."
   []
-  (try
-    (some-> (.getItem js/localStorage storage-key) cljs.reader/read-string vec not-empty)
-    (catch :default _ nil)))
+  (if (= "home" (canvas-env))
+    (let [[x y] (station/random-spot)] (angle-mote x y))
+    (angle-mote (rand) (rand))))
 
-(defn- realized
-  "A hook's result with its lazy parts (a lazy seq of shapes, or the :tx,
-  :notes and :throw of a map) made real, so an error in them is caught
-  here and lands on the cell, not in the browser console."
-  [r]
-  (cond
-    (map? r) (reduce-kv (fn [m k v] (if (seq? v) (assoc m k (vec v)) m)) r r)
-    (seq? r) (vec r)
-    :else    r))
+(defn- fresh []
+  {:t 0 :sent-at 0 :motes (vec (repeatedly mote-count new-mote))})
 
-(defn- guarded
-  "Call hook `k` with `args`. On an exception: put the error on the cell that
-  owns `k`, fall back to the last good version, and return ::failed."
-  [k & args]
-  (let [{:keys [live]} @!run]
-    (if-let [f (get live k)]
-      (try
-        (realized (apply f args))
-        (catch :default e
-          (set-error! (get-in @!ui [:owners k] "?") (str (name k) " threw: " (program/describe-error e)))
-          (swap! !run (fn [r] (assoc-in r [:live k] (get-in r [:good k]))))
-          ::failed))
-      ::missing)))
-
-(defn- as-tx
-  "A hook's result: tx-data, or {:tx [...] :notes [...] :throw [...]}.
-  -> [tx notes throws]."
-  [result]
-  (cond
-    (map? result)        [(vec (:tx result)) (vec (:notes result))
-                          (vec (filter #(and (map? %) (string? (:portal %)) (seq (:motes %)))
-                                       (:throw result)))]
-    (sequential? result) [(vec result) [] []]
-    :else                [[] [] []]))
+(defn start!
+  "Fill the world once per page load."
+  []
+  (when-not @!run (reset! !run (fresh))))
 
 ;; Motes thrown since the last batch went out: [{:portal id :motes [...]}]
 (defonce !outbox (atom []))
 ;; Motes that came back, waiting for the next frame: [{:portal id :motes [...]}]
 (defonce !inbox (atom []))
-
-(defonce ^:private !compiled (atom {}))
-
 ;; How many motes this page has thrown into portals and seen come out.
 (defonce !traffic (atom {:thrown 0 :emerged 0}))
 
-(def max-motes-out
-  "Per batch, so a page can't send a flood."
-  48)
-
-(defn- apply-result!
-  "Transact a hook's result. A bad transaction counts as the hook failing."
-  [k result]
-  (let [[tx notes throws] (as-tx result)]
-    (try
-      (when (seq tx) (d/transact! (:conn @!run) tx))
-      (when (seq throws) (swap! !outbox into throws))
-      notes
-      (catch :default e
-        (set-error! (get-in @!ui [:owners k] "?") (str (name k) " returned a bad transaction: " (ex-message e)))
-        (swap! !run (fn [r] (assoc-in r [:live k] (get-in r [:good k]))))
-        []))))
-
-(defn- fresh-world!
-  "Empty the world, start its clock again, and run setup."
-  []
-  (swap! !run assoc :t 0 :sent-at 0)
-  (let [{:keys [conn live]} @!run
-        schema (let [s (:schema live)] (if (map? s) s (default-schema)))]
-    (d/reset-conn! conn (d/empty-db (merge (default-schema) schema)))
-    (sync-controls! conn (:controls live))
-    (sync-portals! conn (:portals @!portals))
-    (let [result (guarded :setup (settings-of @conn))]
-      (when-not (keyword? result) (apply-result! :setup result)))))
-
-(declare page-ns)
-
-(defn load!
-  "Evaluate `cells` and make them the page's program. Hooks a cell failed to
-  define keep their last good version. With :fresh? the world starts over."
-  [cells {:keys [fresh?]}]
-  (let [cells (vec cells)
-        {:keys [values owners errors ctx]} (program/evaluate cells (page-ns))]
-    (when-not @!run
-      (reset! !run {:conn (d/create-conn (default-schema)) :live {} :good {} :t 0}))
-    ;; New hooks go live at once; :good stays what last ran cleanly, so a
-    ;; new hook that throws falls back to the one before it.
-    (swap! !run (fn [r] (assoc r :live (merge (:good r) values) :ctx ctx)))
-    (swap! !ui assoc :cells cells :errors errors :owners owners)
-    (reset! !compiled {})
-    (save! cells)
-    (if fresh?
-      (fresh-world!)
-      (sync-controls! (:conn @!run) (:controls (:live @!run))))
-    errors))
-
-(defn apply-cell!
-  "Replace (or add) one cell's source and reload the program, keeping the
-  world. With the token, every other open page gets it too."
-  [id source]
-  (load! (cells/set-cell (:cells @!ui) id source) {})
-  (link! :share (:cells @!ui)))
-
-(defn adopt!
-  "Run a program the server shared, keeping the world (or starting one, if
-  the page hasn't started yet). Nothing to do if it's already running."
-  [cells]
-  (cond
-    (not @!run)                    (load! cells {:fresh? true})
-    (not= (vec cells) (:cells @!ui)) (load! cells {})))
-
-;; ---------------------------------------------------------------------------
-;; Timers the program can start with page/every!
-
-(defonce !timers (atom {}))
-
-(defn stop-timer! [k]
-  (when-let [id (get @!timers k)] (js/clearInterval id))
-  (swap! !timers dissoc k)
-  nil)
-
-(defn stop-timers! []
-  (doseq [k (keys @!timers)] (stop-timer! k)))
-
-(defn every!
-  "Call (f) every `seconds` (at least 0.05) until (page/stop! k)."
-  [k seconds f]
-  (stop-timer! k)
-  (let [last-error (atom nil)
-        id (js/setInterval
-            (fn []
-              (try (f)
-                   (catch :default e
-                     (let [m (str k " threw: " (program/describe-error e))]
-                       (when (not= m @last-error)
-                         (reset! last-error m)
-                         (console/add! :error m))))))
-            (max 50 (* 1000 seconds)))]
-    (swap! !timers assoc k id)
-    k))
+(def max-motes-out "Per batch, so a page can't send a flood." 48)
+(def batch-seconds 0.2)
 
 (defn reset-here!
-  "Back to the known-good program and a fresh world, with no timers, in
-  this page only."
+  "A fresh world of motes, in this page only."
   []
-  (stop-timers!)
   (reset! !outbox [])
   (reset! !inbox [])
-  (when @!run (swap! !run assoc :good {}))
-  (load! program/known-good {:fresh? true}))
+  (reset! !run (fresh)))
 
-(defn reset-page!
-  "reset-here!, and with the token the server stops its loops and every
-  open page goes back too."
-  []
-  (reset-here!)
-  (link! :reset))
-
-(defn start!
-  "Load the saved program (or the known-good one) once per page load."
-  []
-  (when-not @!run
-    (load! (or (saved-cells) program/known-good) {:fresh? true})))
-
-(defn set-setting! [id value]
-  (d/transact! (:conn @!run) [{:setting/id id :setting/value value}])
-  (swap! !ui assoc-in [:settings id] value))
+(defn emerge!
+  "Motes came out of `portal` (from the server). They join on the next frame."
+  [portal motes]
+  (when (and (string? portal) (sequential? motes))
+    (swap! !traffic update :emerged + (count motes))
+    (swap! !inbox conj {:portal portal :motes (vec motes)})))
 
 (defn- emerge-here!
   "Motes come out of `portal` in this page, as they went in (for when the
@@ -290,7 +144,109 @@
   [portal motes]
   (js/setTimeout #(swap! !inbox conj {:portal portal :motes motes}) 500))
 
-(def batch-seconds 0.2)
+(defn- mote->data
+  "A mote as plain data, for the trip to the server."
+  [{:keys [r hue vx vy notes gen organism]}]
+  (cond-> {:r r :vx vx :vy vy}
+    hue      (assoc :hue hue)
+    notes    (assoc :notes notes)
+    gen      (assoc :gen gen)
+    organism (assoc :organism organism)))
+
+(defn- data->mote
+  "Plain data back into a mote, at x, y. It keeps its heading."
+  [x y t {:keys [r hue vx vy notes gen organism]}]
+  (let [v     (js/Math.hypot (or vx 0) (or vy 0))
+        a     (* 2 js/Math.PI (rand))
+        k     (if (> v 0.4) (/ 0.4 v) 1)
+        [vx vy] (if (> v 0.01) [(* k vx) (* k vy)] [(* 0.12 (js/Math.cos a)) (* 0.12 (js/Math.sin a))])]
+    (cond-> {:x x :y y :vx vx :vy vy :r (if (number? r) (max 0.2 (min 4 r)) 1) :born t}
+      (number? hue) (assoc :hue hue)
+      (seq notes)   (assoc :notes (vec (filter string? notes)))
+      gen           (assoc :gen gen)
+      organism      (assoc :organism organism))))
+
+(defn- robot-data?
+  "A robot coming out of a portal? Robots live on the server's
+  battlefield now, so the canvas leaves them to it."
+  [{:keys [organism]}]
+  (and (map? organism) (not= :virus (keyword (:kind organism)))))
+
+(defn- take-emerged!
+  "Motes that came back join the world. -> [new-motes notes]"
+  [t]
+  (let [[batches] (reset-vals! !inbox [])
+        by-id (into {} (map (juxt :id identity)) (:portals @!portals))]
+    (reduce (fn [[ms notes] {:keys [portal motes]}]
+              (if-let [p (get by-id portal)]
+                (let [motes (remove robot-data? motes)]
+                  [(into ms (map #(data->mote (:ox p) (:oy p) t %)) motes)
+                   (into notes (take 2 (or (seq (mapcat :notes motes)) ["G5"])))])
+                [ms notes]))
+            [[] []]
+            batches)))
+
+(defn- falls-into
+  "The portal whose mouth this mote is in, if any. A mote that has just
+  come out of a portal gets a moment before it can fall in again."
+  [ps {:keys [x y born]} t width height]
+  (when (> t (+ (or born 0) 1.5))
+    (some (fn [p]
+            (when (< (js/Math.hypot (* width (- x (:x p))) (* height (- y (:y p))))
+                     (* mouth (min width height)))
+              p))
+          ps)))
+
+(defn- bounce [p v]
+  (cond
+    (< p 0) [(- p) (js/Math.abs v) true]
+    (> p 1) [(- 2 p) (- (js/Math.abs v)) true]
+    :else   [p v false]))
+
+(defn- move
+  "Where mote `m` is after dt. On the station, a mote on the floor bounces
+  off the walls. -> [mote hit?]"
+  [{:keys [x y vx vy] :as m} dt station?]
+  (let [[nx nvx hx] (bounce (+ x (* vx speed dt)) vx)
+        [ny nvy hy] (bounce (+ y (* vy speed dt)) vy)]
+    (if (and station? (station/walkable? x y) (not (station/walkable? nx ny)))
+      (let [wall-x? (not (station/walkable? nx y))
+            wall-y? (not (station/walkable? x ny))]
+        [(assoc m :vx (if (or wall-x? (not wall-y?)) (- vx) vx)
+                :vy (if (or wall-y? (not wall-x?)) (- vy) vy))
+         true])
+      [(assoc m :x nx :y ny :vx nvx :vy nvy) (or hx hy)])))
+
+(defn- sing
+  "A mote that hit something sings: the next note of its melody, or the
+  note for its height."
+  [{:keys [notes y] :as m} height]
+  (if (seq notes)
+    [(assoc m :notes (conj (vec (rest notes)) (first notes))) (first notes)]
+    [m (note-at (* y height) height)]))
+
+(defn- crowd
+  "At most max-organisms viruses: the oldest go."
+  [motes]
+  (let [n (count (filter :organism motes))]
+    (if (<= n max-organisms)
+      motes
+      (let [drop-n (volatile! (- n max-organisms))]
+        (filterv (fn [m]
+                   (if (and (:organism m) (pos? @drop-n))
+                     (do (vswap! drop-n dec) false)
+                     true))
+                 motes)))))
+
+(defn- top-up
+  "Plain motes drift one a frame toward mote-count."
+  [motes]
+  (let [plain (count (remove :organism motes))]
+    (cond
+      (> plain mote-count) (let [i (first (keep-indexed (fn [i m] (when-not (:organism m) i)) motes))]
+                             (into (subvec motes 0 i) (subvec motes (inc i))))
+      (< plain mote-count) (conj motes (new-mote))
+      :else motes)))
 
 (defn- send-thrown!
   "Every few frames, send what fell into portals since the last batch."
@@ -304,184 +260,187 @@
         (when-not (link! :through portal motes)
           (emerge-here! portal motes))))))
 
-(defn- take-emerged!
-  "Hand every batch of motes that came back to the program's `emerge`.
-  Returns notes to play."
-  [frame]
-  (let [[batches] (reset-vals! !inbox [])]
-    (vec (mapcat (fn [{:keys [portal motes]}]
-                   (let [result (guarded :emerge @(:conn @!run) (assoc frame :portal portal :motes motes))]
-                     (if (keyword? result) [] (apply-result! :emerge result))))
-                 batches))))
-
-(defn emerge!
-  "Motes came out of `portal` (from the server). They join the world on the
-  next frame, through the program's `emerge`."
-  [portal motes]
-  (when (and (string? portal) (sequential? motes))
-    (swap! !traffic update :emerged + (count motes))
-    (swap! !inbox conj {:portal portal :motes (vec motes)})))
-
-(defn set-portals!
-  "The server's portals. They go into the world at once."
-  [{:keys [portals auto? kinds]}]
-  (swap! !portals assoc :portals (vec portals) :auto? (boolean auto?)
-         :kinds (vec kinds) :from-server? true)
-  (when-let [conn (:conn @!run)]
-    (sync-portals! conn (vec portals))))
-
-(defonce !census (atom nil))
-
-(defn set-census!
-  "The server's latest count of its world of hosts and viruses,
-  {:census {...} :history [[S I R viruses] ...]}."
-  [c]
-  (reset! !census c))
-
-(defonce !environments (atom nil))
-
-(defn set-environments!
-  "The server's latest view of its environments: {:canvas id :links [...]
-  :envs [{:id :about :census :history :strains :top ...}]}."
-  [v]
-  (reset! !environments v))
-
-(defn counts
-  "For the browser tests: how many motes, organisms and portals are in the
-  world, where each portal's mouth is, the portal traffic, and the errors
-  showing on cells."
-  []
-  (merge
-   @!traffic
-   (if-let [conn (:conn @!run)]
-     {:motes   (count (d/q '[:find ?e :where [?e :mote/x]] @conn))
-      :organisms (count (d/q '[:find ?e :where [?e :mote/organism]] @conn))
-      :portals (count (d/q '[:find ?e :where [?e :portal/id]] @conn))
-      ;; The server's robots (gensymbiosis.ui.page.battlefield), and any
-      ;; the canvas program has of its own.
-      :robots  (into (mapv (fn [[_ x y]] [x y]) (battlefield/positions))
-                     (for [[x y o] (d/q '[:find ?x ?y ?o :where [?e :mote/organism ?o]
-                                          [?e :mote/x ?x] [?e :mote/y ?y]] @conn)
-                           :when (= :host (keyword (:kind o)))]
-                       [x y]))
-      :where   (into {} (for [[id x y] (d/q '[:find ?id ?x ?y :where [?e :portal/id ?id]
-                                              [?e :portal/x ?x] [?e :portal/y ?y]] @conn)]
-                          [id [x y]]))}
-     {:motes 0 :organisms 0 :portals 0 :robots [] :where {}})
-   {:errors (vec (vals (:errors @!ui)))
-    :census (some? @!census)}))
-
-(declare !picked)
-
-(defn frame!
-  "One frame: step, then draw. Returns {:shapes [...] :notes [...]
-  :background colour}."
-  [{:keys [dt width height pixel view-width view-height]}]
-  (let [t      (+ (:t @!run) dt)
-        _      (swap! !run assoc :t t)
-        frame  {:t t :dt dt :width width :height height :pixel (or pixel 1)
-                :view-width (or view-width width) :view-height (or view-height height)
-                :settings (settings-of @(:conn @!run))
-                :picked (:eid @!picked)}
-        back   (take-emerged! frame)
-        result (guarded :step @(:conn @!run) frame)
-        notes  (into back (if (keyword? result) [] (apply-result! :step result)))
-        _      (send-thrown! t)
-        shapes (guarded :draw @(:conn @!run) frame)
-        ok?    (and (not= ::failed result) (not= ::failed shapes))]
-    ;; A frame that ran cleanly makes what ran the new last-good.
-    (when ok?
-      (swap! !run (fn [r] (assoc r :good (:live r)))))
-    {:shapes     (if (keyword? shapes) [] shapes)
-     :notes      notes
-     :background (get-in @!run [:live :background])}))
+(defn step!
+  "Move the world on by dt seconds. Returns notes to play."
+  [dt width height]
+  (start!)
+  (let [t        (+ (:t @!run) dt)
+        [came back-notes] (take-emerged! t)
+        ps       (:portals @!portals)
+        station? (= "home" (canvas-env))
+        notes    (volatile! back-notes)
+        thrown   (volatile! [])
+        moved    (reduce (fn [acc m]
+                           (if-let [p (falls-into ps m t width height)]
+                             (do (vswap! thrown conj {:portal (:id p) :motes [(mote->data m)]})
+                                 acc)
+                             (let [[m hit?] (move m dt station?)]
+                               (if hit?
+                                 (let [[m n] (sing m height)]
+                                   (vswap! notes conj n)
+                                   (conj acc m))
+                                 (conj acc m)))))
+                         []
+                         (into (:motes @!run) came))]
+    (when (seq @thrown) (swap! !outbox into @thrown))
+    (swap! !run assoc :t t :motes (-> moved crowd top-up))
+    (send-thrown! t)
+    @notes))
 
 (defn tap!
-  "A click or touch at x, y (pixels). Returns notes to play."
+  "A click or touch at x, y (world pixels) throws a burst of motes from
+  there, with a chord. Returns notes to play."
   [{:keys [x y width height]}]
-  (let [frame  {:t (or (:t @!run) 0) :dt 0 :x x :y y :width width :height height
-                :settings (settings-of @(:conn @!run))}
-        result (guarded :tap @(:conn @!run) frame)]
-    (if (keyword? result) [] (apply-result! :tap result))))
+  (start!)
+  (let [t (:t @!run)]
+    (swap! !run update :motes into
+           (repeatedly 16 #(assoc (angle-mote (/ x width) (/ y height)) :born t)))
+    [(note-at y height) (note-at (* 0.6 y) height)]))
+
+;; ---------------------------------------------------------------------------
+;; Drawing
+
+(defn- px-rect
+  "A canvas-pixel square at x, y (world pixels), `n` canvas pixels wide."
+  [x y n pixel color alpha]
+  (let [s (* n pixel)]
+    {:shape :rect :x (- x (/ s 2)) :y (- y (/ s 2)) :w s :h s :color color :alpha alpha}))
+
+(defn- draw-floor
+  "The environment's floor (in pixel mode) and its food bloom, if any."
+  [width height pixel]
+  (let [env  (canvas-env)
+        pic  (some #(when (= env (:id %)) (:bloom %)) (:envs @!environments))]
+    (cond-> []
+      (> pixel 1)
+      (conj {:shape :sprite :layer :back :x 0 :y 0 :scale 1
+             :sprite (art/backdrop-of env (js/Math.ceil (/ width pixel)) (js/Math.ceil (/ height pixel)))})
+      (string? pic)
+      (conj {:shape :sprite :layer :back :x 0 :y 0 :alpha 0.35
+             :scale (/ width 32 pixel) :sprite (art/bloom-of pic)}))))
+
+(defn- draw-portals
+  "Each portal is a wormhole: a dark throat, a swirl of bright pixels
+  turning around it, and a small far mouth where things come out. A link
+  from one portal's far side to the next is a shuttle route, with a
+  shuttle running along it."
+  [t width height pixel]
+  (let [ps    (:portals @!portals)
+        by-id (into {} (map (juxt :id identity)) ps)
+        r     (* mouth (min width height))
+        out   (transient [])]
+    (doseq [p ps
+            :let [nxt (get by-id (:to p))]
+            :when nxt
+            :let [x1 (* width (:ox p)) y1 (* height (:oy p))
+                  x2 (* width (:x nxt)) y2 (* height (:y nxt))
+                  c  (hsl (portal-hue p) 0.8 0.6)
+                  n  (max 1 (int (/ (js/Math.hypot (- x2 x1) (- y2 y1)) (* 6 pixel))))]
+            k (range (inc n))
+            :let [f (/ k n)
+                  ship (< (js/Math.abs (- f (mod (* 0.15 t) 1))) (/ 1.5 n))]
+            :when (or ship (even? k))]
+      (conj! out (px-rect (+ x1 (* f (- x2 x1))) (+ y1 (* f (- y2 y1)))
+                          (if ship 3 1) pixel (if ship 0xffffff c) (if ship 0.95 0.45))))
+    (doseq [p ps]
+      (let [hue    (portal-hue p)
+            c      (hsl hue 0.9 0.62)
+            x      (* width (:x p)) y (* height (:y p))
+            ox     (* width (:ox p)) oy (* height (:oy p))
+            wobble (+ 1 (* 0.08 (js/Math.sin (* 3 t))))]
+        (conj! out {:shape :circle :x x :y y :r (* 1.6 r) :color c :alpha 0.08})
+        (conj! out {:shape :circle :x x :y y :r (* 0.8 r) :color 0x000000 :alpha 0.9})
+        (conj! out {:shape :ring :x x :y y :r (* r wobble) :width (* 2 pixel) :color c :alpha 0.9})
+        (conj! out {:shape :ring :x ox :y oy :r (* 0.45 r) :width pixel :color c :alpha 0.7})
+        (conj! out (px-rect ox oy 2 pixel 0xffffff 0.9))
+        ;; The swirl: three arms of pixels, turning, brighter toward the middle.
+        (dotimes [arm 3]
+          (dotimes [i 9]
+            (let [f (/ i 9)
+                  a (+ (* 2.1 arm) (* 2.5 t) (* 4 f))
+                  d (* r wobble (- 1.25 (* 0.95 f)))]
+              (conj! out (px-rect (+ x (* d (js/Math.cos a))) (+ y (* d (js/Math.sin a))) 1 pixel
+                                  (hsl (+ hue (* 40 f)) 0.9 (+ 0.45 (* 0.45 f))) (+ 0.4 (* 0.6 f)))))))))
+    (persistent! out)))
+
+(defn- draw-virus
+  "A virus: a small hot packet that flickers."
+  [{:keys [x y vx organism]} t width height pixel]
+  (let [s  (art/sprite-of organism)
+        k  (if (> pixel 1) 1 2)
+        u  (* k pixel)
+        sw (* u (:w s)) sh (* u (:h s))]
+    [{:shape :circle :x (* x width) :y (* y height) :r (* 0.6 (max sw sh))
+      :color 0xff44cc :alpha (+ 0.1 (* 0.08 (js/Math.sin (* 9 t))))}
+     {:shape :sprite :sprite s :scale k :flip (neg? (or vx 0)) :glitch 0.3
+      :x (- (* x width) (/ sw 2)) :y (- (* y height) (/ sh 2))}]))
+
+(defn- draw-motes [t width height pixel]
+  (let [out (transient [])]
+    (doseq [{:keys [x y vx vy r hue organism] :as m} (:motes @!run)]
+      (if organism
+        (doseq [s (draw-virus m t width height pixel)] (conj! out s))
+        (let [colour (mote-colour (or hue base-hue) (* 4 (js/Math.hypot vx vy)))
+              px     (* x width) py (* y height)
+              radius (* size r)]
+          (conj! out {:shape :circle :x px :y py :r (* 3 radius) :color colour :alpha 0.1})
+          (conj! out {:shape :circle :x px :y py :r radius :color colour :alpha 0.9}))))
+    (persistent! out)))
+
+(defn frame!
+  "One frame: move, then draw. Returns {:shapes [...] :notes [...]
+  :background colour}."
+  [{:keys [dt width height pixel]}]
+  (let [pixel (or pixel 1)
+        notes (step! dt width height)
+        t     (:t @!run)]
+    {:shapes     (-> (draw-floor width height pixel)
+                     (into (draw-portals t width height pixel))
+                     (into (draw-motes t width height pixel)))
+     :notes      notes
+     :background background}))
+
+;; ---------------------------------------------------------------------------
+;; For the browser tests
+
+(defn counts
+  "How many motes, organisms and portals are in the world, where the
+  server's robots and each portal's mouth are, and the portal traffic."
+  []
+  (let [ms (:motes @!run)]
+    (merge
+     @!traffic
+     {:motes     (count ms)
+      :organisms (count (filter :organism ms))
+      :portals   (count (:portals @!portals))
+      :robots    (mapv (fn [[_ x y]] [x y]) (battlefield/positions))
+      :where     (into {} (for [{:keys [id x y]} (:portals @!portals)] [id [x y]]))
+      :errors    []
+      :census    (some? @!census)})))
 
 ;; ---------------------------------------------------------------------------
 ;; Picking a robot
 
-;; The robot whose profile is open: {:eid n} or nil.
+;; The robot whose profile is open: {:eid id} or nil.
 (defonce !picked (atom nil))
 
 (def pick-radius
   "How close to a robot's middle a click picks it, in pixels."
   24)
 
-(defn pick-at
-  "The world's entity id of the robot nearest x, y (pixels), within
-  pick-radius, or nil."
-  [{:keys [x y width height]}]
-  (when-let [conn (:conn @!run)]
-    (->> (d/q '[:find ?e ?mx ?my ?o :where [?e :mote/organism ?o] [?e :mote/x ?mx] [?e :mote/y ?my]] @conn)
-         (keep (fn [[e mx my o]]
-                 (when (= :host (keyword (:kind o)))
-                   (let [dist (js/Math.hypot (- x (* width mx)) (- y (* height my)))]
-                     (when (< dist pick-radius) [dist e])))))
-         (sort-by first)
-         first
-         second)))
-
-;; A robot being carried: {:eid :from [x y] :moved? bool}.
-(defonce !carry (atom nil))
-
 (defn pick-robot!
-  "Open the profile of the server's robot at x, y (see
-  gensymbiosis.ui.page.battlefield), if there is one. Returns true when a
-  robot was picked."
+  "Open the profile of the server's robot at x, y, if there is one.
+  Returns true when a robot was picked."
   [at]
   (when-let [id (battlefield/pick at pick-radius)]
     (reset! !picked {:eid id})
     true))
 
-(defn pick!
-  "Open the profile of the robot at x, y, if there is one, and take hold
-  of it, so dragging carries it. Returns true when a robot was picked."
-  [at]
-  (when-let [e (pick-at at)]
-    (reset! !picked {:eid e})
-    (let [m (d/entity @(:conn @!run) e)]
-      (reset! !carry {:eid e :from [(:mote/x m) (:mote/y m)] :moved? false}))
-    true))
-
-(defn carrying? [] (some? @!carry))
-
-(defn carry!
-  "Pointer moved to x, y (pixels) while holding a robot: it comes along."
-  [{:keys [x y width height]}]
-  (when-let [{:keys [eid]} @!carry]
-    (swap! !carry assoc :moved? true)
-    (d/transact! (:conn @!run)
-                 [{:db/id eid :mote/x (max 0.01 (min 0.99 (/ x width))) :mote/y (max 0.01 (min 0.99 (/ y height)))
-                   :mote/vx 0 :mote/vy 0 :mote/path [] :mote/paused true :mote/until (+ 1 (or (:t @!run) 0))}])))
-
-(defn put-down!
-  "Let go of a carried robot. On the station it has to land on the floor;
-  dropped on a wall, it goes back where it was picked up."
-  []
-  (when-let [{:keys [eid from moved?]} @!carry]
-    (reset! !carry nil)
-    (when moved?
-      (when-let [m (d/entity @(:conn @!run) eid)]
-        (when (and (= "home" (or (:canvas @!environments) "home"))
-                   (not (station/walkable? (:mote/x m) (:mote/y m))))
-          (d/transact! (:conn @!run) [{:db/id eid :mote/x (first from) :mote/y (second from)}]))))
-    moved?))
-
 (defn picked-organism
-  "The picked robot's organism map as the world has it now, or nil once it
-  has gone (fallen through a portal, crowded out)."
+  "The picked robot's organism map as the server last sent it, or nil once
+  it has gone."
   [eid]
-  (if (string? eid)
-    (battlefield/organism eid)
-    (when-let [conn (:conn @!run)]
-      (:mote/organism (d/pull @conn [:mote/organism] eid)))))
+  (battlefield/organism eid))
 
 ;; ---------------------------------------------------------------------------
 ;; Dragging portals
@@ -492,39 +451,34 @@
   "How far outside a ring still grabs it, as a multiple of the mouth."
   1.3)
 
-(defn- mouth-size
-  "The known-good program's portal mouth, in pixels."
-  [width height]
-  (* 0.045 (min width height)))
-
 (defn grab!
-  "Pointer down at x, y (pixels): if it's on a portal's mouth or far side,
-  start dragging it and return true."
+  "Pointer down at x, y (world pixels): if it's on a portal's mouth or far
+  side, start dragging it and return true."
   [{:keys [x y width height]}]
-  (when-let [conn (:conn @!run)]
-    (let [r    (* grab-slack (mouth-size width height))
-          hits (for [[id px py ox oy] (d/q '[:find ?id ?x ?y ?ox ?oy
-                                            :where [?e :portal/id ?id] [?e :portal/x ?x] [?e :portal/y ?y]
-                                            [?e :portal/ox ?ox] [?e :portal/oy ?oy]]
-                                          @conn)
-                     [end cx cy] [[:mouth px py] [:far ox oy]]
-                     :let [dist (js/Math.hypot (- x (* width cx)) (- y (* height cy)))]
-                     :when (< dist r)]
-                 [dist id end])]
-      (when-let [[_ id end] (first (sort-by first hits))]
-        (reset! !drag {:id id :end end})
-        true))))
+  (let [r    (* grab-slack mouth (min width height))
+        hits (for [{:keys [id] :as p} (:portals @!portals)
+                   [end kx ky] [[:mouth :x :y] [:far :ox :oy]]
+                   :let [dist (js/Math.hypot (- x (* width (kx p))) (- y (* height (ky p))))]
+                   :when (< dist r)]
+               [dist id end])]
+    (when-let [[_ id end] (first (sort-by first hits))]
+      (reset! !drag {:id id :end end})
+      true)))
 
 (defn dragging? [] (some? @!drag))
 
 (defn- clamp01 [v] (max 0.02 (min 0.98 v)))
 
 (defn drag!
-  "Pointer moved to x, y (pixels) while dragging: move that end."
+  "Pointer moved to x, y while dragging: move that end, here."
   [{:keys [x y width height]}]
   (when-let [{:keys [id end]} @!drag]
-    (let [[kx ky] (if (= end :mouth) [:portal/x :portal/y] [:portal/ox :portal/oy])]
-      (d/transact! (:conn @!run) [{:portal/id id kx (clamp01 (/ x width)) ky (clamp01 (/ y height))}]))))
+    (let [[kx ky] (if (= end :mouth) [:x :y] [:ox :oy])]
+      (swap! !portals update :portals
+             (fn [ps] (mapv #(if (= id (:id %))
+                               (assoc % kx (clamp01 (/ x width)) ky (clamp01 (/ y height)))
+                               %)
+                            ps))))))
 
 (defn drop!
   "Pointer up: stop dragging, and tell the server where the portal is now
@@ -532,95 +486,5 @@
   [& _]
   (when-let [{:keys [id]} @!drag]
     (reset! !drag nil)
-    (let [e (d/entity @(:conn @!run) [:portal/id id])
-          changes {:x (:portal/x e) :y (:portal/y e) :ox (:portal/ox e) :oy (:portal/oy e)}]
-      (swap! !portals update :portals (fn [ps] (mapv #(if (= id (:id %)) (merge % changes) %) ps)))
-      (link! :portal-update id changes))))
-
-(defn clear-error! [id]
-  (swap! !ui update :errors dissoc id))
-
-;; ---------------------------------------------------------------------------
-;; Reaching out
-
-(def max-compiled 500)
-
-(defn- compile-source
-  "Source text (or a form) -> whatever it evaluates to in the program's
-  context, cached by its text. Code that doesn't compile is nil."
-  [source]
-  (let [text (if (string? source) source (pr-str source))
-        hit  (get @!compiled text ::none)]
-    (if (not= ::none hit)
-      hit
-      (let [v (try (some-> (:ctx @!run) (sci/eval-string* text))
-                   (catch :default _ nil))]
-        (when (> (count @!compiled) max-compiled) (reset! !compiled {}))
-        (swap! !compiled assoc text v)
-        v))))
-
-(defn- read-edn [s]
-  (if (string? s)
-    (try (cljs.reader/read-string s) (catch :default _ nil))
-    s))
-
-(def max-sends-per-second
-  "page/send! and page/report! together. More than this and they're dropped,
-  so a step that sends every frame can't flood the server."
-  20)
-
-(defonce ^:private !rate (atom {:second 0 :n 0 :warned 0}))
-
-(defn- allow-send? []
-  (let [now (js/Math.floor (/ (js/Date.now) 1000))
-        {:keys [n warned]} (swap! !rate (fn [{:keys [second] :as r}]
-                                          (if (= second now) (update r :n inc) (assoc r :second now :n 1))))]
-    (or (<= n max-sends-per-second)
-        (do (when (not= warned now)
-              (swap! !rate assoc :warned now)
-              (console/add! :error (str "more than " max-sends-per-second
-                                        " sends a second; dropping some")))
-            false))))
-
-(defn- show [x] (if (string? x) x (pr-str x)))
-
-(defn page-ns
-  "What the program sees as `page`."
-  []
-  {'db           (fn [] @(:conn @!run))
-   'transact!    (fn [tx] (d/transact! (:conn @!run) tx) nil)
-   'settings     (fn [] (settings-of @(:conn @!run)))
-   'set-setting! (fn [k v] (set-setting! k v) nil)
-   'cells        (fn [] (:cells @!ui))
-   'cell         (fn [id] (cells/cell (:cells @!ui) id))
-   'set-cell!    (fn [id source] (apply-cell! id source) nil)
-   'log!         (fn [& xs] (console/add! :log (str/join " " (map show xs))) nil)
-   'send!        (fn [code] (when (allow-send?) (link! :eval (show code))) nil)
-   'report!      (fn [data] (when (allow-send?) (link! :report data)) nil)
-   'every!       every!
-   'stop!        stop-timer!
-   'stop-all!    stop-timers!
-   'read         read-edn
-   'compile      compile-source
-   'census       (fn [] @!census)
-   'environments (fn [] @!environments)})
-
-(defn eval-pushed!
-  "Evaluate code (text) in the running program's context, as the server
-  asked. Hooks it defines go live at once, until the program next loads.
-  Returns {:value v} or {:error msg}."
-  [code]
-  (if-let [ctx (:ctx @!run)]
-    (try
-      (let [before  (program/snapshot ctx)
-            value   (sci/eval-string* ctx code)
-            after   (program/snapshot ctx)
-            changed (for [[k f] after :when (not (identical? f (get before k)))] k)]
-        (when (seq changed)
-          (swap! !run update :live merge (select-keys after changed))
-          (swap! !ui update :owners merge (zipmap changed (repeat "server")))
-          (when (some #{:controls} changed)
-            (sync-controls! (:conn @!run) (:controls after))))
-        {:value value})
-      (catch :default e {:error (program/describe-error e)}))
-    {:error "the page isn't running yet"}))
+    (when-let [p (some #(when (= id (:id %)) %) (:portals @!portals))]
+      (link! :portal-update id (select-keys p [:x :y :ox :oy])))))
