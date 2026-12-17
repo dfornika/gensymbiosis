@@ -61,6 +61,16 @@ try {
   // Let the worlds run a while, so the charts and the canvas have something on them.
   await page.waitForTimeout(25000);
   await shot('01-canvas-home', 'the canvas on home, with the Environments panel');
+  try {
+    await page.getByTestId('squad-pick').click();
+    await page.getByTestId('squad-count').waitFor({ timeout: 3000 });
+    await page.locator('[data-mode="swarm"]').click();
+    await page.waitForTimeout(2500);
+    await shot('01f-squad-orders', 'your robots picked (yellow rings), told to swarm');
+    await page.getByTestId('squad-free').click();
+  } catch (e) {
+    console.log(`squad shot failed: ${e.message.split('\n')[0]}`);
+  }
   await page.screenshot({ path: `${dir}/01b-canvas-home-close.png`, clip: { x: 240, y: 160, width: 480, height: 300 } });
   console.log('shot - 01b-canvas-home-close: a close look at the home station');
   // Zoomed in on the fighting, then out to the dots.

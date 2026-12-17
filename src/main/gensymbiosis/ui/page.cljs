@@ -145,6 +145,44 @@
               ($ :i {:aria-hidden true :style {:background (if colour (hex colour) "#888")}})
               (places/name-of id)))))))
 
+(def mode-buttons
+  [[:hold "Hold" "Stay on the spot and fire at whatever comes in range"]
+   [:guard "Guard" "Stay near the spot, chase off enemies, come back"]
+   [:swarm "Swarm" "Go together, packed tight, fighting on the way"]
+   [:hunt "Hunt" "Go after the nearest enemies anywhere"]])
+
+(defui squad-bar
+  "Orders for your side's robots: pick some (all on screen, or a box
+  drawn with a long press), then a mode, or tap the ground to send them."
+  []
+  (let [{:keys [side]} (hooks/use-atom engine/!side)
+        picked (hooks/use-atom battlefield/!selected)
+        {:keys [mode]} (hooks/use-atom engine/!squad)
+        n (count picked)]
+    (when side
+      ($ :div {:class "squad-bar" :data-testid "squad-bar"}
+         (if (zero? n)
+           ($ :<>
+              ($ :button {:class "quiet" :data-testid "squad-pick"
+                          :title "Pick all your robots on screen"
+                          :on-click #(stage/select-in-view!)}
+                 "Squad")
+              ($ :span {:class "muted-light hint"} "or long-press and drag"))
+           ($ :<>
+              ($ :span {:class "count" :data-testid "squad-count"} (str n " picked"))
+              (for [[k label why] mode-buttons]
+                ($ :button {:key (name k) :class "quiet" :title why :aria-pressed (= k mode)
+                            :data-testid "squad-mode" :data-mode (name k)
+                            :on-click #(engine/order! k)}
+                   label))
+              ($ :button {:class "quiet" :title "Let them go back to doing as they please"
+                          :data-testid "squad-free" :on-click #(engine/order! :free)}
+                 "Let go")
+              ($ :button {:class "quiet" :title "Unpick them (they keep their orders)"
+                          :aria-label "Done" :on-click #(reset! battlefield/!selected #{})}
+                 "✓")
+              ($ :span {:class "muted-light hint"} "tap the ground to send them")))))))
+
 (defui night-veil
   "Night falls on the canvas when it falls in the world the canvas shows."
   []
@@ -183,6 +221,7 @@
              ($ stage/stage)
              ($ night-veil)
              ($ world-switch)
+             ($ squad-bar)
              ($ profile/profile)
              (when picker? ($ side-picker {:on-close #(set-sides-ui! :closed)}))
              (when envs-open? ($ environments/panel)))))))

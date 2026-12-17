@@ -4,6 +4,7 @@
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.http.mcp-api :as mcp-api]
             [gensymbiosis.system :as system]
+            [gensymbiosis.environments :as environments]
             [gensymbiosis.world :as world]
             [muuntaja.core :as m])
   (:import [java.io ByteArrayInputStream InputStream]
@@ -389,6 +390,20 @@
             (is (= "home" (:suggest m))))
           (send-text ws {:type "side" :pick "rebels"})
           (is (next-message q #(= "error" (:type %)))))
+        (testing "a player orders robots of their own side, and only theirs"
+          (let [w    (environments/world-of (:environments sys) "home")
+                ids  (keys (:hosts @(:state w)))
+                mine (filter #(= "marsh" (get-in @(:state w) [:hosts % :faction])) ids)]
+            (send-text ws {:type "order" :ids (vec ids) :mode "hold"})
+            (is (= (count mine) (:n (next-message q #(= "ordered" (:type %))))))
+            (is (every? #(nil? (get-in @(:state w) [:hosts % :order]))
+                        (remove (set mine) ids))
+                "other sides' robots are left alone"))
+          (send-text ws {:type "order" :ids [] :mode "dance"})
+          (is (re-find #"no mode" (:message (next-message q #(= "error" (:type %))))))
+          (send-text ws2 {:type "order" :ids [] :mode "hold"})
+          (is (re-find #"side" (:message (next-message q2 #(= "error" (:type %)))))
+              "a page on no side can't give orders"))
         (testing "changing portals needs the token"
           (send-text ws {:type "portal-add" :kind "grow"})
           (is (next-message q #(= "error" (:type %)))))

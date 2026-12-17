@@ -23,6 +23,9 @@
 ;; Effects, each with :born (ms): shots, sparks (particles) and wrecks.
 (defonce !fx (atom {:shots [] :sparks [] :wrecks []}))
 
+;; The robots of your side you've picked to give orders to (ids).
+(defonce !selected (atom #{}))
+
 (def faction-names
   "By faction number, as gensymbiosis.battle/factions has them."
   places/ids)
@@ -71,6 +74,10 @@
                (assoc f :robots next :at t :every every :gates gates
                       :fog (get m "fog") :cols (get m "cols") :rows (get m "rows")
                       :looks (select-keys ls (keys next))))))
+    ;; Picked robots that are gone (or out of sight) are no longer picked.
+    (let [here (:robots @!field)]
+      (when (some #(not (contains? here %)) @!selected)
+        (swap! !selected #(into #{} (filter (fn [id] (contains? here id))) %))))
     (swap! !fx
            (fn [fx]
              (-> fx
@@ -141,6 +148,25 @@
     (for [[id r] (:robots f)] (into [id] (where-now id r f t)))))
 
 (defn count-robots [] (count (:robots @!field)))
+
+(defn mine-in
+  "Ids of robots of faction number `side` inside the box [x0 y0 x1 y1]
+  (0-1, any corners)."
+  [side [x0 y0 x1 y1]]
+  (let [f @!field t (now)
+        [ax bx] (sort [x0 x1]) [ay by] (sort [y0 y1])]
+    (set (for [[id r] (:robots f)
+               :when (= side (flag-faction (:flags r)))
+               :let [[x y] (where-now id r f t)]
+               :when (and (<= ax x bx) (<= ay y by))]
+           id))))
+
+(defn middle-of
+  "The middle of robots `ids` (0-1), or nil if none are here."
+  [ids]
+  (let [ps (keep position ids)]
+    (when (seq ps)
+      [(/ (reduce + (map first ps)) (count ps)) (/ (reduce + (map second ps)) (count ps))])))
 
 (defn organism
   "Robot `id` as an organism map, for its profile, or nil if it's gone."
@@ -303,7 +329,8 @@
         dots? (or (< zoom 0.9) (and (> n 180) (< zoom 1.4)))
         kids  (.-children layer)
         i     (volatile! 0)
-        ids   (index-of-faction (:gates f))]
+        ids   (index-of-faction (:gates f))
+        sel   @!selected]
     (.clear under)
     (.clear over)
     (doseq [[gid p] (:gates f)]
@@ -319,6 +346,8 @@
             look  (get-in f [:looks id])]
         (if (or dots? (nil? look))
           (let [s (* px (if dots? 2 3))]
+            (when (contains? sel id)
+              (-> over (.rect (- sx (* 2 s)) (- sy (* 2 s)) (* 4 s) (* 4 s)) (.stroke #js {:width px :color 0xfff6a0 :alpha 0.9})))
             (-> under (.rect (- sx s) (- sy s) (* 2 s) (* 2 s)) (.fill #js {:color c :alpha 0.9}))
             (when (= 1 (bit-and flags 3))
               (-> under (.rect (- sx (* 0.5 s)) (- sy (* 0.5 s)) s s) (.fill #js {:color 0xff3b3b}))))
@@ -332,6 +361,9 @@
                 health (bit-and (bit-shift-right flags 7) 3)
                 sick?  (= 1 (bit-and flags 3))]
             (vswap! i inc)
+            ;; Picked for orders: a bright ring.
+            (when (contains? sel id)
+              (-> over (.circle sx sy (* 0.55 (max w h))) (.stroke #js {:width px :color 0xfff6a0 :alpha 0.9})))
             ;; The faction's mark under its feet.
             (-> under (.ellipse sx (+ sy (* 0.45 h)) (* 0.4 w) (* 2 px)) (.fill #js {:color c :alpha 0.7}))
             (set! (.-texture s) tx)

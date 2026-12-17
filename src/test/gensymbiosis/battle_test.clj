@@ -182,3 +182,32 @@
           planet (trip "marsh" [0.5 0.5])]
       (is (pos? home))
       (is (< home planet)))))
+
+(deftest a-side-orders-its-own-robots
+  (let [s0   (assoc (world/seeded) :faction "marsh" :hosts {})
+        mine (assoc (with-parts (world/seeded) [:dish :wheel] "marsh" [0.2 0.5]) :id "h1" :energy 30.0)
+        them (assoc (with-parts (world/seeded) [:dish :wheel] "dunes" [0.8 0.5]) :id "h2" :energy 30.0)
+        s    (-> s0 (assoc-in [:hosts "h1"] mine) (assoc-in [:hosts "h2"] them))]
+    (testing "only robots of the ordering side take the order"
+      (let [[s' n] (battle/order s ["h1" "h2" "nobody"] "marsh" :hold [0.3 0.3])]
+        (is (= 1 n))
+        (is (= {:mode :hold :to [0.3 0.3]} (get-in s' [:hosts "h1" :order])))
+        (is (nil? (get-in s' [:hosts "h2" :order])))
+        (is (nil? (get-in (first (battle/order s' ["h1"] "marsh" nil nil)) [:hosts "h1" :order]))
+            "let go")))
+    (testing "holding with no spot holds where it is"
+      (is (= [0.2 0.5] (get-in (first (battle/order s ["h1"] "marsh" :hold nil)) [:hosts "h1" :order :to]))))
+    (testing "a robot sent to a spot goes there and stays"
+      (let [[s _] (battle/order (update s :hosts dissoc "h2") ["h1"] "marsh" :guard [0.7 0.2])
+            end   (steps s 150)
+            [x y] (get-in end [:hosts "h1" :pos])]
+        (is (< (Math/hypot (* battle/aspect (- x 0.7)) (- y 0.2)) 0.12))))
+    (testing "a robot under orders isn't sent off through a gate"
+      (let [[s _] (battle/order (update s :hosts dissoc "h2") ["h1"] "marsh" :hold nil)]
+        (is (nil? (get-in (battle/send-to-gate s "dunes") [:hosts "h1" :exit])))))
+    (testing "hunters go after enemies; holders stay put"
+      (let [[hunt _] (battle/order s ["h1"] "marsh" :hunt nil)
+            [hold _] (battle/order s ["h1"] "marsh" :hold nil)
+            x-of     #(first (get-in (steps % 30) [:hosts "h1" :pos]))]
+        (is (> (x-of hunt) 0.3))
+        (is (< (x-of hold) 0.25))))))

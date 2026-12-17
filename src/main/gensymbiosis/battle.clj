@@ -248,34 +248,58 @@
          (sort-by #(dist p %))
          first)))
 
+(def modes
+  "What a robot does when its side gives it an order (see `order`):
+    :hold   stay on the spot and fire at whatever comes in range
+    :guard  stay near the spot, chase off enemies that come close, come back
+    :swarm  go to the spot together, packed tight, fighting on the way
+    :hunt   go after the nearest enemies anywhere, eating only when starving"
+  #{:hold :guard :swarm :hunt})
+
 (defn- wants
   "Where `h` would like to go, as a vector: its flock, the enemy, the food,
-  the gate."
+  the gate, and the spot its side sent it to."
   [s h kit {:keys [mid heading apart enemy enemy-d]}]
   (let [{:keys [lasers arms range max-hp]} kit
         p       (:pos h)
+        {mode :mode to :to} (when-not (:exit h) (:order h))
+        d-to    (when to (dist p to))
         armed?  (and (pos? (+ lasers arms)) (> (:hp h) (* 0.35 max-hp)))
-        hungry? (< (:energy h 0) 10)
-        a       (* 2 Math/PI (rand))]
-    (cond-> [(* 0.3 (Math/cos a)) (* 0.3 (Math/sin a))]
+        hungry? (and (< (:energy h 0) 10)
+                     (not= mode :hold)
+                     (or (not= mode :hunt) (< (:energy h 0) 4)))
+        engage? (and enemy (< enemy-d sense)
+                     (not= mode :hold)
+                     (or (not= mode :guard) (< d-to 0.3)))
+        free?   (nil? mode)
+        a       (* 2 Math/PI (rand))
+        wander  (if (= mode :hold) 0.05 0.3)]
+    (cond-> [(* wander (Math/cos a)) (* wander (Math/sin a))]
       (:exit h) (add (scale (towards p (gate s (:exit h))) 3.0))
-      mid       (add (scale (towards p mid) 0.4))
+      mid       (add (scale (towards p mid) (if (= mode :swarm) 1.2 0.4)))
       heading   (add (scale (unit heading) 0.5))
       true      (add apart)
-      (and enemy (< enemy-d sense))
+      engage?
       (add (cond
              (not armed?)  (scale (towards (:pos enemy) p) 1.5)
              (pos? lasers) (scale (towards p (:pos enemy)) (if (> enemy-d (* 0.7 range)) 1.2 -0.6))
-             :else         (scale (towards p (:pos enemy)) 1.6)))
+             :else         (scale (towards p (:pos enemy)) (if (= mode :hunt) 2.0 1.6))))
       hungry?   (add (scale (towards p (food-spot s)) 0.6))
       ;; Armed robots with nobody in sight go looking: toward the middle
-      ;; of the nearest other faction here.
-      (and armed? (not (:exit h)) (or (nil? enemy) (>= enemy-d sense)))
-      (add (if-let [front (nearest-front s h)] (scale (towards p front) 0.7) [0.0 0.0]))
+      ;; of the nearest other faction here. Hunters always do.
+      (and (or free? (= mode :hunt)) armed? (not (:exit h)) (or (nil? enemy) (>= enemy-d sense)))
+      (add (if-let [front (nearest-front s h)] (scale (towards p front) (if free? 0.7 1.4)) [0.0 0.0]))
       ;; Invaders with nobody to fight push on toward the middle.
-      (and (not= (:faction h) (:faction s "home")) (not (:exit h))
+      (and free? (not= (:faction h) (:faction s "home")) (not (:exit h))
            (or (nil? enemy) (>= enemy-d sense)))
-      (add (scale (towards p (home-spot s (:faction s "home"))) 0.4)))))
+      (add (scale (towards p (home-spot s (:faction s "home"))) 0.4))
+      ;; The spot it was sent to.
+      (and to (not= mode :hunt))
+      (add (scale (towards p to)
+                  (case mode
+                    :hold  (min 4.0 (/ d-to 0.015))
+                    :guard (min 3.0 (/ d-to 0.08))
+                    (if (> d-to 0.04) 1.6 0.3)))))))
 
 (defn- move-free
   "`h` a step on, dt seconds, steering towards what it wants."
@@ -338,7 +362,7 @@
   leaving). Invaders are likelier to be picked: they go home."
   [s to]
   (let [own   (:faction s "home")
-        cands (remove :exit (vals (:hosts s)))
+        cands (remove #(or (:exit %) (:order %)) (vals (:hosts s)))
         away  (filter #(and (not= own (:faction %)) (= to (:faction %))) cands)
         h     (if (and (seq away) (< (rand) 0.7)) (rand-nth (vec away)) (some-> (seq cands) vec rand-nth))]
     (if h (assoc-in s [:hosts (:id h) :exit] to) s)))
@@ -440,7 +464,7 @@
   "The battlefield for the pages, compact: robots as a flat vector
   [id-number x y flags ...] (x and y 0-1000; flags: state in bits 0-1,
   provirus bit 2, faction in bits 3-5, facing left bit 6, health 0-3 in
-  bits 7-8, lasers working bit 9), and what happened since the events
+  bits 7-8, lasers working bit 9, under orders bit 10), and what happened since the events
   were last cleared. `robots` are the ones whose looks go along."
   [s robots]
   (let [hs (vals (:hosts s))]
@@ -455,7 +479,8 @@
                                        (bit-shift-left (bit-and (faction-index (:faction h)) 7) 3)
                                        (if (neg? (first (:vel h [0 0]))) 64 0)
                                        (bit-shift-left health 7)
-                                       (if (pos? lasers) 512 0))]))
+                                       (if (pos? lasers) 512 0)
+                                       (if (:order h) 1024 0))]))
                           (filter :pos hs)))
      :looks  (mapv look robots)
      :shots  (mapv #(mapv q %) (get-in s [:events :shots]))
@@ -490,5 +515,21 @@
                  (some #(when (< (dist (:pos h) (gate s %)) (* 2 gate-radius)) %) (:gates s)))]
       (assoc-in s [:hosts id] (cond-> h gate (assoc :exit gate))))
     s))
+
+(defn order
+  "Robots `ids` of world `s` that belong to `faction` get an order: mode
+  (one of `modes`, or nil to let them go) and the spot [x y] (0-1) to
+  go to. Holding or guarding with no spot stays where each one is. Robots of other
+  factions, or not here, are left alone. -> [s how many took it]"
+  [s ids faction mode to]
+  (let [ids (filter #(= faction (get-in s [:hosts % :faction])) ids)]
+    [(reduce (fn [s id]
+               (update-in s [:hosts id]
+                          (fn [h]
+                            (if mode
+                              (assoc h :order {:mode mode :to (or to (when (#{:hold :guard} mode) (:pos h)))})
+                              (dissoc h :order)))))
+             s ids)
+     (count ids)]))
 
 (defn clear-events [s] (dissoc s :events))

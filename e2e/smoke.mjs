@@ -59,6 +59,23 @@ try {
       return f && f.cells === 600 && f.dark < f.cells;
     }, null, { timeout: 15000 });
     check(true, 'a player on a side sees the battle through its fog of war');
+
+    // Orders: pick the squad on screen, give it a mode, let it go.
+    const bar = page.getByTestId('squad-bar');
+    await bar.waitFor({ timeout: 10000 });
+    let picked = false;
+    for (let i = 0; i < 10 && !picked; i++) {
+      await bar.getByTestId('squad-pick').click();
+      picked = await bar.getByTestId('squad-count').isVisible();
+      if (!picked) await page.waitForTimeout(1000);
+    }
+    check(picked, `the Squad button picks your robots on screen (${picked ? await bar.getByTestId('squad-count').textContent() : 'none'})`);
+    await bar.locator('[data-mode="hold"]').click();
+    await bar.locator('[data-mode="hold"][aria-pressed="true"]').waitFor({ timeout: 5000 });
+    check(true, 'the picked robots are told to hold');
+    await bar.getByTestId('squad-free').click();
+    await bar.getByTestId('squad-pick').waitFor({ timeout: 5000 });
+    check(true, 'let go, they go back to doing as they please');
   }
 
   // The canvas page: motes, portals and the server's robots, in compiled code.

@@ -54,6 +54,7 @@
                          (engine/set-environments! new)
                          (sound/play! (cues/cues old new)))
         "view"    nil
+        "ordered" (swap! engine/!squad assoc :took (get m "n"))
         "side"    (reset! engine/!side {:side    (get m "side")
                                         :can     (true? (get m "can"))
                                         :sides   (mapv (fn [x] {:id (get x "id") :players (get x "players")})
@@ -128,6 +129,12 @@
   [id]
   (send-json! {:type "side" :pick id}))
 
+(defn- order!
+  "Robots `ids` of your side: an order (mode keyword), at x, y or not."
+  [ids mode x y]
+  (send-json! (cond-> {:type "order" :ids ids :mode (name mode)}
+                (number? x) (assoc :x x :y y))))
+
 (defn update-portal!
   "Move portal `id` on the server: {:x :y :ox :oy} (token only)."
   [id changes]
@@ -145,4 +152,4 @@
   []
   (reset! engine/!link {:through through! :portal-update update-portal! :carry carry!
                         :view look!
-                        :card ask-card! :side pick-side!}))
+                        :card ask-card! :side pick-side! :order order!}))
