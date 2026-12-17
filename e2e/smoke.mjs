@@ -196,6 +196,16 @@ try {
   // Viruses from the server's world come out of portals too.
   await worldIn(page, (w) => w.organisms > 0, "viruses come out of portals from the server's world", 45000);
   await worldIn(watcher, (w) => w.census, "and the server's census reaches the pages, for the chart");
+  // The switcher along the bottom watches another world's battlefield.
+  {
+    const marsh = page.locator('[data-testid="look-at"][data-env="marsh"]');
+    await marsh.click();
+    check(await marsh.getAttribute('aria-pressed') === 'true', 'the switcher watches the marsh');
+    await worldIn(page, (w) => w.robots.length > 0, 'robots of the marsh arrive', 30000);
+    const home = page.locator('[data-testid="look-at"][data-env="home"]');
+    await home.click();
+    check(await home.getAttribute('aria-pressed') === 'true', 'and back to home');
+  }
   // Clicking a robot opens its profile card, with a name from its genome.
   await worldIn(page, (w) => w.robots.length > 0, 'robots are on the canvas', 60000);
   {
