@@ -19,6 +19,7 @@
   A sprite is {:w :h :data [index ...] :palette [colour ...]}: row by row,
   index 0 is transparent and the rest index into :palette."
   (:require [gensymbiosis.life.dna :as dna]
+            [gensymbiosis.life.places :as places]
             [gensymbiosis.life.station :as station]))
 
 (def w 18)
@@ -305,6 +306,7 @@
   {:station [0x0b0f1c 0x141b2e 0x1c2640 0x27324f 0x3a4a6e 0x0a0a12 0xd8e4ff 0xc89a2a 0x1a1a1a]
    :ocean   [0x061a2e 0x0b2b4a 0x12406a 0x1f6a8a 0x2f8f5a 0x1f6a3e 0x14482b 0x4fb09a 0x0d3320]
    :ice     [0x0a0f1e 0x9bb7d4 0xb9d3ea 0xdcebf7 0x7f9fc0 0x5e7da3 0x3f5a80 0xffffff 0x2a3a5a]
+   :dunes   [0x2a1408 0x5a2e12 0x8a4a1a 0xc0702a 0xe8a048 0xffd07a 0xfff0c0 0x3a1c0c 0xa0582a]
    :void    [0x020208 0x05050f 0x0a0a1a 0x8fa0ff 0xffffff 0xffd08a 0x10102a 0x181838 0x000000]})
 
 (defn- station-pixel [x y seed]
@@ -371,18 +373,37 @@
     (cond (> d 0.997) 5 (> d 0.993) 4 (> d 0.985) 7
           (> (field x y seed) 0.62) 8 :else 1)))
 
-(def env-backdrops {"home" :station "marsh" :ocean "highlands" :ice})
+(defn- dunes-pixel
+  "Dunes: ridges of sand in long waves, bright crests and dark troughs."
+  [x y seed]
+  (let [v (field x y seed)
+        wave (Math/sin (+ (* 0.11 x) (* 0.05 y) (* 9 v)))
+        d (noise-at x y (+ 6 seed))]
+    (cond
+      (> wave 0.92) (if (> d 0.5) 6 7)
+      (> wave 0.6)  5
+      (> wave 0.1)  (if (> d 0.9) 5 4)
+      (> wave -0.5) (if (> d 0.93) 9 3)
+      (> wave -0.85) 2
+      :else (if (> d 0.8) 8 1))))
+
+(def env-backdrops
+  "The floor each place gets (gensymbiosis.life.places); places not named
+  there are open space."
+  (into {} (keep (fn [{:keys [id backdrop]}] (when backdrop [id backdrop]))) places/places))
 
 (defn backdrop
   "The floor of environment `env` (an id) as a `w` by `h` sprite: a
   space station's rooms and corridors for home, an ocean and jungle planet for
-  marsh, an ice moon for highlands, open space anywhere else."
+  marsh, an ice moon for highlands, sand dunes for dunes,
+  open space anywhere else."
   [env w h]
   (let [kind  (get env-backdrops (str env) :void)
         seed  (inc (mod (hash-bytes (map int (str env))) 997))
         w     (max 1 (min 640 (long w)))
         h     (max 1 (min 400 (long h)))
-        px    (case kind :station (station-plan-pixel w h) :ocean ocean-pixel :ice ice-pixel void-pixel)]
+        px    (case kind :station (station-plan-pixel w h) :ocean ocean-pixel :ice ice-pixel
+                :dunes dunes-pixel void-pixel)]
     {:w w :h h :kind kind
      :data (vec (for [y (range h) x (range w)] (px x y seed)))
      ;; Index 0 is see-through, so the palette starts at 1.
