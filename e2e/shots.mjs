@@ -151,6 +151,8 @@ try {
   await lookAt('home');
   await page.screenshot({ path: `${dir}/01b-canvas-home-close.png`, clip: { x: 240, y: 160, width: 480, height: 300 } });
   console.log('shot - 01b-canvas-home-close: a close look at the home station');
+  await page.waitForTimeout(4000);
+  await shot('01k-station-hallways', 'the station at the starting zoom: robots keep to the rooms and corridors, counts on the world buttons');
   // Zoomed in on the fighting, then out to the dots.
   try {
     const sb = await page.getByTestId('stage').boundingBox();

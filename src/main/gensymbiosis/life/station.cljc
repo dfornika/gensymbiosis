@@ -129,3 +129,58 @@
                          (into came (for [[n _] steps] [n cur]))
                          (conj seen cur))))))
           nil)))))
+
+;; ---------------------------------------------------------------------------
+;; Finding the way, many robots at once
+
+(defn clear?
+  "Can a robot see straight from a to b without a wall in between? (A
+  point every half tile or so along the line.)"
+  [[x1 y1] [x2 y2]]
+  (let [n (max 2 (long (* 2 (max (* cols (Math/abs (- x2 x1))) (* rows (Math/abs (- y2 y1)))))))]
+    (every? (fn [i] (let [f (/ i (double n))]
+                      (walkable? (+ x1 (* f (- x2 x1))) (+ y1 (* f (- y2 y1))))))
+            (range 1 n))))
+
+(defn- nearest-floor [t]
+  (if (floor? t) t (first (sort-by #(manhattan t %) floor-tiles))))
+
+(defn- field
+  "Steps from every floor tile to `goal` (a floor tile), walking the
+  floor: a breadth-first flood."
+  [goal]
+  (loop [d {goal 0} frontier [goal]]
+    (if (empty? frontier)
+      d
+      (let [next (for [t frontier n (neighbours t) :when (not (contains? d n))] [n (inc (d t))])
+            d'   (into d next)]
+        (recur d' (vec (distinct (map first next))))))))
+
+;; Floods by goal tile, shared by every robot heading the same way. Robots
+;; chase a few hundred places at most, so the cache is dropped when it fills.
+(defonce ^:private fields (atom {}))
+
+(defn- field-to [goal]
+  (or (get @fields goal)
+      (let [f (field goal)]
+        (swap! fields (fn [m] (assoc (if (> (count m) 600) {} m) goal f)))
+        f)))
+
+(defn next-spot
+  "Where a robot at `from` should head next to reach `to` by the corridors:
+  `to` itself when nothing is in the way, otherwise a tile a few steps
+  along the shortest way round the walls."
+  [from to]
+  (if (clear? from to)
+    to
+    (let [goal  (nearest-floor (apply tile to))
+          f     (field-to goal)
+          start (nearest-floor (apply tile from))]
+      (if (or (= start goal) (nil? (f start)))
+        to
+        ;; Down the flood a few tiles, as far as it can see.
+        (loop [t start k 0 best start]
+          (let [n (first (sort-by f (neighbours t)))]
+            (if (or (nil? n) (>= (f n) (f t)) (>= k 6))
+              (centre best)
+              (recur n (inc k) (if (clear? from (centre n)) n best)))))))))

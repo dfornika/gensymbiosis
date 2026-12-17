@@ -25,3 +25,24 @@
   (dotimes [_ 50]
     (let [[x y] (station/random-spot)]
       (is (station/room-at x y)))))
+
+(deftest the-way-round-follows-the-corridors
+  (testing "in sight: straight there"
+    (let [a (station/room-centre :command)
+          b (station/centre [33 20])]
+      (is (= b (station/next-spot a b)))))
+  (testing "from the sequencing lab to the bunks, round the walls"
+    (let [from (station/room-centre :sequencing)
+          to   (station/room-centre :bunks)
+          step (station/next-spot from to)]
+      (is (not (station/clear? from to)))
+      (is (apply station/walkable? step))
+      (is (station/clear? from step))))
+  (testing "a robot walking the steps gets there without crossing a wall"
+    (let [to (station/room-centre :repair)
+          walk (loop [p (station/room-centre :sequencing) n 0 ok true]
+                 (let [q (station/next-spot p to)
+                       ok (and ok (station/clear? p q))]
+                   (if (or (= q to) (>= n 80)) [ok n] (recur q (inc n) ok))))]
+      (is (first walk))
+      (is (< (second walk) 80) "it gets there"))))

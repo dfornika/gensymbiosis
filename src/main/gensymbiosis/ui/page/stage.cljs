@@ -9,6 +9,7 @@
             [gensymbiosis.ui.page.battlefield :as battlefield]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.life.station :as station]
+            [gensymbiosis.life.places :as places]
             [gensymbiosis.ui.page.textures :as textures]
             [gensymbiosis.ui.page.sound :as sound]
             [uix.core :as uix :refer [defui $]]))
@@ -51,14 +52,18 @@
 
 (defn- world-scale
   "How many canvases big the world is each way: the station is bigger
-  than a planet (gensymbiosis.life.station/size)."
+  than a planet (gensymbiosis.life.station/size, places/planet-size)."
   []
-  (* planet-scale (if (engine/station?) station/size 1)))
+  (* planet-scale (if (engine/station?) station/size places/planet-size)))
 (def max-zoom 4)
+(def default-zoom
+  "Where a world starts: zoomed out far enough to follow the battle (robots
+  show as dots below 0.9, ui/page/battlefield)."
+  0.6)
 (defn- min-zoom [] (/ 1 (world-scale)))
 
 ;; {:zoom z :x ox :y oy}; x and y are nil until the first frame centres it.
-(defonce !view (atom {:zoom 1 :x nil :y nil}))
+(defonce !view (atom {:zoom default-zoom :x nil :y nil}))
 
 (defn- world-size [[w h]] (let [k (world-scale)] [(* k w) (* k h)]))
 
@@ -88,12 +93,12 @@
                    (fit-view {:zoom z :x (- sx (* k (- sx x))) :y (- sy (* k (- sy y)))} screen)))))
 
 (defn reset-view!
-  "Back to zoom 1, centred."
+  "Back to the starting zoom, centred."
   []
-  (reset! !view {:zoom 1 :x nil :y nil}))
+  (reset! !view {:zoom default-zoom :x nil :y nil}))
 
 (defonce ^:private watch-looking
-  ;; Another world, another size: start it at zoom 1, centred.
+  ;; Another world, another size: start it at the starting zoom, centred.
   (add-watch engine/!looking ::view (fn [_ _ old new] (when (not= old new) (reset-view!)))))
 
 (declare size)
@@ -221,7 +226,7 @@
   [^js layer shapes px]
   (let [kids (.-children layer)
         seen (volatile! #{})]
-    (doseq [[i {:keys [sprite scale alpha glitch flip spring] x0 :x y0 :y}] (map-indexed vector shapes)]
+    (doseq [[i {:keys [sprite scale scale-y alpha glitch flip spring] x0 :x y0 :y}] (map-indexed vector shapes)]
       (let [^js s (or (aget kids i)
                       (let [s (pixi/Sprite.)] (.addChild layer s) s))
             scale (* px (max 0.25 (num scale 1)))
@@ -235,7 +240,7 @@
         (set! (.-visible s) true)
         (set! (.-x s) (+ jitter (snap (num x 0))))
         (set! (.-y s) (snap (num y 0)))
-        (.set (.-scale s) (if flip (- scale) scale) scale)
+        (.set (.-scale s) (if flip (- scale) scale) (if (number? scale-y) (* px scale-y) scale))
         (.set (.-anchor s) (if flip 1 0) 0)
         (set! (.-alpha s) (num alpha 1))
         (set! (.-tint s) (if (and (number? glitch) (< (rand) (* 0.5 glitch))) 0xff66ff 0xffffff))))

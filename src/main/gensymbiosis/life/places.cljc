@@ -13,6 +13,12 @@
                not listed here are open space
     :gate      which gate spot leads to it from other worlds")
 
+(def planet-size
+  "How big a planet's battlefield is, each way, in the units robots pace
+  and see in (the station has its own size, gensymbiosis.life.station/size).
+  The server's distances and the canvas both scale by it."
+  1.4)
+
 (def places
   "In faction order: a robot's faction travels to the pages as its place
   in this vector (gensymbiosis.battle/faction-index), so add new ones at

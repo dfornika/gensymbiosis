@@ -2,6 +2,7 @@
   "What the canvas keeps itself: dust, the floor, which world it shows, carrying robots."
   (:require [cljs.test :refer [deftest is testing]]
             [gensymbiosis.ui.page.battlefield :as battlefield]
+            [gensymbiosis.life.station :as station]
             [gensymbiosis.ui.page.engine :as engine]))
 
 (def size {:width 800 :height 600 :dt 0.016})
@@ -96,3 +97,19 @@
   (is (nil? @engine/!looking) "looking at the canvas's world follows the canvas again")
   (engine/set-environments! {:canvas "marsh" :envs [{:id "home"} {:id "marsh"}]})
   (is (= "marsh" (engine/shown-env))))
+
+(deftest the-station-floor-lands-where-the-server-walks
+  ;; A wide screen: the world is bigger than the floor picture can be, so
+  ;; the picture is stretched over the world, walls and all.
+  (let [ww 3900 wh 2600 px 3
+        {:keys [sprite scale scale-y]} (engine/floor-sprite "home" ww wh px)
+        {:keys [w h data]} sprite
+        at (fn [x y] (nth data (+ (* w (int (* y h))) (int (* x w)))))]
+    (is (< (js/Math.abs (- ww (* px scale w))) 1e-6) "the picture covers the world's width")
+    (is (< (js/Math.abs (- wh (* px scale-y h))) 1e-6) "and its height")
+    (doseq [c (range station/cols) r (range station/rows)
+            :let [[x y] (station/centre [c r])
+                  v (at x y)]]
+      (if (station/walkable? x y)
+        (is (not= 4 v) (str "floor drawn at walkable tile " [c r]))
+        (is (contains? #{3 4 5} v) (str "a bulkhead drawn at wall tile " [c r]))))))

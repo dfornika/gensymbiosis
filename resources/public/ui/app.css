@@ -335,3 +335,8 @@ main.monitor { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
 /* The Lab and Monitor's look switch, in the header */
 .look-switch { display: inline-flex; gap: .3rem; align-items: center; margin: 0; color: var(--muted); font-size: .85rem; }
 .look-switch select { padding: .2rem; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: var(--fg); }
+
+/* Robots of each side on a world, inside its button on the canvas. */
+.world-count { display: inline-flex; gap: .3rem; font: 600 .72rem/1 ui-monospace, monospace;
+  padding: .12rem .35rem; border-radius: .6rem; background: rgba(0,0,0,.45); }
+.world-count b { font-weight: 700; }

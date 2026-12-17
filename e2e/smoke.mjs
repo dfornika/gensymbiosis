@@ -262,6 +262,10 @@ try {
     check(await home.getAttribute('aria-pressed') === 'true', 'and back to home');
     await worldIn(page, (w) => w.env === 'home', "and home's battle comes back", 30000);
   }
+  // Each world's button counts the robots of each side there.
+  await page.getByTestId('world-count').first().waitFor({ timeout: 20000 }).catch(() => {});
+  check(await page.getByTestId('world-count').count() > 0,
+        `the world buttons count robots by side: ${await page.getByTestId('world-count').first().getAttribute('aria-label').catch(() => 'none')}`);
   // Clicking a robot opens its profile card, with a name from its genome.
   // On your own planet, where they roam the open ground (on the station
   // they keep to rooms the buttons can cover).

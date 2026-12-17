@@ -1083,7 +1083,9 @@
      ;; none (a coatless virus fits a robot with no receptors): the Red
      ;; Queen's two sides.
      :receptors (sites hs :receptors)
-     :coats (sites (vals viruses) :coats)}
+     :coats (sites (vals viruses) :coats)
+     ;; Robots of each side here, faction -> how many.
+     :factions (frequencies (keep :faction hs))}
     ;; How much CPU viruses take and how long they are, when they can steal.
     (pos? (get-in s [:params :cycle-theft] 0))
     (assoc :theft (let [is (filter :infection hs)]
