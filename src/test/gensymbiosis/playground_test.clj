@@ -6,8 +6,7 @@
             [gensymbiosis.habitat :as habitat]
             [gensymbiosis.page :as page]
             [gensymbiosis.page.cells :as cells]
-            [gensymbiosis.playground :as pg]
-            [gensymbiosis.portals :as portals]))
+            [gensymbiosis.playground :as pg]))
 
 (def ^:dynamic *sys* nil)
 
@@ -15,19 +14,15 @@
   (fn [t]
     (let [g (evolve/create {})
           p (page/create)
-          sys {:genome g :habitat (habitat/start! (habitat/create g)) :page p
-               :portals (doto (portals/create p) portals/reset-portals!)}]
+          sys {:genome g :habitat (habitat/start! (habitat/create g)) :page p}]
       (pg/install! sys)
       (try (binding [*sys* sys] (t))
            (finally (pg/stop-all!) (habitat/stop! (:habitat sys)))))))
 
 (defn- take!!
-  "The next message on `ch`, skipping portal announcements (the fixture's
-  own can arrive late)."
+  "The next message on `ch`, or nil after two seconds."
   [ch]
-  (loop []
-    (let [m (first (a/alts!! [ch (a/timeout 2000)]))]
-      (if (= :portals (:kind m)) (recur) m))))
+  (first (a/alts!! [ch (a/timeout 2000)])))
 
 (deftest eval-is-real-eval
   (is (= {:value "3" :out ""} (pg/eval-string "(+ 1 2)")))
@@ -118,18 +113,3 @@
       (is (str/includes? out "\"C4\" 0xff8800 :x2"))
       (is (= 3 (count (filter true? (map = (map first (nums src)) (map first (nums out))))))
           (str "exactly one number changed: " out)))))
-
-(deftest portals-from-the-playground
-  (is (= ["p1" "p2"] (mapv :id (pg/portal-list))))
-  (is (contains? (pg/portal-kinds) "breed"))
-  (let [{:keys [id]} (pg/add-portal! "split")]
-    (pg/connect! "p1" id)
-    (is (= id (:to (first (pg/portal-list)))))
-    (pg/remove-portal! id))
-  (pg/auto! false)
-  (is (false? (portals/auto? (:portals *sys*))))
-  (testing "reset puts the portals back and the server's play on"
-    (pg/add-portal! "grow")
-    (pg/reset-page!)
-    (is (= ["p1" "p2"] (mapv :id (pg/portal-list))))
-    (is (portals/auto? (:portals *sys*)))))

@@ -42,7 +42,7 @@
       (is (< 5 @n) "the scheduler ticks with nobody watching")
       (finally (world/stop! w)))))
 
-(deftest organisms-arrive-through-portals
+(deftest organisms-arrive-from-other-worlds
   (let [w  (world/create)
         h  {:id "h900001" :kind :host :genome '[(map (+ 5)) (tag (> 12) :divide)] :hue 120}
         bad {:id "h900002" :kind :host :genome '[(eval (System/exit 0))]}
@@ -50,14 +50,7 @@
     (is (= ["h900001"] (:arrived r)) "once, however often it's sent")
     (is (dna/byte-genome? (get-in (world/state w) [:hosts "h900001" :genome])) "genes from before bytes become bytes")
     (is (= 1 (count (:refused r))))
-    (is (= "p1" (:via (get-in (world/state w) [:hosts "h900001"]))))
-    (testing "and leave through them"
-      (world/can-migrate! w (constantly true))
-      (let [out (atom [])]
-        (world/on-emigrate! w #(swap! out conj %))
-        (run w 64)
-        (is (seq @out))
-        (is (every? schema/organism? (map world/public @out)))))))
+    (is (= "p1" (:via (get-in (world/state w) [:hosts "h900001"]))))))
 
 (deftest an-epidemiologist-can-intervene
   (let [w (world/create)]
@@ -93,7 +86,7 @@
       (is (seq dead) "organisms die, and are remembered")
       (is (<= (count dead) (+ world/dead-size 50)))
       (is (every? (comp #{"old age" "starved" "infected a host" "expired" "stopped by an immune host"
-                          "left through a portal" "culled"} :cause) dead))
+                          "left for another world" "culled"} :cause) dead))
       (let [d (first dead)
             o (world/organism w (:id d))]
         (is (false? (:alive o)))

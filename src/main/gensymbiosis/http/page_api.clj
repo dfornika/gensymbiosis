@@ -13,16 +13,9 @@
     {\"type\": \"result\", \"id\", \"value\": EDN, \"out\"} or {..., \"error\"}
         the answer to an eval sent by this page
     {\"type\": \"auth\", \"ok\": true|false}   {\"type\": \"error\", \"message\"}
-    {\"type\": \"portals\", \"portals\": EDN, \"auto\": bool, \"kinds\": EDN}
-        every portal, on connect and whenever they change
-    {\"type\": \"emerge\", \"portal\": id, \"motes\": EDN}
-        motes coming out of a portal (after going through the server); a mote
-        with an :organism is a host or virus leaving the server's world
     {\"type\": \"census\", \"census\": EDN, \"history\": EDN}   [[S I R viruses] ...]
         how the world of hosts and viruses is doing, every tick
   and accepts, from anyone (rate-limited):
-    {\"type\": \"through\", \"portal\": id, \"motes\": EDN}   motes fell into a portal
-        (organisms among them go into the server's world)
     {\"type\": \"view\", \"env\": \"marsh\"}
         look at that environment's battlefield (null: whatever the canvas
         shows); battle messages, carry and card are about it
@@ -56,10 +49,6 @@
     {\"type\": \"program\", \"cells\": EDN}       share a new program with every page
     {\"type\": \"report\", \"data\": EDN}         data for the server's reflex
     {\"type\": \"reset\"}                         stop the server's loops, known-good program
-    {\"type\": \"portal-add\", \"kind\": name}   (or \"portal\": EDN with your own :source)
-    {\"type\": \"portal-remove\", \"id\": id}
-    {\"type\": \"portal-update\", \"id\": id, \"changes\": EDN}   :x :y :ox :oy :to :source
-    {\"type\": \"portals-auto\", \"on\": bool}
   The server eval is real `eval` (gensymbiosis.playground): with the token,
   anything goes."
   (:require [clojure.core.async :as a]
@@ -70,7 +59,6 @@
             [gensymbiosis.page :as page]
             [gensymbiosis.page.cells :as cells]
             [gensymbiosis.playground :as playground]
-            [gensymbiosis.portals :as portals]
             [gensymbiosis.environments :as envs]
             [gensymbiosis.sides :as sides]
             [gensymbiosis.sight :as sight]
@@ -114,17 +102,9 @@
   (-> (select-keys p [:epoch :version :author :at])
       (assoc :type "program" :cells (pr-str (:cells p)))))
 
-(defn portals-message [ps]
-  {:type    "portals"
-   :portals (pr-str (portals/portals ps))
-   :auto    (portals/auto? ps)
-   :kinds   (pr-str (mapv #(select-keys % [:kind :about]) portals/kinds))})
 
 (defn- outgoing [{:keys [kind] :as msg}]
   (case kind
-    :portals {:type "portals" :portals (pr-str (:portals msg)) :auto (:auto? msg)
-              :kinds (pr-str (mapv #(select-keys % [:kind :about]) portals/kinds))}
-    :emerge  {:type "emerge" :portal (:portal msg) :motes (pr-str (:motes msg))}
     :program (program-message (:program msg))
     :eval    {:type "eval" :code (:code msg)}
     :log     {:type "log" :text (:text msg)}
@@ -179,7 +159,7 @@
 (defn ws-listener
   "A Ring WebSocket listener for one page. `sub` is the signed-in
   account's, if any."
-  [pg ps es sd sub {:keys [enabled? token]}]
+  [pg es sd sub {:keys [enabled? token]}]
   (let [authed?  (atom false)
         player   (atom (when sd (sides/who sd {:sub sub})))
         tell-side! (fn [socket] (when sd (send-json! socket (side-message sd es @player))))
@@ -204,7 +184,6 @@
        (let [ch (page/watch! pg)]
          (reset! watching ch)
          (send-json! socket (program-message (page/program pg)))
-         (when ps (send-json! socket (portals-message ps)))
          (when es (send-json! socket (outgoing {:kind :environments :view (surveillance/through-fog es (envs/view es))})))
          (when sd
            (tell-side! socket)
@@ -277,16 +256,6 @@
 
            "reset"
            (gated (fn [] (playground/reset-page!)))
-
-           "through"
-           (limited (fn []
-                      (let [{:keys [value error]} (read-edn (:motes msg))]
-                        (cond
-                          (not ps) (refuse "no portals on this server")
-                          error (refuse error)
-                          (not (sequential? value)) (refuse "motes should be a vector of maps")
-                          (not (portals/through! ps (:portal msg) value))
-                          (refuse (str "no portal " (:portal msg)))))))
 
            "carry"
            (limited (fn []
@@ -382,35 +351,13 @@
                         (when (and side w)
                           (world/unbuild! w side (:id msg))))))
 
-           "portal-add"
-           (gated (fn []
-                    (if (string? (:portal msg))
-                      (let [{:keys [value error]} (read-edn (:portal msg))]
-                        (if (or error (not (map? value)))
-                          (refuse (or error "portal should be a map"))
-                          (answer (portals/add! ps value))))
-                      (answer (portals/add! ps {:kind (:kind msg)})))))
-
-           "portal-remove"
-           (gated (fn [] (answer (portals/remove! ps (:id msg)))))
-
-           "portal-update"
-           (gated (fn []
-                    (let [{:keys [value error]} (read-edn (:changes msg))]
-                      (if (or error (not (map? value)))
-                        (refuse (or error "changes should be a map"))
-                        (answer (portals/update! ps (:id msg) value))))))
-
-           "portals-auto"
-           (gated (fn [] (portals/set-auto! ps (boolean (:on msg)))))
-
            "canvas"
            (gated (fn []
                     (if-not es
                       (refuse "no environments on this server")
                       (answer (envs/set-canvas! es (:env msg))))))
 
-           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, view, card, hello, side, order, build, unbuild, power, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
+           (refuse "expected a JSON object with type auth, eval, program, report, reset, carry, view, card, hello, side, order, build, unbuild, power or canvas"))))
 
      :on-close
      (fn [socket _ _]
@@ -421,7 +368,7 @@
      (fn [_ e]
        (log/debug e "page websocket error"))}))
 
-(defn routes [{:keys [config page portals environments] w :world sd :sides}]
+(defn routes [{:keys [config page environments] w :world sd :sides}]
   (let [gate (evolve-api/wrap-writes (:evolve config))
         allowed-origins (mcp-api/parse-origins (get-in config [:http :allowed-origins]))]
     [["/api/page"
@@ -446,9 +393,6 @@
               :handler (fn [_]
                          (playground/reset-page!)
                          {:status 200 :body {:cells (pr-str cells/known-good)}})}}]
-     ["/api/portals"
-      {:get {:summary "Every portal, as EDN text"
-             :handler (fn [_] {:status 200 :body (dissoc (portals-message portals) :type)})}}]
      ["/api/life"
       {:get {:summary "The world of hosts and viruses: its census, parameters and a few organisms (EDN text)"
              :handler (fn [_]
@@ -478,7 +422,7 @@
        :middleware [[mcp-api/wrap-local-origin allowed-origins]]
        :get {:handler (fn [request]
                         (if (ws/upgrade-request? request)
-                          {::ws/listener (ws-listener page portals environments sd
+                          {::ws/listener (ws-listener page environments sd
                                                       (get-in request [:session :sub])
                                                       (:evolve config))}
                           {:status 400 :body {:error "expected a WebSocket upgrade"}}))}}]]))

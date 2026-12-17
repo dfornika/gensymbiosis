@@ -184,13 +184,6 @@ html, body, #app { height: 100%; }
 .server-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: .4rem; }
 .server-pane select { align-self: start; }
 .server-pane .cm-host { flex: 0 0 auto; min-height: 9rem; max-height: 40%; }
-.portals-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: .4rem; overflow: auto; }
-.portals-pane .cm-host { flex: 0 0 auto; min-height: 9rem; }
-.portal-list { list-style: none; margin: 0; padding: 0; }
-.portal-row { display: flex; gap: .6rem; align-items: center; padding: .15rem 0; border-bottom: 1px dashed var(--line); }
-.portal-row .portal-name { flex: 1; text-align: left; }
-.portal-row.selected .portal-name { font-weight: 600; }
-.portal-row .dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-right: .4rem; vertical-align: middle; }
 .console { flex: 1; min-height: 8rem; overflow: auto; border: 1px solid var(--line); border-radius: 5px; padding: .3rem .5rem;
            font: 12px/1.4 ui-monospace, monospace; }
 .console .entry { display: grid; grid-template-columns: 6.5rem 1fr; gap: .5rem; border-bottom: 1px dashed var(--line); padding: .15rem 0; }

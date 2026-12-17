@@ -47,8 +47,9 @@ The canvas used to go further: its program was a handful of Clojure cells
 run in the browser by [SCI](https://github.com/babashka/sci), the Small
 Clojure Interpreter, so the server could send code to every open page and
 pages could send code back. That was fun but slow, so the canvas is
-compiled now ([The canvas](../canvas.md)); SCI still runs portal code on
-the server.
+compiled now ([The canvas](../canvas.md)). Code sent to the server (the
+playground and evolved definitions) runs in Clojure's own `eval`, behind
+the token, and never in public mode.
 
 ## Transducers as enzymes
 

@@ -11,8 +11,8 @@
     (is (every? (fn [[x y]] (station/walkable? x y)) route) "and the way stays on the floor")
     (is (= to (last route)))))
 
-(deftest portals-start-on-the-floor
-  (testing "the known-good portals' mouths and far sides are in rooms"
+(deftest the-corner-rooms-are-on-the-floor
+  (testing "spots in each corner room are in rooms"
     (doseq [[x y] [[0.22 0.3] [0.78 0.3] [0.78 0.72] [0.22 0.72]]]
       (is (station/room-at x y) (str [x y]))))
   (is (station/room-at 0.5 0.5) "and the middle is central command"))

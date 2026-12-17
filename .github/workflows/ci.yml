@@ -105,7 +105,6 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8080/api/eval -H "Authorization: Bearer $GENSYMBIOSIS_TOKEN" \
             -H 'Content-Type: application/json' -d '{"code": "(count (program))"}' | jq -e '.value == "9"'
           curl -fsS http://127.0.0.1:8080/api/page | jq -e '.version == 0'
-          curl -fsS http://127.0.0.1:8080/api/portals | jq -e '.portals | contains("\"p1\"") and contains("prism")'
           # The world of hosts and viruses runs with no page open, and MCP can watch it
           sleep 2
           curl -fsS http://127.0.0.1:8080/api/life | jq -e '.census.tick > 0 and .census.hosts > 0'
@@ -198,7 +197,7 @@ jobs:
           [ "$(code -X POST http://127.0.0.1:8092/mcp "${auth[@]}" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" = 401 ]
           kill $(cat /tmp/public.pid); wait $(cat /tmp/public.pid) || true
 
-      - name: A restart against XTDB keeps the genome, the world, the page, the portals and life
+      - name: A restart against XTDB keeps the genome, the world, the page and life
         env:
           GENSYMBIOSIS_EVOLVE: "true"
           GENSYMBIOSIS_TOKEN: ci-token
@@ -223,9 +222,6 @@ jobs:
             -d '{"code": "(set-cell! \"draw\" \"(defn draw [db f] [])\")"}' | jq .
           curl -fsS -X POST http://127.0.0.1:8090/api/eval \
             -H 'Authorization: Bearer ci-token' -H 'Content-Type: application/json' \
-            -d '{"code": "(add-portal! \"breed\") (connect! \"p1\" \"p3\")"}' | jq .
-          curl -fsS -X POST http://127.0.0.1:8090/api/eval \
-            -H 'Authorization: Bearer ci-token' -H 'Content-Type: application/json' \
             -d '{"code": "(set-life-params! {:contact 0.123})"}' | jq .
           sleep 1
           kill $(cat /tmp/app.pid); wait $(cat /tmp/app.pid) || true
@@ -235,7 +231,6 @@ jobs:
             | jq -e '.result == 42'
           curl -fsS http://127.0.0.1:8090/api/habitat | jq -e '.world.colour == "teal" and .world.n == 7'
           curl -fsS http://127.0.0.1:8090/api/page | jq -e '.cells | contains("(defn draw [db f] [])")'
-          curl -fsS http://127.0.0.1:8090/api/portals | jq -e '.portals | contains("breed") and contains(":to \"p3\"")'
           curl -fsS http://127.0.0.1:8090/api/life | jq -e '.params.contact == 0.123'
           grep -E "and the hosts and viruses" /tmp/app-2.log
           kill $(cat /tmp/app.pid)
