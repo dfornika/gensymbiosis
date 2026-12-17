@@ -1,6 +1,6 @@
 (ns gensymbiosis.ui.page.stage
   "Draws the canvas with PixiJS, every frame: the engine's shapes
-  (floor, portals, motes) and the server's battlefield.
+  (floor, dust) and the server's battlefield.
 
   The Pixi app is made once and kept across hot reloads and tab switches;
   React only supplies the element it lives in, and the canvas follows that
@@ -112,8 +112,7 @@
 (defn ^:export debug
   "For the browser tests: what the last frame drew, and what's in the
   world. Positions in the world run from 0 to 1 across it; under :screen
-  are the robots and portals in view, as fractions of the canvas, for
-  clicking."
+  are the robots in view, as fractions of the canvas, for clicking."
   []
   (let [c (engine/counts)]
     (clj->js (assoc c :shapes @!drawn :fps @!fps
@@ -122,8 +121,7 @@
                     ;; (nil when this page plays no side).
                     :fog (when-let [f (:fog @battlefield/!field)]
                            {:dark (count (filter #{"4"} f)) :cells (count f)})
-                    :screen {:robots (vec (keep on-screen (:robots c)))
-                             :where  (into {} (keep (fn [[k p]] (when-let [s (on-screen p)] [k s]))) (:where c))}))))
+                    :screen {:robots (vec (keep on-screen (:robots c)))}))))
 
 (def max-shapes 5000)
 
@@ -251,8 +249,6 @@
       (battlefield/draw! bf-under bf-layer bf-over {:ww ww :wh wh :px px :zoom (:zoom view)})
       (battlefield/draw-fog! fog ww wh)
       (draw-box! hud)
-      ;; The motes' bounces used to sing here; the battle's own sounds
-      ;; (gensymbiosis.ui.page.sound/battle-sounds!) took their place.
       (reset! !drawn (count shapes)))))
 
 (defn- screen-point [^js e]
@@ -293,9 +289,9 @@
         (-> hud (.rect x y (max 2 w) (max 2 h)) (.stroke #js {:width 1.5 :color 0xfff6a0 :alpha 0.9}))))))
 
 (defn- on-pointer-down
-  "On a portal's ring: drag it. On a robot: open its profile. Anywhere
-  else: pan by dragging, or a burst of motes on a click. Two fingers
-  pinch to zoom."
+  "On a robot: open its profile. Anywhere else: pan by dragging, or a
+  tap (which builds, sends picked robots, or stirs the dust). Two
+  fingers pinch to zoom."
   [^js e]
   (let [sp (screen-point e)
         ps (swap! !pointers assoc (.-pointerId e) sp)]
@@ -303,7 +299,7 @@
       (do (reset! !press nil)
           (reset! !pinch (assoc (two-fingers ps) :zoom (:zoom @!view))))
       (when-let [at (->world sp)]
-        (when-not (or (engine/grab! at) (engine/pick-robot! at))
+        (when-not (engine/pick-robot! at)
           (let [box? (and (engine/side-index) (.-shiftKey e))]
             (reset! !press {:from sp :to sp :view (when-let [s (size)] (fit-view @!view s))
                             :moved? false :box? box? :at (js/performance.now)})
@@ -323,9 +319,6 @@
     (when (contains? @!pointers id)
       (swap! !pointers assoc id sp))
     (cond
-      (engine/dragging?)
-      (some-> (->world sp) engine/drag!)
-
       (engine/carrying?)
       (some-> (->world sp) engine/carry!)
 
@@ -350,7 +343,6 @@
 (defn- on-pointer-up [^js e]
   (swap! !pointers dissoc (.-pointerId e))
   (when (< (count @!pointers) 2) (reset! !pinch nil))
-  (engine/drop!)
   (engine/put-down!)
   (when-let [{:keys [from to moved? box?]} @!press]
     (reset! !press nil)
@@ -450,9 +442,9 @@
     (some-> (.-canvas app) (.remove))))
 
 (defui stage
-  "The canvas. Clicks on a robot open its profile; portals' rings drag;
-  dragging empty space pans and the wheel or a pinch zooms; other clicks
-  throw a burst of motes. Double-click resets the view."
+  "The canvas. Clicks on a robot open its profile; dragging empty space
+  pans and the wheel or a pinch zooms; other taps stir the dust.
+  Double-click resets the view."
   []
   (let [ref (uix/use-ref nil)]
     (uix/use-effect

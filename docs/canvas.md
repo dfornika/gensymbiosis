@@ -1,8 +1,8 @@
 # The canvas
 
 `/ui/` opens on a canvas: the server's battlefield (robots, their
-factions, lasers, sparks and wrecks, from `gensymbiosis.battle`), with the
-canvas's own motes and the server's portals around them. It's all compiled
+factions, lasers, sparks and wrecks, from `gensymbiosis.battle`), under a
+faint drift of dust. It's all compiled
 ClojureScript (`gensymbiosis.ui.page.engine` and
 `gensymbiosis.ui.page.battlefield`); PixiJS draws it, and Tone.js plays
 its sounds once you press Sound on: laser zaps, a thump and a hiss when a
@@ -11,13 +11,15 @@ Each kind has a budget a second (`gensymbiosis.ui.page.sound/budgets`), so
 a big battle stays a crackle rather than a roar. The world the canvas shows
 makes a few sounds of its own too: a falling chord at nightfall, a rising
 one at dawn, a run of high notes when it learns a word in its dreams, and a
-low note when many robots fall ill at once. The motes no longer sing when
-they bounce.
+low note when many robots fall ill at once.
+
+The dust is only for looks: it lives in the page alone, the server never
+hears of it, nothing keeps it, and it does nothing to the battle. A tap on
+empty ground stirs it.
 
 The buttons along the bottom of the canvas pick which world's battlefield
 this page watches, one per environment; the choice stays in the browser
-and is this page's alone. The portals still lead into the world the
-canvas shows. The home station is half as big again as a planet each way
+and is this page's alone. The home station is half as big again as a planet each way
 (`gensymbiosis.life.station/size`), with nine rooms; robots there move and
 fight at the same pace as anywhere, so it takes them longer to cross.
 
@@ -59,8 +61,7 @@ back.
 setting is space: each environment has a floor drawn from its own seed
 (`gensymbiosis.life.sprites/backdrop`): deck plates and windows on the
 home station, sea and jungle on the marsh planet, ice and craters on the
-highlands moon, open space for any other. Portals are wormholes, a link
-between portals is a shuttle route with a shuttle on it, robots are
+highlands moon, open space for any other. Robots are
 sprites built from their genome's body-part proteins (masks per part,
 mirrored, filled from a random seeded by the genome's bytes, in their
 family's colours, with lights for their state; infected ones glitch) and
@@ -73,9 +74,9 @@ tab.
 
 The canvas page keeps a WebSocket to the server (`/api/page/ws`), with
 data as EDN text inside JSON. It brings the battlefield (about five
-snapshots a second, of the world the page watches), the portals and the motes coming out of them, and
-the environments. With the token entered at the top, the toolbar says
-**linked** and you can drag portals and choose what the canvas shows;
+snapshots a second, of the world the page watches) and the environments.
+With the token entered at the top, the toolbar says **linked** and you can
+choose what the canvas shows;
 without it, **watching**.
 
 The server's own Clojure REPL is still there for people running it

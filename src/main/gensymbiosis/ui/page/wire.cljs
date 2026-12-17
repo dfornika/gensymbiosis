@@ -2,10 +2,10 @@
   "The canvas page's WebSocket to the server (/api/page/ws). Data travels
   as EDN text inside JSON messages.
 
-  Watching needs no token: the page gets the server's portals, the motes
-  that come out of them, the battlefield and the environments. Anyone may
-  drop motes into a portal (through!) and carry robots; moving portals
-  and choosing what the canvas shows need the token."
+  Watching needs no token: the page gets the battlefield and the
+  environments. Anyone may carry robots, and a player gives orders and
+  builds for their own side; choosing what the canvas shows needs the
+  token."
   (:require [cljs.reader]
             [gensymbiosis.ui.page.battlefield :as battlefield]
             [gensymbiosis.ui.page.cues :as cues]
@@ -36,10 +36,6 @@
   (let [m (js->clj (js/JSON.parse (.-data e)))]
     (try
       (case (get m "type")
-        "portals" (engine/set-portals! {:portals (read-edn (get m "portals"))
-                                        :auto?   (get m "auto")
-                                        :kinds   (read-edn (get m "kinds"))})
-        "emerge"  (engine/emerge! (get m "portal") (read-edn (get m "motes")))
         ;; Only the battlefield this page looks at: after a switch, one
         ;; from the old world may still be on its way.
         "battle"  (let [env (get m "env") want @engine/!looking]
@@ -105,11 +101,6 @@
       (authenticate!)
       (swap! !wire assoc :authed? false :message nil))))
 
-(defn- through!
-  "Motes fell into `portal` here. True if they're on their way."
-  [portal motes]
-  (send-json! {:type "through" :portal portal :motes (pr-str motes)}))
-
 (defn- carry!
   "A robot held at x, y (0-1) here, or put down there."
   [id x y drop?]
@@ -151,12 +142,6 @@
   [id]
   (send-json! {:type "unbuild" :id id}))
 
-(defn update-portal!
-  "Move portal `id` on the server: {:x :y :ox :oy} (token only)."
-  [id changes]
-  (when (authed?)
-    (send-json! {:type "portal-update" :id id :changes (pr-str changes)})))
-
 (defn show-on-canvas!
   "Ask the server to show environment `id` on every canvas (token only)."
   [id]
@@ -166,7 +151,7 @@
 (defn install!
   "Let the engine reach the server through this socket."
   []
-  (reset! engine/!link {:through through! :portal-update update-portal! :carry carry!
+  (reset! engine/!link {:carry carry!
                         :view look!
                         :card ask-card! :side pick-side! :order order!
                         :build build! :unbuild unbuild! :power power!}))

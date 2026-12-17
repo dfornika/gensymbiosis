@@ -1,7 +1,7 @@
 (ns gensymbiosis.ui.page
-  "The canvas page: the server's battlefield and the canvas's own motes
-  and portals, drawn with Pixi, with the environments panel and a robot's
-  profile beside it."
+  "The canvas page: the server's battlefield under a drift of dust, drawn
+  with Pixi, with the environments panel and a robot's profile beside
+  it."
   (:require [gensymbiosis.life.places :as places]
             [gensymbiosis.ui.mode :as mode]
             [gensymbiosis.ui.page.battlefield :as battlefield]
@@ -53,7 +53,7 @@
     ($ :span {:class "muted link" :data-testid "link"}
        (cond
          (not connected?) "○ offline: this page runs on its own"
-         authed? "● linked: you can move portals"
+         authed? "● linked: you can choose the canvas"
          (or (mode/public?) (nil? message)) "● watching"
          :else "● watching: the server didn't take the token"))))
 
@@ -138,7 +138,7 @@
                        :data-testid "look-at" :data-env id
                        :title (str "Watch " (places/name-of id)
                                    (when (= id mine) " (your side)")
-                                   (when (= id (:canvas view)) " (where the portals lead)"))
+                                   (when (= id (:canvas view)) " (on the canvas)"))
                        :on-click (fn []
                                    (reset! engine/!picked nil)
                                    (engine/look-at! id))}

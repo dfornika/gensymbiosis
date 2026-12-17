@@ -1,6 +1,6 @@
 (ns gensymbiosis.ui.bench
   "How long the canvas's own work takes each frame with n robots, without
-  Pixi's drawing: moving and drawing the motes and portals
+  Pixi's drawing: drifting and drawing the dust
   (gensymbiosis.ui.page.engine), taking in the server's battle snapshots
   (about one every 12 frames) and working out where every robot is now
   (gensymbiosis.ui.page.battlefield). From the repo root:
