@@ -17,8 +17,7 @@
 
   The `home` environment is the one the server starts with, and the one
   the canvas pages see unless someone points them at another (see
-  `set-canvas!`): the canvas's census, and the organisms that come and go
-  through its portals, belong to that environment. Links carry organisms from one environment to another: a link
+  `set-canvas!`): the canvas's census belongs to that environment. Links carry organisms from one environment to another: a link
   from A to B with rate r moves one organism (a host, or a free virus)
   with chance r every half second, so lineages, and epidemics, spread
   between places that select for different genomes."
@@ -260,9 +259,8 @@
   es)
 
 (defn set-canvas!
-  "Show environment `id` on the canvas pages: its census, and its organisms
-  coming and going through their portals. Returns {:canvas id}, or
-  {:error ...}."
+  "Show environment `id` on the canvas pages: its census. Returns
+  {:canvas id}, or {:error ...}."
   [es id]
   (locking (:lock es)
     (let [old (canvas es)

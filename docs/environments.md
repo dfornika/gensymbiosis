@@ -3,8 +3,7 @@
 The world of hosts and viruses is one of several **environments**, each a
 world of its own ticking on the server, with its own numbers and its own
 food. The canvas pages show one of them, `home` to start with: its census
-is the chart in the corner, and its organisms are the ones that come and go
-through the portals. A fresh server also has:
+is the chart in the corner. A fresh server also has:
 
 - **marsh:** crowded and wet. Viruses meet hosts more than twice as often
   and last longer, and the food comes in small numbers (0 to 11), so hosts
@@ -103,8 +102,8 @@ The highlands start in ochre.
 
 When a world changes its code, everything living there is recoded byte by
 byte so it makes the same proteins as before, and robots and viruses born
-there afterwards are written for the local code. Newcomers through a
-portal aren't recoded, so a virus written in the standard code reaches the
+there afterwards are written for the local code. Newcomers from
+another world aren't recoded, so a virus written in the standard code reaches the
 ice moon with no coat and can't get into robots that have receptors. A
 virus that already uses the other coat bytes (148-151), as the moon's own
 do, gets through. In two local runs with a stream of viruses from a

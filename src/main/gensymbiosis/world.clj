@@ -133,7 +133,6 @@
    :max-viruses    300
    :min-hosts      8     ; fewer and new hosts are spawned
    :spillover      40    ; ticks with no virus before a new one appears
-   :migrate-every  16    ; ticks between organisms leaving for an open page
    :day            192   ; ticks of day, then
    :night          64    ; ticks of night: a day is 256 ticks, so a robot's clock tells the hour
    :night-food     0.85  ; the share of nutrients that come out at night
@@ -1126,7 +1125,7 @@
         (update :types #(vec (take-last types-size (conj (or % []) (select-keys c [:tick :receptors :coats])))))))))
 
 (defn emigrate
-  "Take one organism out of the world, to leave through a portal (with
+  "Take one organism out of the world, to cross to another (with
   `:viruses-only`, only a free virus).
   -> [s organism], or [s nil] when there's no one."
   [s & {:keys [viruses-only]}]
@@ -1136,7 +1135,7 @@
                (> (count (:hosts s)) (:min-hosts (:params s))) [:hosts (rand-nth (vec (keys (:hosts s))))])]
     (if-let [[k id] pick]
       (let [o (get-in s [k id])]
-        [(-> s (update k dissoc id) (bury o "left through a portal")) (plain-spoken s o)])
+        [(-> s (update k dissoc id) (bury o "left for another world")) (plain-spoken s o)])
       [s nil])))
 
 (defn seeded
@@ -1180,16 +1179,13 @@
 
 (defn create
   "A world. `on-tick` is called after every tick with the new state (on the
-  scheduler's thread); `on-emigrate` with each organism that leaves;
-  `on-move` after every battle step (see `move!`) with the new state, its
+  scheduler's thread); `on-move` after every battle step (see `move!`) with the new state, its
   :events (shots, sparks, wrecks) not yet cleared."
   []
   {:state       (atom (seeded))
    :stop        (atom nil)
    :on-tick     (atom nil)
-   :on-move     (atom nil)
-   :on-emigrate (atom nil)
-   :can-migrate (atom (constantly false))})
+   :on-move     (atom nil)})
 
 (defn state [w] @(:state w))
 
@@ -1197,18 +1193,10 @@
 
 (defn tick!
   "Advance the world one tick, now. Returns the census."
-  [{:keys [state on-tick on-emigrate can-migrate]}]
-  (let [s   (swap! state step)
-        out (when (and (zero? (mod (:tick s) (get-in s [:params :migrate-every])))
-                       (@can-migrate))
-              (let [o (volatile! nil)]
-                ;; Robots stay on the server's battlefield (the pages draw
-                ;; it); free viruses still drift out to the pages.
-                (swap! state (fn [s] (let [[s' x] (emigrate s :viruses-only true)] (vreset! o x) s')))
-                @o))]
-    (when-let [f @on-tick] (f @state))
-    (when (and out @on-emigrate) (@on-emigrate out))
-    (census-of @state)))
+  [{:keys [state on-tick]}]
+  (swap! state step)
+  (when-let [f @on-tick] (f @state))
+  (census-of @state))
 
 (def events-every
   "Battle steps between two clearings of the events (shots, sparks,
@@ -1306,6 +1294,52 @@
     (swap! (:state w) battle/carry id x y drop?)
     nil))
 
+(def max-ordered
+  "The most robots one order can reach."
+  80)
+
+(defn order!
+  "Robots `ids` of this world that belong to `faction` get an order
+  (gensymbiosis.battle/order): `mode` one of battle/modes or nil to let
+  them go, `to` [x y] (0-1) or nil. Returns how many took it."
+  [w ids faction mode to]
+  (let [ids (->> ids (filter string?) (take max-ordered))
+        n   (volatile! 0)]
+    (swap! (:state w) (fn [s] (let [[s k] (battle/order s ids faction mode to)] (vreset! n k) s)))
+    @n))
+
+(defn build!
+  "Side `faction` builds a `kind` (:turret or :wall) at x, y (0-1) here,
+  paid with its robots' energy (gensymbiosis.battle/build). Returns nil,
+  or why not."
+  [w faction kind x y]
+  (let [why (volatile! nil)]
+    (swap! (:state w) (fn [s] (let [[s r] (battle/build s faction kind [x y])] (vreset! why r) s)))
+    @why))
+
+(defn power-gate!
+  "Side `faction` fills its gate to world `to` with power, paid with its
+  robots' energy here (gensymbiosis.battle/power-gate). Returns nil, or
+  why not."
+  [w faction to]
+  (let [why (volatile! nil)]
+    (swap! (:state w) (fn [s] (let [[s r] (battle/power-gate s faction (str to))] (vreset! why r) s)))
+    @why))
+
+(defn claim!
+  "Mark whether this world's side has players (their gates then use up
+  power: gensymbiosis.battle)."
+  [w claimed?]
+  (when (not= (boolean claimed?) (boolean (:claimed @(:state w))))
+    (swap! (:state w) assoc :claimed (boolean claimed?))))
+
+(defn unbuild!
+  "Side `faction` takes down its build `id` here."
+  [w faction id]
+  (when (string? id)
+    (swap! (:state w) battle/unbuild faction id)
+    nil))
+
 (defn take-departures!
   "The robots that walked through a gate since last time, taken out."
   [w]
@@ -1369,8 +1403,6 @@
 
 (defn on-tick! [w f] (reset! (:on-tick w) f))
 (defn on-move! [w f] (reset! (:on-move w) f))
-(defn on-emigrate! [w f] (reset! (:on-emigrate w) f))
-(defn can-migrate! [w f] (reset! (:can-migrate w) f))
 
 ;; ---------------------------------------------------------------------------
 ;; Looking, and changing things
@@ -1783,7 +1815,7 @@
                     (recur (cond-> more (get-in s [:lineage p :parent]) (conj (get-in s [:lineage p :parent])))
                            (conj seen p)))
                   seen))]
-    (-> (select-keys s [:tick :next :params :quiet :macros :dreams :shed])
+    (-> (select-keys s [:tick :next :params :quiet :macros :dreams :shed :builds :next-build])
         (assoc :hosts (update-vals (:hosts s) #(dissoc % :proteins :traits :expressing))
                :viruses (update-vals (:viruses s) #(dissoc % :proteins :traits)))
         (assoc :lineage (select-keys (:lineage s) (into keep (map :id alive)))))))

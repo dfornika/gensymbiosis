@@ -13,16 +13,9 @@
     {\"type\": \"result\", \"id\", \"value\": EDN, \"out\"} or {..., \"error\"}
         the answer to an eval sent by this page
     {\"type\": \"auth\", \"ok\": true|false}   {\"type\": \"error\", \"message\"}
-    {\"type\": \"portals\", \"portals\": EDN, \"auto\": bool, \"kinds\": EDN}
-        every portal, on connect and whenever they change
-    {\"type\": \"emerge\", \"portal\": id, \"motes\": EDN}
-        motes coming out of a portal (after going through the server); a mote
-        with an :organism is a host or virus leaving the server's world
     {\"type\": \"census\", \"census\": EDN, \"history\": EDN}   [[S I R viruses] ...]
         how the world of hosts and viruses is doing, every tick
   and accepts, from anyone (rate-limited):
-    {\"type\": \"through\", \"portal\": id, \"motes\": EDN}   motes fell into a portal
-        (organisms among them go into the server's world)
     {\"type\": \"view\", \"env\": \"marsh\"}
         look at that environment's battlefield (null: whatever the canvas
         shows); battle messages, carry and card are about it
@@ -31,16 +24,31 @@
     {\"type\": \"card\", \"id\": \"h12\"}
         asks for that robot's gene card (gensymbiosis.world/gene-card); the
         answer is {\"type\": \"card\", \"id\": \"h12\", \"card\": EDN, nil if it's gone}
+    {\"type\": \"hello\", \"player\": \"id\"}
+        who this page is, on a server without sign-in (signed in, the
+        account is the player)
+    {\"type\": \"side\", \"pick\": \"marsh\"}
+        play for that world's faction (gensymbiosis.sides); every page is
+        told {\"type\": \"side\", \"side\", \"can\", \"sides\": [{\"id\", \"players\"}], \"suggest\"}
+        on connect and whenever anyone changes side
+    {\"type\": \"order\", \"ids\": [\"h12\"], \"mode\": \"guard\", \"x\": 0.4, \"y\": 0.6}
+        robots of your side, in the world this page looks at, hold, guard,
+        swarm or hunt (gensymbiosis.battle/modes), or are let go (\"free\");
+        x and y, the spot, are optional. Answered {\"type\": \"ordered\", \"n\"}
+    {\"type\": \"build\", \"kind\": \"turret\", \"x\": 0.4, \"y\": 0.6}
+        a turret or a wall on your side's own world, paid with your robots'
+        energy there (gensymbiosis.battle/build). Answered
+        {\"type\": \"built\", \"ok\", \"kind\"} or {\"type\": \"built\", \"ok\": false, \"why\", \"error\"}
+    {\"type\": \"unbuild\", \"id\": \"b3\"}  take one of your side's builds down
+    {\"type\": \"power\", \"to\": \"marsh\"}  fill your world's gate to the marsh with
+        power, paid with your robots' energy (gensymbiosis.battle/power-gate);
+        answered like build
   and, with the token first:
     {\"type\": \"auth\", \"token\": \"...\"}
     {\"type\": \"eval\", \"id\": n, \"code\": \"...\"}   Clojure for the server to eval
     {\"type\": \"program\", \"cells\": EDN}       share a new program with every page
     {\"type\": \"report\", \"data\": EDN}         data for the server's reflex
     {\"type\": \"reset\"}                         stop the server's loops, known-good program
-    {\"type\": \"portal-add\", \"kind\": name}   (or \"portal\": EDN with your own :source)
-    {\"type\": \"portal-remove\", \"id\": id}
-    {\"type\": \"portal-update\", \"id\": id, \"changes\": EDN}   :x :y :ox :oy :to :source
-    {\"type\": \"portals-auto\", \"on\": bool}
   The server eval is real `eval` (gensymbiosis.playground): with the token,
   anything goes."
   (:require [clojure.core.async :as a]
@@ -51,8 +59,10 @@
             [gensymbiosis.page :as page]
             [gensymbiosis.page.cells :as cells]
             [gensymbiosis.playground :as playground]
-            [gensymbiosis.portals :as portals]
             [gensymbiosis.environments :as envs]
+            [gensymbiosis.sides :as sides]
+            [gensymbiosis.sight :as sight]
+            [gensymbiosis.battle :as battle]
             [gensymbiosis.surveillance :as surveillance]
             [gensymbiosis.world :as world]
             [muuntaja.core :as m]
@@ -92,17 +102,9 @@
   (-> (select-keys p [:epoch :version :author :at])
       (assoc :type "program" :cells (pr-str (:cells p)))))
 
-(defn portals-message [ps]
-  {:type    "portals"
-   :portals (pr-str (portals/portals ps))
-   :auto    (portals/auto? ps)
-   :kinds   (pr-str (mapv #(select-keys % [:kind :about]) portals/kinds))})
 
 (defn- outgoing [{:keys [kind] :as msg}]
   (case kind
-    :portals {:type "portals" :portals (pr-str (:portals msg)) :auto (:auto? msg)
-              :kinds (pr-str (mapv #(select-keys % [:kind :about]) portals/kinds))}
-    :emerge  {:type "emerge" :portal (:portal msg) :motes (pr-str (:motes msg))}
     :program (program-message (:program msg))
     :eval    {:type "eval" :code (:code msg)}
     :log     {:type "log" :text (:text msg)}
@@ -115,7 +117,10 @@
     ;; second: plain arrays, the rest as EDN.
     :battle  {:type "battle" :env (:env msg) :frame (:frame msg) :robots (:robots msg)
               :shots (:shots msg) :sparks (:sparks msg) :wrecks (:wrecks msg)
-              :looks (pr-str (:looks msg)) :gates (pr-str (:gates msg))}
+              :looks (pr-str (:looks msg)) :gates (pr-str (:gates msg))
+              :fog (:fog msg) :cols sight/cols :rows sight/rows
+              :builds (:builds msg) :energy (:energy msg)
+              :gate-state (pr-str (:gate-state msg))}
     nil))
 
 (defn- over-rate? [rate]
@@ -124,10 +129,49 @@
                                   (if (= second now) (update r :n inc) {:second now :n 1})))]
     (> n max-messages-per-second)))
 
+(defn side-message
+  "Which side `player` is on, and how many players each side has."
+  [sd es player]
+  (let [offer (sides/choices (some-> es envs/ids))
+        n     (sides/counts sd)]
+    {:type    "side"
+     :side    (when player (sides/side-of sd player))
+     :can     (boolean player)
+     :sides   (mapv (fn [id] {:id id :players (get n id 0)}) offer)
+     :suggest (sides/suggest sd offer)}))
+
+(def ^:private build-refusals
+  "What a page says when a build is refused (gensymbiosis.battle/build)."
+  {"world"  "You can only build on your own world."
+   "full"   "There's no room for more of those here."
+   "place"  "You can't build there."
+   "gate"   "Too close to a gate."
+   "taken"  "Something's already built there."
+   "energy" "Your robots here don't have enough energy for that yet."})
+
+(def ^:private gate-refusals
+  "What a page says when filling a gate is refused (gensymbiosis.battle/power-gate)."
+  {"world"  "You can only power the gates on your own world."
+   "gate"   "There's no gate there."
+   "full"   "That gate is already full."
+   "energy" "Your robots here don't have enough energy for that yet."})
+
 (defn ws-listener
-  "A Ring WebSocket listener for one page."
-  [pg ps es {:keys [enabled? token]}]
+  "A Ring WebSocket listener for one page. `sub` is the signed-in
+  account's, if any."
+  [pg es sd sub {:keys [enabled? token]}]
   (let [authed?  (atom false)
+        player   (atom (when sd (sides/who sd {:sub sub})))
+        tell-side! (fn [socket] (when sd (send-json! socket (side-message sd es @player))))
+        ;; A player on a side sees the battle through that side's fog of
+        ;; war; a page on no side sees everything.
+        through-fog (fn [msg]
+                      (let [side (when (and sd (= :battle (:kind msg)) @player)
+                                   (sides/side-of sd @player))
+                            v    (get (:views msg) side)]
+                        (if v
+                          (sight/for-side msg (battle/faction-index side) v)
+                          msg)))
         watching (atom nil)
         rate     (atom {:second 0 :n 0})
         warned   (atom 0)
@@ -140,14 +184,16 @@
        (let [ch (page/watch! pg)]
          (reset! watching ch)
          (send-json! socket (program-message (page/program pg)))
-         (when ps (send-json! socket (portals-message ps)))
          (when es (send-json! socket (outgoing {:kind :environments :view (surveillance/through-fog es (envs/view es))})))
+         (when sd
+           (tell-side! socket)
+           (sides/watch! sd socket #(tell-side! socket)))
          (a/go-loop []
            (let [[msg port] (a/alts! [ch (a/timeout ping-ms)])]
              (if (= port ch)
                (when msg
                  (when (or (not= :battle (:kind msg)) (nil? (:env msg)) (= (:env msg) (looking)))
-                   (some->> (outgoing msg) (send-json! socket)))
+                   (some->> (outgoing (through-fog msg)) (send-json! socket)))
                  (recur))
                (do (when (ws/open? socket)
                      (try (ws/ping socket) (catch Exception _)))
@@ -211,16 +257,6 @@
            "reset"
            (gated (fn [] (playground/reset-page!)))
 
-           "through"
-           (limited (fn []
-                      (let [{:keys [value error]} (read-edn (:motes msg))]
-                        (cond
-                          (not ps) (refuse "no portals on this server")
-                          error (refuse error)
-                          (not (sequential? value)) (refuse "motes should be a vector of maps")
-                          (not (portals/through! ps (:portal msg) value))
-                          (refuse (str "no portal " (:portal msg)))))))
-
            "carry"
            (limited (fn []
                       (when-let [w (and es (envs/world-of es (looking)))]
@@ -244,27 +280,76 @@
                             c (when (and w (string? (:id msg))) (world/card w (:id msg)))]
                         (send-json! socket {:type "card" :id (:id msg) :card (pr-str c)}))))
 
-           "portal-add"
-           (gated (fn []
-                    (if (string? (:portal msg))
-                      (let [{:keys [value error]} (read-edn (:portal msg))]
-                        (if (or error (not (map? value)))
-                          (refuse (or error "portal should be a map"))
-                          (answer (portals/add! ps value))))
-                      (answer (portals/add! ps {:kind (:kind msg)})))))
+           "hello"
+           (limited (fn []
+                      (when (and sd (nil? @player))
+                        (when-let [p (sides/who sd {:guest (:player msg)})]
+                          (reset! player p)
+                          (tell-side! socket)))))
 
-           "portal-remove"
-           (gated (fn [] (answer (portals/remove! ps (:id msg)))))
+           "side"
+           (limited (fn []
+                      (if-not sd
+                        (refuse "no sides on this server")
+                        (let [r (sides/pick! sd @player (:pick msg) (sides/choices (some-> es envs/ids)))]
+                          (when (:error r) (refuse (:error r)))))))
 
-           "portal-update"
-           (gated (fn []
-                    (let [{:keys [value error]} (read-edn (:changes msg))]
-                      (if (or error (not (map? value)))
-                        (refuse (or error "changes should be a map"))
-                        (answer (portals/update! ps (:id msg) value))))))
+           "order"
+           (limited (fn []
+                      (let [side (when (and sd @player) (sides/side-of sd @player))
+                            w    (and es (envs/world-of es (looking)))
+                            mode (when (string? (:mode msg)) (keyword (:mode msg)))
+                            {:keys [x y]} msg]
+                        (cond
+                          (nil? side) (refuse "pick a side first")
+                          (nil? w) (refuse "no world to order robots in")
+                          (not (sequential? (:ids msg))) (refuse "ids should be a list of robot ids")
+                          (not (or (= mode :free) (battle/modes mode))) (refuse (str "no mode " (pr-str (:mode msg))))
+                          (and (some? x) (not (and (number? x) (number? y) (<= 0 x 1) (<= 0 y 1))))
+                          (refuse "x and y should be numbers from 0 to 1")
+                          :else
+                          (send-json! socket {:type "ordered"
+                                              :n (world/order! w (:ids msg) side (when-not (= mode :free) mode)
+                                                               (when (number? x) [(double x) (double y)]))})))))
 
-           "portals-auto"
-           (gated (fn [] (portals/set-auto! ps (boolean (:on msg)))))
+           "build"
+           (limited (fn []
+                      (let [side (when (and sd @player) (sides/side-of sd @player))
+                            w    (and es (envs/world-of es (looking)))
+                            kind (when (string? (:kind msg)) (keyword (:kind msg)))
+                            {:keys [x y]} msg]
+                        (cond
+                          (nil? side) (refuse "pick a side first")
+                          (nil? w) (refuse "no world to build in")
+                          (not (battle/build-kinds kind)) (refuse (str "can't build " (pr-str (:kind msg))))
+                          (not (and (number? x) (number? y) (<= 0 x 1) (<= 0 y 1)))
+                          (refuse "x and y should be numbers from 0 to 1")
+                          :else
+                          (if-let [why (world/build! w side kind (double x) (double y))]
+                            (send-json! socket {:type "built" :ok false :why why
+                                                :error (build-refusals why why)})
+                            (send-json! socket {:type "built" :ok true :kind (name kind)}))))))
+
+           "power"
+           (limited (fn []
+                      (let [side (when (and sd @player) (sides/side-of sd @player))
+                            w    (and es (envs/world-of es (looking)))]
+                        (cond
+                          (nil? side) (refuse "pick a side first")
+                          (nil? w) (refuse "no world here")
+                          (not (string? (:to msg))) (refuse "to should be the world the gate leads to")
+                          :else
+                          (if-let [why (world/power-gate! w side (:to msg))]
+                            (send-json! socket {:type "built" :ok false :why why
+                                                :error (gate-refusals why why)})
+                            (send-json! socket {:type "built" :ok true :kind "power"}))))))
+
+           "unbuild"
+           (limited (fn []
+                      (let [side (when (and sd @player) (sides/side-of sd @player))
+                            w    (and es (envs/world-of es (looking)))]
+                        (when (and side w)
+                          (world/unbuild! w side (:id msg))))))
 
            "canvas"
            (gated (fn []
@@ -272,17 +357,18 @@
                       (refuse "no environments on this server")
                       (answer (envs/set-canvas! es (:env msg))))))
 
-           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, view, card, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
+           (refuse "expected a JSON object with type auth, eval, program, report, reset, carry, view, card, hello, side, order, build, unbuild, power or canvas"))))
 
      :on-close
-     (fn [_ _ _]
-       (some->> @watching (page/unwatch! pg)))
+     (fn [socket _ _]
+       (some->> @watching (page/unwatch! pg))
+       (some-> sd (sides/unwatch! socket)))
 
      :on-error
      (fn [_ e]
        (log/debug e "page websocket error"))}))
 
-(defn routes [{:keys [config page portals environments] w :world}]
+(defn routes [{:keys [config page environments] w :world sd :sides}]
   (let [gate (evolve-api/wrap-writes (:evolve config))
         allowed-origins (mcp-api/parse-origins (get-in config [:http :allowed-origins]))]
     [["/api/page"
@@ -307,9 +393,6 @@
               :handler (fn [_]
                          (playground/reset-page!)
                          {:status 200 :body {:cells (pr-str cells/known-good)}})}}]
-     ["/api/portals"
-      {:get {:summary "Every portal, as EDN text"
-             :handler (fn [_] {:status 200 :body (dissoc (portals-message portals) :type)})}}]
      ["/api/life"
       {:get {:summary "The world of hosts and viruses: its census, parameters and a few organisms (EDN text)"
              :handler (fn [_]
@@ -339,5 +422,7 @@
        :middleware [[mcp-api/wrap-local-origin allowed-origins]]
        :get {:handler (fn [request]
                         (if (ws/upgrade-request? request)
-                          {::ws/listener (ws-listener page portals environments (:evolve config))}
+                          {::ws/listener (ws-listener page environments sd
+                                                      (get-in request [:session :sub])
+                                                      (:evolve config))}
                           {:status 400 :body {:error "expected a WebSocket upgrade"}}))}}]]))

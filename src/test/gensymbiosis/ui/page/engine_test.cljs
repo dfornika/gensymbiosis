@@ -1,5 +1,5 @@
 (ns gensymbiosis.ui.page.engine-test
-  "The canvas's own world: motes, portals, the floor, viruses passing through."
+  "What the canvas keeps itself: dust, the floor, which world it shows, carrying robots."
   (:require [cljs.test :refer [deftest is testing]]
             [gensymbiosis.ui.page.battlefield :as battlefield]
             [gensymbiosis.ui.page.engine :as engine]))
@@ -9,77 +9,42 @@
 (defn- with-link [f]
   (let [sent (atom [])
         old  @engine/!link]
-    (reset! engine/!link {:through       (fn [p ms] (swap! sent conj [:through p ms]) true)
-                          :portal-update (fn [id ch] (swap! sent conj [:update id ch]) true)
-                          :carry         (fn [id x y d] (swap! sent conj [:carry id x y d]))})
+    (reset! engine/!link {:carry (fn [id x y d] (swap! sent conj [:carry id x y d]))})
     (try (f) (finally (reset! engine/!link old)))
     @sent))
 
-(defn- portal [id] (some #(when (= id (:id %)) %) (:portals @engine/!portals)))
-
 (defn- fresh! []
   (engine/set-environments! nil)
-  (engine/set-portals! {:portals engine/local-portals})
   (engine/reset-here!))
 
-(deftest the-canvas-starts-with-motes-and-two-portals
+(deftest the-canvas-starts-with-dust
   (fresh!)
-  (is (= {:motes 90 :portals 2} (select-keys (engine/counts) [:motes :portals])))
+  (is (= 70 (:dust (engine/counts))))
   (let [{:keys [shapes background]} (engine/frame! size)]
     (is (number? background))
-    (is (< 200 (count shapes) 300) "motes and portals are drawn")))
+    (is (= 70 (count shapes)) "one faint shape a speck")
+    (is (every? #(< (:alpha %) 0.35) shapes) "and all of it faint")))
 
-(deftest a-tap-throws-a-burst
+(deftest dust-drifts-and-stays-on-the-canvas
   (fresh!)
-  (let [notes (engine/tap! {:x 400 :y 300 :width 800 :height 600})]
-    (is (= 2 (count notes)) "with a chord")
-    (is (= 106 (:motes (engine/counts)))))
-  (engine/frame! size)
-  (is (= 105 (:motes (engine/counts))) "and the count drifts back one a frame"))
+  (let [before (:specks @engine/!dust)
+        sent   (with-link #(dotimes [_ 600] (engine/frame! size)))
+        after  (:specks @engine/!dust)]
+    (is (empty? sent) "the server hears nothing of it")
+    (is (not= (map :x before) (map :x after)) "it moves")
+    (is (every? #(and (<= 0 (:x %) 1) (<= 0 (:y %) 1)) after) "and wraps round the edges")))
 
-(deftest a-mote-in-a-mouth-is-thrown-in
+(deftest a-tap-stirs-the-dust-near-it
   (fresh!)
-  (swap! engine/!run assoc :t 10 :sent-at 0)
-  (let [{:keys [x y]} (portal "p1")
-        sent (with-link
-               (fn []
-                 (swap! engine/!run update :motes conj
-                        {:x x :y y :vx 0 :vy 0 :r 1 :born 0 :hue 42 :notes ["C4"]})
-                 (engine/frame! size)))
-        into-p1 (some (fn [[k p ms]] (when (and (= :through k) (= "p1" p)) ms)) sent)]
-    (is (some #(and (= 42 (:hue %)) (= ["C4"] (:notes %))) into-p1)
-        "it went to the server as data, hue and melody included")
-    (is (not-any? #(= 42 (:hue %)) (:motes @engine/!run)) "and left this page")))
-
-(deftest motes-come-back-out-of-the-far-side
-  (fresh!)
-  (engine/emerge! "p2" [{:r 2 :hue 77 :vx 0.1 :vy 0 :notes ["E5" "G5"]}
-                        {:organism {:id "h3" :kind :host :genome []}}])
-  (let [{:keys [notes]} (engine/frame! size)
-        m (some #(when (= 77 (:hue %)) %) (:motes @engine/!run))
-        {:keys [ox oy]} (portal "p2")]
-    (is (some? m) "the mote is in the world")
-    (is (< (js/Math.abs (- ox (:x m))) 0.01))
-    (is (< (js/Math.abs (- oy (:y m))) 0.01) "at the portal's far side")
-    (is (= ["E5" "G5"] (:notes m)) "with its melody")
-    (is (some #{"E5"} notes) "it sings as it arrives")
-    (is (zero? (:organisms (engine/counts))) "a robot is left to the server's battlefield")))
-
-(deftest viruses-pass-through-and-are-drawn
-  (fresh!)
-  (engine/emerge! "p1" (vec (repeat 45 {:organism {:id "v1" :kind :virus :hue 300 :genome []}})))
-  (let [{:keys [shapes]} (engine/frame! size)]
-    (is (= 40 (:organisms (engine/counts))) "at most 40 at a time")
-    (is (some #(= :sprite (:shape %)) shapes) "as sprites")))
-
-(deftest rings-drag
-  (fresh!)
-  (let [{:keys [x y]} (portal "p1")]
-    (is (engine/grab! {:x (* 800 x) :y (* 600 y) :width 800 :height 600}))
-    (engine/drag! {:x 400 :y 300 :width 800 :height 600})
-    (let [sent (with-link engine/drop!)]
-      (is (= [[:update "p1" {:x 0.5 :y 0.5 :ox 0.78 :oy 0.72}]] sent)))
-    (is (= 0.5 (:x (portal "p1"))))))
+  (swap! engine/!dust assoc :specks [{:x 0.52 :y 0.5 :vx 0 :vy 0 :r 1 :a 0.2 :phase 0}
+                                     {:x 0.9 :y 0.9 :vx 0 :vy 0 :r 1 :a 0.2 :phase 0}])
+  (is (true? (engine/tap! {:x 400 :y 300 :width 800 :height 600})))
+  (let [[near far] (:specks @engine/!dust)]
+    (is (pos? (:vx near)) "the speck near the tap is pushed away from it")
+    (is (zero? (:vx far)) "the far one isn't"))
+  (dotimes [_ 300] (engine/frame! size))
+  (is (< (js/Math.hypot (:vx (first (:specks @engine/!dust))) (:vy (first (:specks @engine/!dust)))) 0.02)
+      "and it settles back to a drift"))
 
 (deftest pixel-mode-draws-a-floor
   (fresh!)
