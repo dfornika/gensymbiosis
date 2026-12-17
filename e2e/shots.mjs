@@ -71,6 +71,29 @@ try {
   } catch (e) {
     console.log(`squad shot failed: ${e.message.split('\n')[0]}`);
   }
+  try {
+    await page.getByTestId('build-open').click();
+    await page.getByTestId('build-energy').waitFor({ timeout: 3000 });
+    // Tap the middle of the canvas with the turret picked, then a wall
+    // beside it.
+    const tap = async (fx, fy) => page.evaluate(([fx, fy]) => {
+      const canvas = document.querySelector('[data-testid="stage"] canvas');
+      const r = canvas.getBoundingClientRect();
+      const x = r.left + r.width * fx, y = r.top + r.height * fy;
+      const ev = (type, buttons) => new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, pointerId: 7, buttons });
+      canvas.dispatchEvent(ev('pointerdown', 1));
+      canvas.dispatchEvent(ev('pointerup', 0));
+    }, [fx, fy]);
+    await tap(0.45, 0.5);
+    await page.waitForTimeout(800);
+    await page.locator('[data-tool="wall"]').click();
+    await tap(0.52, 0.5);
+    await page.waitForTimeout(1500);
+    await shot('01g-building', 'building a turret and a wall on your own world');
+    await page.getByTestId('build-done').click();
+  } catch (e) {
+    console.log(`build shot failed: ${e.message.split('\n')[0]}`);
+  }
   await page.screenshot({ path: `${dir}/01b-canvas-home-close.png`, clip: { x: 240, y: 160, width: 480, height: 300 } });
   console.log('shot - 01b-canvas-home-close: a close look at the home station');
   // Zoomed in on the fighting, then out to the dots.
