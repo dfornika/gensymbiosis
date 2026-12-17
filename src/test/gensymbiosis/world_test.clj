@@ -466,3 +466,14 @@
           (is (:virus c))
           (is (<= 0 (get-in c [:virus :at]) (:length c))))))
     (is (nil? (world/card w "nobody")))))
+
+(deftest a-robot-with-a-timed-gene-has-a-gene-card
+  (let [w (world/create)]
+    (swap! (:state w) assoc :hosts {} :viruses {})
+    (world/set-params! w {:min-hosts 0})
+    (let [h (world/release! w :host '[(gene (timer 8 2) (map inc) (receptor 3)) (gene (part :wheel))])
+          c (world/card w (:id h))]
+      (is (some #(= 'timed (first %)) (filter seq? (get-in (world/state w) [:hosts (:id h) :proteins])))
+          "the first gene is timed")
+      (is (= (:id h) (:id c)) "and the card still comes")
+      (is (= 2 (count (:genes c)))))))

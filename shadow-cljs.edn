@@ -20,6 +20,9 @@
         :output-dir "resources/public/ui/js"
         :asset-path "/ui/js"
         :modules {:main {:init-fn gensymbiosis.ui.core/init}}
+        ;; The EVA-UI parts the Lab and Monitor use, built once into one file
+        ;; (see vendor/eva-ui/README.md) and read like an npm package.
+        :js-options {:resolve {"eva-ui" {:target :file :file "vendor/eva-ui/dist/eva-ui.js"}}}
         ;; `watch` shows warnings and keeps going; a release build (what CI
         ;; and the uberjar use) fails on any, the UIx hook linter's included.
         :release {:compiler-options {:warnings-as-errors true}}}
@@ -35,5 +38,6 @@
   :test {:target :node-test
          :output-to "out/test.js"
          :ns-regexp "-test$"
+         :js-options {:resolve {"eva-ui" {:target :file :file "vendor/eva-ui/dist/eva-ui.js"}}}
          :autorun false
          :compiler-options {:warnings-as-errors true}}}}
