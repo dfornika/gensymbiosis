@@ -8,6 +8,7 @@
             [gensymbiosis.http.handlers :as handlers]
             [gensymbiosis.http.mcp-api :as mcp-api]
             [gensymbiosis.http.page-api :as page-api]
+            [gensymbiosis.http.export-api :as export-api]
             [gensymbiosis.http.lab-api :as lab-api]
             [gensymbiosis.http.watch-api :as watch-api]
             [muuntaja.core :as m]
@@ -75,6 +76,7 @@
            (habitat-api/routes system)
            (page-api/routes system)
            (lab-api/routes system)
+           (export-api/routes system)
            (watch-api/routes system)
            (mcp-api/routes system))))
 

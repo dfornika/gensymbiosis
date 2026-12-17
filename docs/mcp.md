@@ -86,6 +86,8 @@ time. Asking for any other tool gets "unknown tool".
 
 The server keeps only a SHA-256 hash of each token, in the accounts file
 beside the account; a token starts with `gsb_`, and each account may have
-five. A token works only on `/mcp`: it doesn't sign anyone in to the pages
-or the rest of the API. The server's own admin token, and the full set of
+five. A token works on `/mcp` and on the parts of the REST API that look or
+experiment, including downloads of trees and genomes (see
+[Scripts and exports](api.md#scripts-and-exports-on-a-public-server)); it
+doesn't sign anyone in to the pages, and the limits count both together. The server's own admin token, and the full set of
 tools, stay off on a public server.

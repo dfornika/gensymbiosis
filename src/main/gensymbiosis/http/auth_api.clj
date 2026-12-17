@@ -24,6 +24,7 @@
             [gensymbiosis.accounts :as accounts]
             [gensymbiosis.google :as google]
             [gensymbiosis.http.evolve-api :as evolve-api]
+            [gensymbiosis.http.limits :as limits]
             [ring.middleware.session :refer [wrap-session]]
             [ring.middleware.session.cookie :refer [cookie-store]])
   (:import [java.security MessageDigest]
@@ -317,24 +318,46 @@
   (let [a (some->> (bearer request) (accounts/token-account accts))]
     (when (= :approved (:status a)) a)))
 
+(def token-gets
+  "What an access token may GET, besides the exports under /api/export/:
+  looking, never changing."
+  #{"/openapi.json" "/api/mode" "/api/life" "/api/environments" "/api/watch"
+    "/api/lab/organisms" "/api/lab/organism"})
+
+(def token-posts
+  "What an access token may POST: /mcp, and the lab's experiments, which
+  run on copies of a world and leave it alone."
+  #{"/mcp" "/api/lab/sandbox" "/api/lab/forecast" "/api/lab/sweep" "/api/lab/tournament"})
+
+(defn token-path?
+  "May an access token be used for this request? Only for agents and
+  scripts that look and experiment: see token-gets and token-posts."
+  [{:keys [request-method uri]}]
+  (case request-method
+    (:get :head) (boolean (or (token-gets uri) (str/starts-with? uri "/api/export/")))
+    :post        (contains? token-posts uri)
+    false))
+
 (defn wrap-gate
   "Let a request through only with an approved account (and put that
-  account on the request as ::account), or to an open path. On /mcp an
-  access token of an approved account will do instead of the session."
-  [handler accts]
-  (fn [request]
-    (let [t (when (= "/mcp" (:uri request)) (token-account accts request))
-          a (or t (account-of accts request))]
-      (cond
-        t                            (handler (assoc request ::account t))
-        (open-path? (:uri request))  (handler (cond-> request a (assoc ::account a)))
-        (= :approved (:status a))    (handler (assoc request ::account a))
-        (page-load? request)         (redirect "/auth")
-        (= "/mcp" (:uri request))
-        {:status 401 :headers {"Content-Type" "application/json" "WWW-Authenticate" "Bearer"}
-         :body "{\"error\":\"an access token is needed: sign in at /auth and choose Connect an AI agent\"}"}
-        :else {:status 401 :headers {"Content-Type" "application/json"}
-               :body "{\"error\":\"sign in first, at /auth\"}"}))))
+  account on the request as ::account), or to an open path. On the routes
+  token-path? allows, an access token of an approved account will do
+  instead of the session, within `limiter`'s limits for that account."
+  ([handler accts] (wrap-gate handler accts (limits/rate-limiter)))
+  ([handler accts limiter]
+   (fn [request]
+     (let [t (when (token-path? request) (token-account accts request))
+           a (or t (account-of accts request))]
+       (cond
+         t                            (limits/limited limiter (:sub t) #(handler (assoc request ::account t)))
+         (open-path? (:uri request))  (handler (cond-> request a (assoc ::account a)))
+         (= :approved (:status a))    (handler (assoc request ::account a))
+         (page-load? request)         (redirect "/auth")
+         (token-path? request)
+         {:status 401 :headers {"Content-Type" "application/json" "WWW-Authenticate" "Bearer"}
+          :body "{\"error\":\"sign in, or send an access token (make one at /auth: Connect an AI agent)\"}"}
+         :else {:status 401 :headers {"Content-Type" "application/json"}
+                :body "{\"error\":\"sign in first, at /auth\"}"})))))
 
 (defn wrap
   "The gate and the session cookie, around `handler`."
