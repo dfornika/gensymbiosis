@@ -23,6 +23,8 @@
   and accepts, from anyone (rate-limited):
     {\"type\": \"through\", \"portal\": id, \"motes\": EDN}   motes fell into a portal
         (organisms among them go into the server's world)
+    {\"type\": \"carry\", \"id\": \"h12\", \"x\": 0.4, \"y\": 0.6, \"drop\": bool}
+        a robot of the canvas's world held (or put down) there
   and, with the token first:
     {\"type\": \"auth\", \"token\": \"...\"}
     {\"type\": \"eval\", \"id\": n, \"code\": \"...\"}   Clojure for the server to eval
@@ -208,6 +210,11 @@
                           (not (portals/through! ps (:portal msg) value))
                           (refuse (str "no portal " (:portal msg)))))))
 
+           "carry"
+           (limited (fn []
+                      (when-let [w (and es (envs/world-of es (envs/canvas es)))]
+                        (world/carry! w (:id msg) (:x msg) (:y msg) (true? (:drop msg))))))
+
            "portal-add"
            (gated (fn []
                     (if (string? (:portal msg))
@@ -236,7 +243,7 @@
                       (refuse "no environments on this server")
                       (answer (envs/set-canvas! es (:env msg))))))
 
-           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
+           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
 
      :on-close
      (fn [_ _ _]

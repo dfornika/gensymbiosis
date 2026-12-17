@@ -1224,6 +1224,15 @@
       (swap! state battle/clear-events))
     nil))
 
+(defn carry!
+  "Robot `id` picked up on a page and held at x, y (0-1), or with
+  `drop?` put down there (gensymbiosis.battle/carry). Nothing happens for
+  an id that isn't a robot here, or a position that isn't a number."
+  [w id x y drop?]
+  (when (and (string? id) (number? x) (number? y))
+    (swap! (:state w) battle/carry id x y drop?)
+    nil))
+
 (defn take-departures!
   "The robots that walked through a gate since last time, taken out."
   [w]
