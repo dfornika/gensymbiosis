@@ -26,7 +26,8 @@ page for the same domain while the app is down (see below).
   downtime per deploy. A failed deploy rolls back by itself.
 - **EFS** file system mounted at `/data` through an access point owned by uid
   10001, encrypted at rest and in transit, mountable only by the task's role.
-  It holds the accounts file, so it is **kept** when the stack is destroyed.
+  It holds the accounts file, so it is **kept** when the stack is destroyed,
+  and a later deploy can pick it up again (`dataFileSystemId` below).
 - **Secrets Manager**: two secrets, passed in as `GOOGLE_CLIENT_SECRET` and
   `GENSYMBIOSIS_SESSION_SECRET`. Their names are generated (the stack's
   outputs show them) and they are deleted with the stack.
@@ -88,6 +89,19 @@ These describe one deployment, so they are not in the repo. Put them in
 | `googleClientId` | `GOOGLE_CLIENT_ID`. |
 | `adminEmails` | `GENSYMBIOSIS_ADMIN_EMAILS`, comma-separated. |
 | `allowedEmails` | Optional. `GENSYMBIOSIS_ALLOWED_EMAILS`. |
+| `dataFileSystemId` | Optional. An EFS file system kept from an earlier deploy (`fs-...`), used for `/data` instead of a new one. |
+
+### Keeping the accounts file between deploys
+
+Without `dataFileSystemId` the stack makes a new file system, and the
+`DataFileSystemId` output shows its id. Destroying the stack keeps it. Put
+that id in `cdk.context.json` as `dataFileSystemId` and the next deploy
+mounts it again instead of starting empty: the stack adds mount targets in
+its VPC, a security group and an access point to it, and deletes those (but
+not the file system) when destroyed.
+
+Set it only when deploying a stack that doesn't exist yet. On a stack that
+still has its own file system, the new mount targets clash with the old ones.
 
 The account and region come from your AWS CLI credentials and profile
 (`AWS_PROFILE`, `AWS_REGION`), as for any CDK app.
@@ -135,7 +149,8 @@ npx cdk destroy Gensymbiosis
 
 The placeholder takes over within a minute or so. This deletes everything
 in the app stack except the EFS file system with the accounts file.
-Find and delete that by hand when you no longer want it:
+Keep its id as `dataFileSystemId` to use it again next time, or find
+and delete it by hand when you no longer want it:
 
 ```sh
 aws efs describe-file-systems \
