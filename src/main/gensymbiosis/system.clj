@@ -94,8 +94,8 @@
 (defn init
   "Everything except the HTTP server. Handy for tests."
   [config]
-  (config/validate! config)
-  (let [genome (evolve/create (:evolve config))
+  (let [config (config/validate! (config/harden config))
+        genome (evolve/create (:evolve config))
         hab    (habitat/start! (habitat/create genome))
         pg     (page/create)
         ps     (portals/create pg)
@@ -129,15 +129,17 @@
   (contains? #{"127.0.0.1" "localhost" "::1"} host))
 
 (defn start [config]
-  (telemetry/start! config)
-  (let [{:keys [handler] :as system} (init config)
+  (let [config (config/harden config)
+        _      (telemetry/start! config)
+        {:keys [handler] :as system} (init config)
         {:keys [host port]} (:http config)
         server (jetty/run-jetty (fn [request] (@handler request))
                                 {:host host :port port :join? false})]
     (log/info "gensymbiosis listening on" (str host ":" port)
+              (if (config/public? config) "| PUBLIC" "| local")
               "| evolution" (if (get-in config [:evolve :enabled?]) "ENABLED" "disabled")
               "| storage" (if (:journal system) "XTDB" "memory only"))
-    (when-not (loopback? host)
+    (when-not (or (loopback? host) (config/public? config))
       (log/warn "Listening on" host "so other machines that can reach this one can reach the server."
                 "Reads are open to them; writes and /mcp still need the token."))
     (telemetry/watch! #(into {} (map (juxt :id :census)) (environments/describe (:environments system))))

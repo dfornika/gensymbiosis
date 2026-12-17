@@ -46,6 +46,7 @@
              :encode encode-json}]
     [["/mcp"
       {:no-doc true
+       :public? false
        ;; Every MCP call needs evolution on and the bearer token, reads included.
        :middleware [[wrap-local-origin (parse-origins (get-in config [:http :allowed-origins]))]
                     (evolve-api/wrap-writes (:evolve config))]

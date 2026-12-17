@@ -8,6 +8,7 @@
             ["@nextjournal/lang-clojure" :refer [clojure]]
             ["codemirror" :refer [basicSetup]]
             [clojure.string :as str]
+            [gensymbiosis.ui.mode :as mode]
             [gensymbiosis.ui.page.console :as console]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.examples :as examples]
@@ -279,6 +280,7 @@
           (cond
             (not connected?) "Not connected: motes that fall in come straight back out, unchanged."
             authed? "Motes that fall into a portal's ring go to the server, through its code, and out of its small ring. Drag a ring to move it."
+            (mode/public?) "Anyone can throw motes in."
             :else "Anyone can throw motes in. Enter the token at the top to add, link, move or rewrite portals."))
        ($ :ul {:class "portal-list" :aria-label "Portals"}
           (for [p portals]
@@ -364,15 +366,16 @@
                                     (when (contains? drafts cid) " edited"))
                         :on-click #(set-selected! cid)}
                cid))
-          ($ :button {:role "tab" :aria-selected server?
-                      :class (str "tab server-tab" (when server? " selected"))
-                      :on-click #(set-selected! ::server)}
-             "server")
+          (when-not (mode/public?)
+            ($ :button {:role "tab" :aria-selected server?
+                        :class (str "tab server-tab" (when server? " selected"))
+                        :on-click #(set-selected! ::server)}
+               "server"))
           ($ :button {:role "tab" :aria-selected portals?
                       :class (str "tab server-tab" (when portals? " selected"))
                       :on-click #(set-selected! ::portals)}
              "portal list"))
-       (when server? ($ server-pane))
+       (when (and server? (not (mode/public?))) ($ server-pane))
        (when portals? ($ portals-pane))
        (when cell
          ($ :<>

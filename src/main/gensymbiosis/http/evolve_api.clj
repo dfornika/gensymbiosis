@@ -104,6 +104,7 @@
                            {:status 200 :body d}
                            {:status 404 :body {:error "no such definition"}}))}
         :put {:summary "Compile source and make it the active version"
+              :public? false
               :description (str "Source is one Clojure form that evaluates to a function of one argument. "
                                 "If examples are given, the new version only goes live when every one passes; "
                                 "outputs are compared as JSON.")
@@ -123,6 +124,7 @@
       ["/defs/:name/rollback"
        {:parameters {:path [:map [:name def-name-schema]]}
         :post {:summary "Make the previous version active again"
+               :public? false
                :middleware [gate]
                :handler (fn [request]
                           (let [r (evolve/rollback! genome (def-name request) {:author (author request)})]
@@ -143,6 +145,7 @@
 
      ["/x/:name"
       {:tags #{"evolved"}
+       :public? false
        :parameters {:path [:map [:name def-name-schema]]}
        :get {:summary "Call an evolved definition with the query params"
              :handler (invoke-handler genome store)}

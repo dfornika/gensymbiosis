@@ -1,6 +1,7 @@
 (ns gensymbiosis.http.router
   "Assembles the Ring handler: routes, coercion, content negotiation, OpenAPI."
-  (:require [gensymbiosis.http.evolve-api :as evolve-api]
+  (:require [gensymbiosis.config :as config]
+            [gensymbiosis.http.evolve-api :as evolve-api]
             [gensymbiosis.telemetry :as telemetry]
             [gensymbiosis.http.habitat-api :as habitat-api]
             [gensymbiosis.http.handlers :as handlers]
@@ -19,7 +20,29 @@
             [ring.middleware.not-modified :refer [wrap-not-modified]]
             [ring.util.response :as response]))
 
-(defn routes [{:keys [store] :as system}]
+(def ^:private http-methods #{:get :head :post :put :patch :delete :options})
+
+(defn public-only
+  "Leave out of `route` (a reitit route vector, with any children) every
+  route whose data says :public? false, and every method whose data says
+  so. A route left with no methods and no children goes too. Marked routes
+  are the ones that run code sent from outside, or change what code runs."
+  [route]
+  (let [[path & more] route
+        data     (when (map? (first more)) (first more))
+        children (if data (rest more) more)]
+    (when-not (false? (:public? data))
+      (let [kept     (keep public-only children)
+            data'    (when data
+                       (reduce-kv (fn [m k v]
+                                    (if (and (http-methods k) (false? (:public? v))) (dissoc m k) m))
+                                  data data))
+            had?     (some http-methods (keys data))
+            has?     (some http-methods (keys data'))]
+        (when (or has? (not had?) (seq kept))
+          (into (if data' [path data'] [path]) kept))))))
+
+(defn- all-routes [{:keys [store config] :as system}]
   (into
    [["/openapi.json"
      {:get {:no-doc true
@@ -30,18 +53,27 @@
             :handler (openapi/create-openapi-handler)}}]
     ["/" {:get {:no-doc true :handler handlers/root}}]
     ["/health" {:get {:summary "Liveness and uptime" :handler handlers/health}}]
+    ["/api/mode" {:get {:summary "Is this a public server? {public}"
+                        :handler (fn [_] {:status 200 :body {:public (config/public? config)}})}}]
     ["/echo" {:get {:summary "Echo the request" :handler handlers/echo}}]
     ["/greet" {:post {:summary "Say hello"
                       :parameters {:body [:maybe [:map [:name {:optional true} :string]]]}
                       :handler handlers/greet}}]
     ["/state" {:get {:summary "The whole application state" :handler (handlers/get-state store)}
-               :post {:summary "Replace the whole application state" :handler (handlers/set-state store)}}]]
+               :post {:summary "Replace the whole application state" :public? false
+                      :handler (handlers/set-state store)}}]]
    (concat (evolve-api/routes system)
            (habitat-api/routes system)
            (page-api/routes system)
            (lab-api/routes system)
            (watch-api/routes system)
            (mcp-api/routes system))))
+
+(defn routes
+  "Every route; in public mode, only those that run no code sent from outside."
+  [{:keys [config] :as system}]
+  (cond->> (all-routes system)
+    (config/public? config) (into [] (keep public-only))))
 
 (def base-middleware
   [telemetry/wrap-telemetry

@@ -1,7 +1,8 @@
 (ns gensymbiosis.ui.page
   "The canvas page: the program's world drawn with Pixi, its sliders, and
   the code view that shows (and changes) the program itself."
-  (:require [gensymbiosis.ui.page.code-view :as code-view]
+  (:require [gensymbiosis.ui.mode :as mode]
+            [gensymbiosis.ui.page.code-view :as code-view]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.profile :as profile]
             [gensymbiosis.ui.page.environments :as environments]
@@ -69,6 +70,7 @@
        (cond
          (not connected?) "○ offline: this page runs on its own"
          authed? "● linked: edits go to every open page"
+         (mode/public?) "● watching: your edits stay on this page"
          message "● watching: the server didn't take the token"
          :else "● watching: enter the token to share edits"))))
 

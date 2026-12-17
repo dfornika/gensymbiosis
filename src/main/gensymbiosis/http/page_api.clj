@@ -248,6 +248,7 @@
       {:get {:summary "The canvas page's shared program (cells as EDN text)"
              :handler (fn [_] {:status 200 :body (dissoc (program-message (page/program page)) :type)})}
        :put {:summary "Share a new program with every page: {\"cells\": EDN text}"
+             :public? false
              :middleware [gate]
              :parameters {:body [:map [:cells :string]]}
              :handler (fn [request]
@@ -260,6 +261,7 @@
                             {:status 200 :body (dissoc (program-message r) :type)})))}}]
      ["/api/page/reset"
       {:post {:summary "Stop the server's loops and put the known-good program back"
+              :public? false
               :middleware [gate]
               :handler (fn [_]
                          (playground/reset-page!)
@@ -285,6 +287,7 @@
                           {:status 404 :body {:error "no environments"}}))}}]
      ["/api/eval"
       {:post {:summary "Evaluate Clojure on the server (real eval: token only): {\"code\": \"...\"}"
+              :public? false
               :middleware [gate]
               :parameters {:body [:map [:code :string]]}
               :handler (fn [request]
