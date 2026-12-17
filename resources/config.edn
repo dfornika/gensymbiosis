@@ -1,4 +1,11 @@
-{:http {;; Bind to localhost unless told otherwise: with evolution enabled this
+;; Public mode, for a server that people you don't know can reach. It leaves
+;; out everything that runs code sent from outside: server eval, nREPL, /mcp,
+;; changing definitions, sharing a canvas program with every page, rewriting
+;; the controller. Evolution and the token are off whatever else says.
+;; GENSYMBIOSIS_PUBLIC=true to turn it on; off for local work.
+{:public? #boolean #or [#env GENSYMBIOSIS_PUBLIC false]
+
+ :http {;; Bind to localhost unless told otherwise: with evolution enabled this
         ;; server compiles code it receives over HTTP.
         :host #or [#env GENSYMBIOSIS_HOST "127.0.0.1"]
 ;; 0.0.0.0 listens on every interface, which WSL2 needs before a

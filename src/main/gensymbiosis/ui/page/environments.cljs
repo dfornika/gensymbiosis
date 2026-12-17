@@ -6,6 +6,7 @@
   home unless someone with the token points it at another."
   (:require [clojure.string :as str]
             [gensymbiosis.ui.api :as api]
+            [gensymbiosis.ui.mode :as mode]
             [gensymbiosis.ui.page.code-view :as code-view]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.wire :as wire]
@@ -339,8 +340,9 @@
           (if (= id canvas)
             ($ :span {:class "env-tag" :data-testid "on-canvas"} "on the canvas")
             ($ :button {:class "quiet small" :disabled (not authed?)
-                        :title (if authed? (str "Show " id " on every canvas")
-                                   "Enter the token at the top to change what the canvas shows")
+                        :title (cond authed? (str "Show " id " on every canvas")
+                                     (mode/public?) "This server picks what the canvas shows"
+                                     :else "Enter the token at the top to change what the canvas shows")
                         :on-click #(wire/show-on-canvas! id)}
                "Show on canvas")))
        (when about ($ :p {:class "env-about"} about))

@@ -120,6 +120,7 @@
              :handler (fn [_] {:status 200 :body {:starters (starters/catalog)}})}}]
      ["/api/starters/:name/load"
       {:post {:summary "Load a starter: give the habitat its world (if any) and define its definitions"
+              :public? false
               :middleware [gate]
               :parameters {:path [:map [:name starter-name-schema]]}
               :handler (fn [request]
@@ -135,6 +136,7 @@
              :handler (fn [_] {:status 200 :body (safe-snapshot (habitat/snapshot habitat))})}}]
      ["/api/habitat/events"
       {:post {:summary "Queue an event for habitat-step"
+              :public? false
               :middleware [gate]
               :parameters {:body :any}
               :handler (fn [request]
@@ -142,6 +144,7 @@
                          {:status 202 :body {:queued true}})}}]
      ["/api/habitat/world"
       {:put {:summary "Replace the habitat's world"
+             :public? false
              :middleware [gate]
              :parameters {:body :any}
              :handler (fn [request]

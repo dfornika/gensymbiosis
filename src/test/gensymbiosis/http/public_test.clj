@@ -1,0 +1,94 @@
+(ns gensymbiosis.http.public-test
+  "Public mode: nothing that runs code sent from outside is left."
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
+            [gensymbiosis.config :as config]
+            [gensymbiosis.http.router :as router]
+            [gensymbiosis.system :as system]
+            [muuntaja.core :as m])
+  (:import [java.io InputStream]))
+
+(def token "test-token")
+
+(defn- test-system [public?]
+  ;; Evolution on and a token set, as in local dev: public mode has to win.
+  (system/init {:public? public?
+                :http {:host "127.0.0.1" :port 0}
+                :store {}
+                :nrepl {:port 7888}
+                :evolve {:enabled? true :token token :guard? true :timeout-ms 1000}}))
+
+(defn- request
+  ([sys method uri] (request sys method uri nil))
+  ([sys method uri body]
+   (let [[path query] (str/split uri #"\?" 2)
+         response (@(:handler sys)
+                   (cond-> {:request-method method
+                            :uri path
+                            :query-string query
+                            :headers {"accept" "application/json"
+                                      "authorization" (str "Bearer " token)}}
+                     body (-> (assoc :body (m/encode "application/json" body))
+                              (assoc-in [:headers "content-type"] "application/json"))))]
+     (update response :body #(if (instance? InputStream %) (m/decode "application/json" %) %)))))
+
+(def code-runners
+  "Every way in for code from outside, with a body that would run if it could."
+  [[:post "/api/eval" {:code "(+ 1 2)"}]
+   [:post "/mcp" {:jsonrpc "2.0" :id 1 :method "tools/list"}]
+   [:put "/api/defs/hello" {:source "(fn [_] 1)"}]
+   [:post "/api/defs/hello/rollback" nil]
+   [:get "/x/hello" nil]
+   [:post "/x/hello" {}]
+   [:put "/api/page" {:cells "[]"}]
+   [:post "/api/page/reset" nil]
+   [:put "/api/watch/controller" {:source "(defn control [o k] k)"}]
+   [:post "/api/starters/counter/load" nil]
+   [:post "/api/habitat/events" {:kind "tick"}]
+   [:put "/api/habitat/world" {}]
+   [:post "/state" {:hello "earth"}]])
+
+(deftest public-mode-leaves-out-code-from-outside
+  (let [sys (test-system true)]
+    (try
+      (testing "the config is hardened whatever it said"
+        (is (false? (get-in sys [:config :evolve :enabled?])))
+        (is (nil? (get-in sys [:config :evolve :token])))
+        (is (nil? (get-in sys [:config :nrepl :port]))))
+      (testing "with the token, none of them answer"
+        (doseq [[method uri body] code-runners]
+          (is (#{404 405} (:status (request sys method uri body)))
+              (str (name method) " " uri))))
+      (testing "token-only actions are refused too"
+        (is (= 403 (:status (request sys :post "/api/watch/intervene" {:do "lockdown" :env "home"})))))
+      (testing "watching still works"
+        (is (= {:public true} (:body (request sys :get "/api/mode"))))
+        (is (= "up" (-> (request sys :get "/health") :body :status)))
+        (is (= 200 (:status (request sys :get "/api/environments"))))
+        (is (= 200 (:status (request sys :get "/api/page"))))
+        (is (= 200 (:status (request sys :get "/api/life"))))
+        (is (= 200 (:status (request sys :get "/state")))))
+      (finally (system/stop sys)))))
+
+(deftest local-mode-keeps-them
+  (let [sys (test-system false)]
+    (try
+      (is (= {:public false} (:body (request sys :get "/api/mode"))))
+      (is (= 200 (:status (request sys :post "/api/eval" {:code "(+ 1 2)"}))))
+      (is (= 200 (:status (request sys :post "/state" {:hello "earth"}))))
+      (finally (system/stop sys)))))
+
+(deftest public-only-prunes-route-trees
+  (is (= ["/a" {:get {:handler :g}}]
+         (router/public-only ["/a" {:get {:handler :g} :put {:public? false :handler :p}}])))
+  (is (nil? (router/public-only ["/b" {:public? false :get {:handler :g}}])))
+  (is (nil? (router/public-only ["/c" {:post {:public? false :handler :p}}])))
+  (is (= ["/api" {:tags #{"t"}} ["/d" {:get {:handler :g}}]]
+         (router/public-only ["/api" {:tags #{"t"}}
+                              ["/d" {:get {:handler :g}}]
+                              ["/e" {:public? false :get {:handler :g}}]]))))
+
+(deftest harden-leaves-local-config-alone
+  (let [c {:evolve {:enabled? true :token "t"} :nrepl {:port 7888}}]
+    (is (= c (config/harden c)))
+    (is (= (assoc c :public? false) (config/harden (assoc c :public? false))))))

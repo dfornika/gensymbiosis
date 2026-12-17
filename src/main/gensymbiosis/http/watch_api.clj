@@ -76,6 +76,7 @@
         {:get {:summary "The controller's source"
                :handler (fn [_] {:status 200 :body {:source (surveillance/controller-source es)}})}
          :put {:summary "Rewrite the controller (token): Clojure defining (control observation knobs)"
+               :public? false
                :middleware [gate]
                :parameters {:body [:map [:source :string]]}
                :handler (fn [req] (answer (surveillance/define-controller! es (-> req :parameters :body :source))))}}]

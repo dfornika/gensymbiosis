@@ -168,6 +168,28 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Smoke test the jar in public mode
+        env:
+          # Evolution and a token asked for, as a mistake would: public mode wins.
+          GENSYMBIOSIS_PUBLIC: "true"
+          GENSYMBIOSIS_EVOLVE: "true"
+          GENSYMBIOSIS_TOKEN: ci-token
+          PORT: "8092"
+        run: |
+          java -Djava.net.preferIPv4Stack=true -jar target/gensymbiosis.jar &
+          echo $! > /tmp/public.pid
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8092/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8092/api/mode | jq -e '.public == true'
+          curl -fsS http://127.0.0.1:8092/ui/ | grep -q '/ui/js/main.js'
+          curl -fsS http://127.0.0.1:8092/api/environments | jq -e '.environments | length > 0'
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          auth=(-H "Authorization: Bearer $GENSYMBIOSIS_TOKEN" -H 'Content-Type: application/json')
+          [ "$(code -X POST http://127.0.0.1:8092/api/eval "${auth[@]}" -d '{"code": "(+ 1 2)"}')" = 404 ]
+          [ "$(code -X POST http://127.0.0.1:8092/mcp "${auth[@]}" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" = 404 ]
+          [ "$(code -X PUT http://127.0.0.1:8092/api/defs/triple "${auth[@]}" -d '{"source": "(fn [x] x)"}')" = 405 ]
+          [ "$(code -X PUT http://127.0.0.1:8092/api/page "${auth[@]}" -d '{"cells": "[]"}')" = 405 ]
+          kill $(cat /tmp/public.pid); wait $(cat /tmp/public.pid) || true
+
       - name: A restart against XTDB keeps the genome, the world, the page, the portals and life
         env:
           GENSYMBIOSIS_EVOLVE: "true"

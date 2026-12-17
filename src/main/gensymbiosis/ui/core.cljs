@@ -4,6 +4,7 @@
             [gensymbiosis.ui.api :as api]
             [gensymbiosis.ui.habitat :as habitat]
             [gensymbiosis.ui.lab :as lab]
+            [gensymbiosis.ui.mode :as mode]
             [gensymbiosis.ui.monitor :as monitor]
             [gensymbiosis.ui.page :as page]
             [gensymbiosis.ui.util :refer [pretty parse-json on-text]]
@@ -134,14 +135,16 @@
   ($ :header
      ($ :h1 "gensymbiosis")
      ($ :nav {:class "views" :role "tablist"}
-        (for [[v label] [["canvas" "Canvas"] ["lab" "Lab"] ["monitor" "Monitor"] ["workbench" "Workbench"]]]
+        (for [[v label] (cond-> [["canvas" "Canvas"] ["lab" "Lab"] ["monitor" "Monitor"]]
+                          (not (mode/public?)) (conj ["workbench" "Workbench"]))]
           ($ :button {:key v :role "tab" :aria-selected (= v view)
                       :class (str "tab" (when (= v view) " selected"))
                       :on-click #(set-view! v)}
              label)))
      ($ :span {:class (if live? "ok" "bad")} (if live? "● live" "○ reconnecting"))
      ($ :span {:class "spacer"})
-     ($ token-box {:token token :set-token! set-token!})))
+     (when-not (mode/public?)
+       ($ token-box {:token token :set-token! set-token!}))))
 
 (defui def-list [{:keys [defs selected on-select]}]
   ($ :section
@@ -313,7 +316,7 @@
                                    (set-view-state! v))]
     ($ :<>
        ($ header-bar {:live? live? :token token :set-token! set-token! :view view :set-view! set-view!})
-       (case view
+       (case (if (and (mode/public?) (= view "workbench")) "canvas" view)
          "workbench" ($ workbench {:defs defs :events events :seen-at-load seen-at-load :token token})
          "lab"       ($ lab/lab-view {:token token})
          "monitor"   ($ monitor/monitor-view {:token token})
@@ -327,8 +330,14 @@
 (defn render []
   (uix.dom/render-root ($ app) @root))
 
-(defn ^:export init []
-  (render))
+(defn ^:export init
+  "Ask the server what kind it is, then draw. If it can't say, draw anyway
+  as a local server would."
+  []
+  (-> (api/request "GET" "/api/mode")
+      (.then (fn [{:keys [status body]}] (when (= 200 status) (mode/set-mode! body))))
+      (.catch (fn [_]))
+      (.finally render)))
 
 (defn ^:dev/after-load reload! []
   (render))

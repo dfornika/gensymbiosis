@@ -104,6 +104,18 @@ The UI calls the API with relative URLs, so it works under whatever address
 you open it by. Hot reload connects to shadow-cljs on port 9630 at the same
 hostname as the page.
 
+## Public mode
+
+`GENSYMBIOSIS_PUBLIC=true` is for a server that people you don't know can
+reach. It leaves out everything that runs code sent from outside: server
+eval (`/api/eval` and the Server tab), nREPL, `/mcp`, changing definitions
+(`/api/defs` writes and `/x/...`), sharing a canvas program with every page,
+rewriting the controller, the habitat's writes and `POST /state`. Evolution
+and the token are off whatever else the config says, so the token-only game
+actions are refused too. Pages still run their own canvas code, in their own
+browser. The UI asks `GET /api/mode` and hides the Workbench, the token box
+and the Server tab. Off by default, so local work is unchanged.
+
 ## The web UI
 
 A small ClojureScript app at http://127.0.0.1:8080/ui/ for watching and
