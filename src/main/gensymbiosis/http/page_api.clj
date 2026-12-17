@@ -23,6 +23,9 @@
   and accepts, from anyone (rate-limited):
     {\"type\": \"through\", \"portal\": id, \"motes\": EDN}   motes fell into a portal
         (organisms among them go into the server's world)
+    {\"type\": \"view\", \"env\": \"marsh\"}
+        look at that environment's battlefield (null: whatever the canvas
+        shows); battle messages and carry are about it
     {\"type\": \"carry\", \"id\": \"h12\", \"x\": 0.4, \"y\": 0.6, \"drop\": bool}
         a robot of the canvas's world held (or put down) there
   and, with the token first:
@@ -107,7 +110,7 @@
     :environments {:type "environments" :view (pr-str (:view msg))}
     ;; The robots as numbers (gensymbiosis.battle/snapshot), five times a
     ;; second: plain arrays, the rest as EDN.
-    :battle  {:type "battle" :frame (:frame msg) :robots (:robots msg)
+    :battle  {:type "battle" :env (:env msg) :frame (:frame msg) :robots (:robots msg)
               :shots (:shots msg) :sparks (:sparks msg) :wrecks (:wrecks msg)
               :looks (pr-str (:looks msg)) :gates (pr-str (:gates msg))}
     nil))
@@ -124,7 +127,11 @@
   (let [authed?  (atom false)
         watching (atom nil)
         rate     (atom {:second 0 :n 0})
-        warned   (atom 0)]
+        warned   (atom 0)
+        ;; The environment whose battlefield this page looks at; nil
+        ;; follows the canvas.
+        view     (atom nil)
+        looking  (fn [] (or @view (some-> es envs/canvas)))]
     {:on-open
      (fn [socket]
        (let [ch (page/watch! pg)]
@@ -136,7 +143,8 @@
            (let [[msg port] (a/alts! [ch (a/timeout ping-ms)])]
              (if (= port ch)
                (when msg
-                 (some->> (outgoing msg) (send-json! socket))
+                 (when (or (not= :battle (:kind msg)) (nil? (:env msg)) (= (:env msg) (looking)))
+                   (some->> (outgoing msg) (send-json! socket)))
                  (recur))
                (do (when (ws/open? socket)
                      (try (ws/ping socket) (catch Exception _)))
@@ -212,8 +220,20 @@
 
            "carry"
            (limited (fn []
-                      (when-let [w (and es (envs/world-of es (envs/canvas es)))]
+                      (when-let [w (and es (envs/world-of es (looking)))]
                         (world/carry! w (:id msg) (:x msg) (:y msg) (true? (:drop msg))))))
+
+           "view"
+           (limited (fn []
+                      (let [id (:env msg)]
+                        (cond
+                          (not es) (refuse "no environments on this server")
+                          (nil? id) (do (reset! view nil)
+                                        (send-json! socket {:type "view" :env nil}))
+                          (not (and (string? id) (envs/world-of es id)))
+                          (refuse (str "no environment " (pr-str id)))
+                          :else (do (reset! view id)
+                                    (send-json! socket {:type "view" :env id}))))))
 
            "portal-add"
            (gated (fn []
@@ -243,7 +263,7 @@
                       (refuse "no environments on this server")
                       (answer (envs/set-canvas! es (:env msg))))))
 
-           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
+           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, view, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
 
      :on-close
      (fn [_ _ _]

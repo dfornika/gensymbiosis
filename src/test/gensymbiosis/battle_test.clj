@@ -154,7 +154,7 @@
     (is (= s (battle/carry s "nobody" 0.5 0.5 false)) "an unknown robot changes nothing"))
   (testing "on the station it can't be held over a wall"
     (let [s {:faction "home" :frame 0 :params {}
-             :hosts {"h1" {:id "h1" :faction "home" :pos (station/centre [24 16]) :vel [0.0 0.0]}}}]
+             :hosts {"h1" {:id "h1" :faction "home" :pos (station/room-centre :command) :vel [0.0 0.0]}}}]
       (is (= (get-in s [:hosts "h1" :pos])
              (get-in (battle/carry s "h1" 0.01 0.01 false) [:hosts "h1" :pos]))))))
 

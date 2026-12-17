@@ -8,26 +8,40 @@
   (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
   (:require [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]))
 
-(def cols 48)
-(def rows 32)
+(def cols 72)
+(def rows 48)
+
+(def size
+  "How much bigger the station is than a planet, each way: its rooms and
+  corridors are the same size as a planet's paces, there are just more of
+  them (gensymbiosis.battle and the canvas both scale by this)."
+  1.5)
 
 (def rooms
-  "The rooms, in tiles. Portals start in the four corner rooms."
-  [{:id :command    :name "Central command" :x 18 :y 12 :w 12 :h 8}
-   {:id :sequencing :name "Sequencing lab"  :x 4  :y 5  :w 12 :h 9}
-   {:id :archive    :name "Archive"         :x 32 :y 5  :w 12 :h 9}
-   {:id :greenhouse :name "Greenhouse"      :x 4  :y 19 :w 12 :h 9}
-   {:id :repair     :name "Repair bay"      :x 32 :y 19 :w 12 :h 9}
-   {:id :dreams     :name "Dream tank"      :x 20 :y 2  :w 8  :h 6}
-   {:id :bunks      :name "Bunks"           :x 20 :y 24 :w 8  :h 6}])
+  "The rooms, in tiles. Gates open in the corner rooms and the dream tank
+  and bunks (gensymbiosis.battle); robots of the station are made in
+  central command and eat in the greenhouse."
+  [{:id :command    :name "Central command" :x 29 :y 18 :w 14 :h 12}
+   {:id :sequencing :name "Sequencing lab"  :x 4  :y 4  :w 13 :h 11}
+   {:id :archive    :name "Archive"         :x 55 :y 4  :w 13 :h 11}
+   {:id :greenhouse :name "Greenhouse"      :x 4  :y 34 :w 13 :h 10}
+   {:id :repair     :name "Repair bay"      :x 55 :y 34 :w 13 :h 10}
+   {:id :dreams     :name "Dream tank"      :x 30 :y 3  :w 12 :h 7}
+   {:id :bunks      :name "Bunks"           :x 30 :y 38 :w 12 :h 7}
+   {:id :hangar     :name "Hangar"          :x 3  :y 19 :w 12 :h 10}
+   {:id :reactor    :name "Reactor"         :x 57 :y 19 :w 12 :h 10}])
 
 (def corridors
-  [{:x 16 :y 8  :w 16 :h 2}    ; north: sequencing, dream tank, archive
-   {:x 16 :y 22 :w 16 :h 2}    ; south: greenhouse, bunks, repair bay
-   {:x 23 :y 10 :w 2  :h 2}    ; north corridor to command
-   {:x 23 :y 20 :w 2  :h 2}    ; command to south corridor
-   {:x 9  :y 14 :w 3  :h 5}    ; west: sequencing to greenhouse
-   {:x 37 :y 14 :w 3  :h 5}])  ; east: archive to repair bay
+  [{:x 17 :y 8  :w 38 :h 2}    ; north: sequencing, dream tank, archive
+   {:x 17 :y 39 :w 38 :h 2}    ; south: greenhouse, bunks, repair bay
+   {:x 35 :y 10 :w 2  :h 8}    ; north corridor to command
+   {:x 35 :y 30 :w 2  :h 9}    ; command to south corridor
+   {:x 15 :y 23 :w 14 :h 2}    ; hangar to command
+   {:x 43 :y 23 :w 14 :h 2}    ; command to reactor
+   {:x 9  :y 15 :w 2  :h 4}    ; west: sequencing, hangar, greenhouse
+   {:x 9  :y 29 :w 2  :h 5}
+   {:x 61 :y 15 :w 2  :h 4}    ; east: archive, reactor, repair bay
+   {:x 61 :y 29 :w 2  :h 5}])
 
 (defn- inside? [{:keys [x y w h]} [c r]]
   (and (<= x c) (< c (+ x w)) (<= y r) (< r (+ y h))))
@@ -63,6 +77,12 @@
   "The middle of tile [c r], as a world position."
   [[c r]]
   [(/ (+ c 0.5) cols) (/ (+ r 0.5) rows)])
+
+(defn room-centre
+  "The middle of room `id`, as a world position."
+  [id]
+  (let [{:keys [x y w h]} (first (filter #(= id (:id %)) rooms))]
+    (centre [(+ x (quot w 2)) (+ y (quot h 2))])))
 
 (defn random-spot
   "A world position somewhere inside a random room, away from its walls."

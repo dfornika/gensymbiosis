@@ -45,18 +45,12 @@
 (defn attach-world!
   "Wire world `w` to the pages and the portals (on? true): a census every
   tick while anyone is watching, and organisms leaving through a random
-  portal now and then. With on? false, unwire it."
+  portal now and then. With on? false, unwire it. (Every world's
+  battlefield goes to the pages whatever the canvas shows: see
+  `attach-battles!`.)"
   [pg ps w on?]
   (if on?
     (do (world/on-tick! w (fn [s] (when (page/watched? pg) (page/emit! pg (census-message s)))))
-        ;; Where every robot is, and the shots, sparks and wrecks, every
-        ;; time the events are cleared (gensymbiosis.battle).
-        (world/on-move! w (let [known (atom {})]
-                            (fn [s]
-                              (when (and (zero? (mod (:frame s) world/events-every)) (page/watched? pg))
-                                (let [[robots k] (battle/looks-to-send s @known)]
-                                  (reset! known k)
-                                  (page/emit! pg (assoc (battle/snapshot s robots) :kind :battle)))))))
         (world/can-migrate! w #(and (page/watched? pg) (seq (portals/portals ps))))
         (world/on-emigrate! w (fn [o]
                                 (when-let [p (some-> (portals/portals ps) seq rand-nth)]
@@ -66,10 +60,33 @@
                                                             :hue      (:hue o)
                                                             :organism (world/public o)}]})))))
     (do (world/on-tick! w nil)
-        (world/on-move! w nil)
         (world/can-migrate! w (constantly false))
         (world/on-emigrate! w nil)))
   w)
+
+(defn- battle-sender
+  "What world `w` of environment `id` does after every battle step: where
+  every robot is, and the shots, sparks and wrecks, each time the events
+  are cleared (gensymbiosis.battle), tagged with the environment. Each
+  page picks the environment it's looking at (gensymbiosis.http.page-api)."
+  [pg id]
+  (let [known (atom {})]
+    (fn [s]
+      (when (and (zero? (mod (:frame s) world/events-every)) (page/watched? pg))
+        (let [[robots k] (battle/looks-to-send s @known)]
+          (reset! known k)
+          (page/emit! pg (assoc (battle/snapshot s robots) :kind :battle :env id)))))))
+
+(defn attach-battles!
+  "Every environment's battlefield goes to the pages; `attached` remembers
+  which worlds already send theirs ({id world}), so this can run every
+  round and catch new environments."
+  [es pg attached]
+  (doseq [id (environments/ids es)
+          :let [w (environments/world-of es id)]
+          :when (and w (not (identical? w (get @attached id))))]
+    (world/on-move! w (battle-sender pg id))
+    (swap! attached assoc id w)))
 
 (defn connect-environments!
   "Wire the environments to the pages: whichever environment the canvas
@@ -81,7 +98,10 @@
   (portals/on-intake! ps (fn [portal-id organisms]
                            (some-> (environments/world-of es (environments/canvas es))
                                    (world/arrive! portal-id organisms))))
-  (environments/on-round! es #(surveillance/round! es))
+  (let [attached (atom {})]
+    (attach-battles! es pg attached)
+    (environments/on-round! es #(do (surveillance/round! es)
+                                    (attach-battles! es pg attached))))
   (environments/on-view! es (fn [v]
                               (when (page/watched? pg)
                                 (page/emit! pg {:kind :environments :view (surveillance/through-fog es v)}))))

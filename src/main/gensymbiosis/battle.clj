@@ -28,7 +28,9 @@
   leave (`send-off`) walks to the gate and goes through (:departures).
 
   Positions run from 0 to 1 across and down the world, which is
-  `aspect` times as wide as it is high; distances are in heights."
+  `aspect` times as wide as it is high; distances are in heights of a
+  planet. The station is `station/size` times bigger each way, so there
+  the same distances and speeds cover less of it (`*size*`)."
   (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
   (:require [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]
             [gensymbiosis.life.station :as station]))
@@ -66,17 +68,26 @@
 
 (defn station? [s] (= "home" (:faction s "home")))
 
+(def ^:dynamic *size*
+  "How big the world being stepped is, in planets each way (see `sized`)."
+  1.0)
+
+(defn size-of [s] (if (station? s) station/size 1.0))
+
+(defmacro ^:private sized
+  "Body with distances and speeds scaled to world `s`'s size."
+  [s & body]
+  `(binding [*size* (size-of ~s)] ~@body))
+
 (defn- dist [[x1 y1] [x2 y2]]
-  (Math/hypot (* aspect (- x2 x1)) (- y2 y1)))
+  (* *size* (Math/hypot (* aspect (- x2 x1)) (- y2 y1))))
 
 ;; ---------------------------------------------------------------------------
 ;; Places: gates, where each faction comes in, the food
 
 (def ^:private open-gates [[0.06 0.5] [0.94 0.5] [0.5 0.08] [0.5 0.92] [0.1 0.12] [0.9 0.88]])
 (def ^:private station-gates
-  (mapv (fn [id] (let [{:keys [x y w h]} (first (filter #(= id (:id %)) station/rooms))]
-                   (station/centre [(+ x (quot w 2)) (+ y (quot h 2))])))
-        [:sequencing :archive :greenhouse :repair :dreams :bunks]))
+  (mapv station/room-centre [:sequencing :archive :greenhouse :repair :dreams :bunks :hangar :reactor]))
 
 (defn gate
   "Where the gate to world `to` is in this world."
@@ -92,13 +103,13 @@
   [s faction]
   (let [own (:faction s "home")]
     (cond
-      (= faction own) (if (station? s) (station/centre [24 16]) [0.5 0.5])
+      (= faction own) (if (station? s) (station/room-centre :command) [0.5 0.5])
       :else (gate s faction))))
 
 (defn food-spot
   "Where the food is: the greenhouse on the station, the middle elsewhere."
   [s]
-  (if (station? s) (station/centre [10 23]) [0.5 0.5]))
+  (if (station? s) (station/room-centre :greenhouse) [0.5 0.5]))
 
 (defn- jitter [[x y] r]
   [(+ x (* r (- (rand) 0.5))) (+ y (* r (- (rand) 0.5)))])
@@ -134,7 +145,7 @@
 ;; ---------------------------------------------------------------------------
 ;; Neighbours
 
-(defn- cell-of [[x y]] [(long (/ (* aspect x) cell)) (long (/ y cell))])
+(defn- cell-of [[x y]] [(long (/ (* *size* aspect x) cell)) (long (/ (* *size* y) cell))])
 
 (defn- grid [hosts]
   (persistent!
@@ -192,13 +203,14 @@
   [h near]
   (let [[x y] (:pos h)
         f     (:faction h)
+        k     *size*
         n     (count near)]
     (loop [i 0 friends 0 mx 0.0 my 0.0 vx 0.0 vy 0.0 sx 0.0 sy 0.0 ed Double/MAX_VALUE enemy nil]
       (if (< i n)
         (let [o  (nth near i)
               [ox oy] (:pos o)
-              dx (* aspect (- ox x))
-              dy (- oy y)
+              dx (* k aspect (- ox x))
+              dy (* k (- oy y))
               d  (Math/sqrt (+ (* dx dx) (* dy dy)))]
           (if (= f (:faction o))
             (if (< d 0.12)
@@ -269,8 +281,8 @@
         vel     (add (scale (:vel h) 0.75) (scale desired 0.25))
         [x y]   (:pos h)
         [vx vy] vel
-        nx      (+ x (/ (* vx dt) aspect))
-        ny      (+ y (* vy dt))
+        nx      (+ x (/ (* vx dt) aspect *size*))
+        ny      (+ y (/ (* vy dt) *size*))
         ok?     (fn [a b] (and (< 0.01 a 0.99) (< 0.01 b 0.99)
                                (or (not (station? s)) (station/walkable? a b))))]
     (cond
@@ -327,12 +339,17 @@
         h     (if (and (seq away) (< (rand) 0.7)) (rand-nth (vec away)) (some-> (seq cands) vec rand-nth))]
     (if h (assoc-in s [:hosts (:id h) :exit] to) s)))
 
+(declare step-sized)
+
 (defn step
   "The robots of world `s` one step on: placed if new, moved, firing.
   Destroyed robots go (bury is world's `bury`, called with the state, the
   robot and why); robots at their gate go to :departures. Shots, sparks
   and wrecks are added to :events for the pages."
   [s bury]
+  (sized s (step-sized s bury)))
+
+(defn- step-sized [s bury]
   (let [p     (:params s)
         dt    (/ (:move-ms p 100) 1000.0)
         hosts (mapv #(place s %) (vals (:hosts s)))
@@ -447,12 +464,17 @@
   it, in battle steps."
   20)
 
+(declare carry-sized)
+
 (defn carry
   "Robot `id` of world `s`, picked up on a page and held at x, y (0-1);
   with `drop?`, put down there. Held robots don't walk, but can still be
   shot. On the station a robot can't be held over a wall: it stays at the
   last spot on the floor. Put down on a gate, it goes through."
   [s id x y drop?]
+  (sized s (carry-sized s id x y drop?)))
+
+(defn- carry-sized [s id x y drop?]
   (if-let [h (get-in s [:hosts id])]
     (let [x    (max 0.02 (min 0.98 (double x)))
           y    (max 0.02 (min 0.98 (double y)))
