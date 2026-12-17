@@ -29,6 +29,7 @@
             [gensymbiosis.life.bloom :as bloom]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]
+            [gensymbiosis.battle :as battle]
             [gensymbiosis.world :as world])
   (:import [clojure.lang LineNumberingPushbackReader]
            [java.io StringReader]
@@ -314,9 +315,12 @@
                           ;; million, so migrants never meet their namesakes.
                           (as-> w (swap! (:state w) assoc
                                          :params (merge world/default-params (:params r))
-                                         :next (id-block es)))
+                                         :next (id-block es)
+                                         :faction id))
                           (world/reset-world!)))]
               (apply-definition! w r)
+              ;; Robots born here are of this place's faction.
+              (swap! (:state w) assoc :faction id)
               (swap! (:state es) assoc-in [:envs id]
                      {:id id :world w :source source :about (:about r) :params (or (:params r) {})})
               (when (and (nil? old) @(:stop es))
@@ -445,26 +449,63 @@
 ;; ---------------------------------------------------------------------------
 ;; Migration
 
+(defn- move-along!
+  "Organism `x` (public) from world `from` into `to`; back home if `to` is
+  full. -> [from to id] if it got there."
+  [envs from to x]
+  (let [src (get-in envs [from :world])
+        dst (get-in envs [to :world])
+        r   (when dst (world/arrive! dst (str "from " from) [(assoc x :entry from)]))]
+    (if (seq (:arrived r))
+      [from to (:id x)]
+      ;; Refused (the place is full, or gone): it goes back.
+      (do (when src (world/arrive! src (str "back from " to) [(assoc x :entry to)])) nil))))
+
 (defn migrate-once!
-  "Roll each link once; move an organism along the ones that come up.
-  Returns the moves made, as [from to id]."
+  "Roll each link once. A link that comes up sends a free virus along it
+  now, a third of the time, or else picks a robot to walk to its gate
+  (gensymbiosis.battle/send-to-gate); robots that have reached a gate
+  since last time go through. A world that isn't running has no battle,
+  so its robots are sent through straight away. Returns the moves made,
+  as [from to id]."
   [es]
-  (let [{:keys [envs links]} @(:state es)]
-    (vec
-     (for [[[from to] rate] links
-           :let [src (get-in envs [from :world])
-                 dst (get-in envs [to :world])]
-           :when (and src dst (< (rand) rate))
-           :let [o (volatile! nil)
-                 _ (swap! (:state src) (fn [s] (let [[s' x] (world/emigrate s)] (vreset! o x) s')))]
-           :when @o
-           :let [x (world/public @o)
-                 r (world/arrive! dst (str "from " from) [x])]
-           :when (or (seq (:arrived r))
-                     ;; Refused (the place is full): it goes back.
-                     (do (world/arrive! src (str "back from " to) [x]) false))]
-       (do (swap! (:state es) update-in [:moved [from to]] (fnil inc 0))
-           [from to (:id x)])))))
+  (let [{:keys [envs links]} @(:state es)
+        rolled (vec
+                (for [[[from to] rate] links
+                      :let [src (get-in envs [from :world])
+                            dst (get-in envs [to :world])]
+                      :when (and src dst (< (rand) rate))
+                      :let [virus? (< (rand) 0.35)
+                            o      (volatile! nil)
+                            _      (swap! (:state src)
+                                          (fn [s]
+                                            (cond
+                                              virus?
+                                              (let [[s' x] (world/emigrate s :viruses-only true)] (vreset! o x) s')
+                                              (world/running? src) (battle/send-to-gate s to)
+                                              :else
+                                              (let [[s' x] (world/emigrate s)] (vreset! o x) s'))))]
+                      :when @o
+                      :let [m (move-along! envs from to (world/public @o))]
+                      :when m]
+                  m))
+        walked (vec
+                (for [[from {w :world}] envs
+                      h (world/take-departures! w)
+                      :let [to (:exit h)
+                            m  (move-along! envs from to (world/public (world/plain-spoken (world/state w) h)))]
+                      :when m]
+                  m))]
+    ;; Each world knows where its gates go (to draw them, and for robots
+    ;; to walk to).
+    (doseq [[id {w :world}] envs
+            :let [gs (into (sorted-set) (for [[[f t] r] links :when (pos? r) :when (or (= f id) (= t id))]
+                                          (if (= f id) t f)))]
+            :when (not= gs (:gates (world/state w)))]
+      (swap! (:state w) assoc :gates gs))
+    (doseq [[from to] (concat rolled walked)]
+      (swap! (:state es) update-in [:moved [from to]] (fnil inc 0)))
+    (into rolled walked)))
 
 (defn start!
   "Start every world but home's (the system starts home), and migration."

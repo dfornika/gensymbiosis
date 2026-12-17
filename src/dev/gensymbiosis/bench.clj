@@ -7,7 +7,8 @@
   prints one line per size: milliseconds per tick (mean and 95th
   percentile) and the share spent in each phase. Fixed seed, so runs
   compare."
-  (:require [gensymbiosis.life.rng :as rng]
+  (:require [gensymbiosis.battle :as battle]
+            [gensymbiosis.life.rng :as rng]
             [gensymbiosis.world :as world]))
 
 (def phases
@@ -55,15 +56,22 @@
             {:n n :hosts (count (:hosts s)) :viruses (count (:viruses s))
              :mean-ms (/ (reduce + ts) (count ts))
              :p95-ms  (nth ts (int (* 0.95 (dec (count ts)))))
+             ;; A battle step (gensymbiosis.battle), ten of which go with
+             ;; every two ticks.
+             :move-ms (let [bury (fn [s _ _] s)
+                            s    (nth (iterate #(battle/clear-events (battle/step % bury)) s) 20)
+                            t0   (System/nanoTime)]
+                        (reduce (fn [s _] (battle/clear-events (battle/step s bury))) s (range 100))
+                        (/ (- (System/nanoTime) t0) 1e8))
              :phases  (into (sorted-map) (for [[k ns] @acc] [k (/ ns total)]))})
           (finally
             (doseq [[k v] vars] (alter-var-root v (constantly (orig k))))))))))
 
 (defn -main [& sizes]
   (doseq [n (map parse-long (or (seq sizes) ["50" "200" "500"]))]
-    (let [{:keys [hosts viruses mean-ms p95-ms phases]} (run n)]
-      (println (format "%4d robots (%d hosts, %d viruses): %.1f ms/tick mean, %.1f p95 | %s"
-                       n hosts viruses mean-ms p95-ms
+    (let [{:keys [hosts viruses mean-ms p95-ms move-ms phases]} (run n)]
+      (println (format "%4d robots (%d hosts, %d viruses): %.1f ms/tick mean, %.1f p95, %.1f ms/battle step | %s"
+                       n hosts viruses mean-ms p95-ms move-ms
                        (clojure.string/join " " (for [[k v] phases] (format "%s %.0f%%" k (* 100 v)))))))
     (flush))
   (shutdown-agents))

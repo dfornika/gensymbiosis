@@ -56,6 +56,7 @@
   own (:macros), so it can grow."
   (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
   (:require [clojure.core.async :as a]
+            [gensymbiosis.battle :as battle]
             [clojure.tools.logging :as log]
             [gensymbiosis.life.bloom :as bloom]
             [gensymbiosis.life.cpu :as cpu]
@@ -141,7 +142,11 @@
    :dream-sample   60    ; genomes looked over when a world dreams, at nightfall
    :dream-gain     12    ; bytes a new word must save, net, to be learnt
    :paralogs       0     ; chance each night that a learnt word is copied (see `paralogs`)
-   :word-drift     0})   ; chance each night that each copy changes a byte
+   :word-drift     0     ; chance each night that each copy changes a byte
+   :move-ms        100   ; how often the robots move and fight (gensymbiosis.battle), while
+                         ; the world runs on its own thread; 0 is never
+   :knockout       0})   ; chance a virus writes itself into a weapon gene (a dish or an arm),
+                         ; breaking it until the host recovers, instead of between genes
 
 (def param-keys (set (keys default-params)))
 
@@ -264,6 +269,10 @@
   (let [[id s] (if (:id o) [(:id o) s] (next-id s kind))
         ;; A robot is named once, at birth (see life/names).
         o      (cond-> o (and (= kind :host) (not (names/name? (:name o)))) (assoc :name (names/robot-name (:genome o))))
+        ;; A robot is of the faction of the world it's born in, unless it
+        ;; has one already (from its parent, or from home if it came
+        ;; through a gate): see gensymbiosis.battle.
+        o      (cond-> o (and (= kind :host) (nil? (:faction o))) (assoc :faction (:faction s "home")))
         o      (cond->> (read-organism s (assoc o :id id))
                  ;; Newborns switch their timed genes on from birth, as a
                  ;; restored world would.
@@ -286,7 +295,7 @@
 (defn public
   "An organism as it's shown and sent: plain data, the genome as bytes."
   [o]
-  (cond-> (into {} (remove (comp nil? val)) (select-keys o [:id :name :kind :genome :parent :hue :state :age :host]))
+  (cond-> (into {} (remove (comp nil? val)) (select-keys o [:id :name :kind :genome :parent :hue :state :age :host :faction]))
     (:energy o)    (assoc :energy (/ (Math/round (* 10.0 (:energy o))) 10.0))
     (:infection o) (assoc :infection (select-keys (:infection o) [:virus :genes :since]))
     (seq (:memory o)) (assoc :memory (:memory o))
@@ -500,7 +509,8 @@
         half  (/ (:energy host) 2.0)
         inf   (:infection host)
         pro   (:provirus host)
-        child (cond-> (new-host g :parent (:id host) :hue (drift-hue (:hue host)) :energy half)
+        child (cond-> (assoc (new-host g :parent (:id host) :hue (drift-hue (:hue host)) :energy half)
+                             :faction (:faction host))
                 ;; The virus goes with the bytes, if they made it across.
                 (and inf (dna/find-segment g (:genes inf)))
                 (assoc :state :I :infection (assoc inf :since (:tick s)))
@@ -865,10 +875,22 @@
      s
      @events)))
 
+(defn weapon-sites
+  "Places just inside the genes of `g` that make a weapon (a dish or an
+  arm): a virus written in there breaks the gene."
+  [s g]
+  (let [ms (macros s)]
+    (vec (for [[a b] (dna/orfs g ms)
+               :when (some #(and (seq? %) (= 'part (first %)) (#{:dish :arm} (second %)))
+                           (dna/proteins (subvec (vec g) a b) ms))]
+           (inc a)))))
+
 (defn- infect [s virus host]
   (let [g     (:genome host)
+        p     (:params s)
+        arms  (when (and (pos? (:knockout p 0)) (< (rand) (:knockout p))) (seq (weapon-sites s g)))
         sites (dna/boundaries g (macros s))
-        at    (rand-nth sites)]
+        at    (if arms (rand-nth (vec arms)) (rand-nth sites))]
     (assoc-in s [:hosts (:id host)]
               (read-organism s
                              (-> host
@@ -1059,11 +1081,13 @@
         (update :types #(vec (take-last types-size (conj (or % []) (select-keys c [:tick :receptors :coats])))))))))
 
 (defn emigrate
-  "Take one organism out of the world, to leave through a portal.
+  "Take one organism out of the world, to leave through a portal (with
+  `:viruses-only`, only a free virus).
   -> [s organism], or [s nil] when there's no one."
-  [s]
+  [s & {:keys [viruses-only]}]
   (let [pick (cond
-               (and (seq (:viruses s)) (< (rand) 0.35)) [:viruses (rand-nth (vec (keys (:viruses s))))]
+               (and (seq (:viruses s)) (or viruses-only (< (rand) 0.35))) [:viruses (rand-nth (vec (keys (:viruses s))))]
+               viruses-only nil
                (> (count (:hosts s)) (:min-hosts (:params s))) [:hosts (rand-nth (vec (keys (:hosts s))))])]
     (if-let [[k id] pick]
       (let [o (get-in s [k id])]
@@ -1111,11 +1135,14 @@
 
 (defn create
   "A world. `on-tick` is called after every tick with the new state (on the
-  scheduler's thread); `on-emigrate` with each organism that leaves."
+  scheduler's thread); `on-emigrate` with each organism that leaves;
+  `on-move` after every battle step (see `move!`) with the new state, its
+  :events (shots, sparks, wrecks) not yet cleared."
   []
   {:state       (atom (seeded))
    :stop        (atom nil)
    :on-tick     (atom nil)
+   :on-move     (atom nil)
    :on-emigrate (atom nil)
    :can-migrate (atom (constantly false))})
 
@@ -1136,18 +1163,53 @@
     (when (and out @on-emigrate) (@on-emigrate out))
     (census-of @state)))
 
+(def events-every
+  "Battle steps between two clearings of the events (shots, sparks,
+  wrecks): pages get a snapshot as often, with everything since the last."
+  2)
+
+(defn move!
+  "The robots one battle step on, now (gensymbiosis.battle): they move,
+  fight, die, and walk out through gates (kept in :departures for whoever
+  runs the gates). Calls on-move with the new state; every `events-every`
+  steps, after that, clears its events."
+  [{:keys [state on-move]}]
+  (let [s (swap! state battle/step bury)]
+    (when-let [f @on-move] (f s))
+    (when (zero? (mod (:frame s) events-every))
+      (swap! state battle/clear-events))
+    nil))
+
+(defn take-departures!
+  "The robots that walked through a gate since last time, taken out."
+  [w]
+  (let [out (volatile! nil)]
+    (swap! (:state w) (fn [s] (let [[s' d] (battle/take-departures s)] (vreset! out d) s')))
+    (vec @out)))
+
 (defn start!
-  "Tick the world on its own thread until stop!."
+  "Run the world on its own thread until stop!: a battle step every
+  :move-ms and a tick every :tick-ms."
   [{:keys [state stop] :as w}]
   (let [ch (a/chan)]
     (reset! stop ch)
     (a/thread
-      (loop []
-        (let [[_ port] (a/alts!! [ch (a/timeout (get-in @state [:params :tick-ms] 500))])]
+      (loop [next-tick (+ (System/currentTimeMillis) (get-in @state [:params :tick-ms] 500))]
+        (let [p        (:params @state)
+              tick-ms  (:tick-ms p 500)
+              move-ms  (:move-ms p 0)
+              now      (System/currentTimeMillis)
+              wait     (if (pos? move-ms) (min move-ms (max 0 (- next-tick now))) (max 0 (- next-tick now)))
+              [_ port] (a/alts!! [ch (a/timeout wait)])]
           (when-not (= port ch)
-            (try (tick! w)
-                 (catch Throwable t (log/warn t "the world's tick failed")))
-            (recur)))))
+            (when (pos? move-ms)
+              (try (move! w)
+                   (catch Throwable t (log/warn t "the battle step failed"))))
+            (if (>= (System/currentTimeMillis) next-tick)
+              (do (try (tick! w)
+                       (catch Throwable t (log/warn t "the world's tick failed")))
+                  (recur (+ (max next-tick (- (System/currentTimeMillis) tick-ms)) tick-ms)))
+              (recur next-tick))))))
     w))
 
 (defn stop! [{:keys [stop]}]
@@ -1180,6 +1242,7 @@
         :history (filterv #(> (:tick %) (:tick from)) (:history s))}))))
 
 (defn on-tick! [w f] (reset! (:on-tick w) f))
+(defn on-move! [w f] (reset! (:on-move w) f))
 (defn on-emigrate! [w f] (reset! (:on-emigrate w) f))
 (defn can-migrate! [w f] (reset! (:can-migrate w) f))
 
@@ -1237,7 +1300,8 @@
   "Start the world over from the seeds, keeping the parameters (and the
   environment's food)."
   [w]
-  (swap! (:state w) (fn [s] (merge (seeded (:params s) (:next s)) (select-keys s [:food]))))
+  (swap! (:state w) (fn [s] (cond-> (merge (seeded (:params s) (:next s)) (select-keys s [:food :faction]))
+                              (:faction s) (update :hosts update-vals #(assoc % :faction (:faction s))))))
   (census w))
 
 (defn read-genome
@@ -1522,7 +1586,9 @@
                     (>= (count (get s k)) (if (= kind :host) (:max-hosts p) (:max-viruses p)))
                     (do (vswap! res update :refused conj "the world is full") s)
                     :else
-                    (let [g   (dna/as-bytes (vec (:genome o)) (macros s))
+                    (let [fac (when (string? (:faction o)) (subs (:faction o) 0 (min 24 (count (:faction o)))))
+                          entry (when (string? (:entry o)) (:entry o))
+                          g   (dna/as-bytes (vec (:genome o)) (macros s))
                           g   (if (map? g) [] g)
                           vg  (some-> (:infection o) :genes vec (dna/as-bytes (macros s)))
                           inf (when-let [i (:infection o)]
@@ -1541,7 +1607,9 @@
                                                                                 (filter dna/byte-genome?))
                                                                        (:memory o))))]
                       (vswap! res update :arrived conj id)
-                      (add-organism s (assoc o :id id :via portal-id))))))
+                      (add-organism s (cond-> (assoc o :id id :via portal-id)
+                                        (and fac (= kind :host)) (assoc :faction fac)
+                                        (and entry (= kind :host)) (assoc :entry entry)))))))
               s
               (take 32 organisms))))
     @res))
@@ -1570,9 +1638,10 @@
              (let [s' (merge (seeded) saved
                              {:params (merge default-params (select-keys (:params saved) param-keys))
                               :macros (or (:macros saved) dna/default-macros)}
-                             (select-keys s [:food]))]
+                             (select-keys s [:food :faction]))]
                (-> s'
-                   (update :hosts update-vals #(express-timers s' (upgrade s' %)))
+                   (update :hosts update-vals #(cond-> (express-timers s' (upgrade s' %))
+                                                 (nil? (:faction %)) (assoc :faction (:faction s' "home"))))
                    (update :viruses update-vals #(upgrade s' %))))))
     true))
 

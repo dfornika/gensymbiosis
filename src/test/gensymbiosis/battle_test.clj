@@ -1,0 +1,126 @@
+(ns gensymbiosis.battle-test
+  "The robots of a world moving and fighting."
+  (:require [clojure.test :refer [deftest is testing use-fixtures]]
+            [gensymbiosis.battle :as battle]
+            [gensymbiosis.environments :as environments]
+            [gensymbiosis.life.dna :as dna]
+            [gensymbiosis.life.rng :as rng]
+            [gensymbiosis.life.station :as station]
+            [gensymbiosis.world :as world]))
+
+(use-fixtures :each (partial rng/with-seed 42))
+
+(defn- bury [s h cause] (update s :buried (fnil conj []) [(:id h) cause]))
+
+(defn- steps [s n] (reduce (fn [s _] (battle/step s bury)) s (range n)))
+
+(defn- with-parts
+  "A seeded robot whose parts are `parts` (its genome is a starter's, so
+  only the parts and faction matter here)."
+  [s parts faction pos]
+  (-> (first (vals (:hosts s)))
+      (assoc :faction faction :pos pos :vel [0.0 0.0] :traits {:parts parts})
+      (dissoc :hp)))
+
+(deftest robots-get-a-place-and-keep-to-the-floor
+  (let [s (steps (world/seeded) 50)]
+    (is (every? :pos (vals (:hosts s))))
+    (is (every? (fn [{[x y] :pos}] (station/walkable? x y)) (vals (:hosts s)))
+        "on the station, nobody walks through walls")
+    (is (= 50 (:frame s)))))
+
+(deftest weapons-come-from-parts
+  (is (= 2 (:lasers (battle/kit [:dish :dish :wheel]))))
+  (is (= 1 (:arms (battle/kit [:arm]))))
+  (is (= 0.5 (:armour (battle/kit [:panel :panel]))))
+  (is (= 0.6 (:armour (battle/kit [:panel :panel :panel :panel]))) "armour tops out")
+  (is (> (:max-hp (battle/kit [:tank])) (:max-hp (battle/kit []))))
+  (is (> (:range (battle/kit [:dish :antenna])) (:range (battle/kit [:dish]))))
+  (is (> (:speed (battle/kit [:wheel])) (:speed (battle/kit [])))))
+
+(deftest enemies-fight-and-leave-wrecks
+  (let [s0  (assoc (world/seeded) :faction "marsh" :hosts {})
+        a   (assoc (with-parts (world/seeded) [:dish :dish :tank :wheel] "marsh" [0.45 0.5]) :id "h1" :energy 5.0)
+        b   (assoc (with-parts (world/seeded) [] "highlands" [0.55 0.5]) :id "h2")
+        s   (-> s0 (assoc-in [:hosts "h1"] a) (assoc-in [:hosts "h2"] b))
+        end (reduce (fn [s _] (if (get-in s [:hosts "h2"]) (battle/step s bury) (reduced s))) s (range 400))]
+    (is (nil? (get-in end [:hosts "h2"])) "the unarmed robot is shot to nothing")
+    (is (some? (get-in end [:hosts "h1"])))
+    (is (= [["h2" "destroyed by a marsh robot"]] (:buried end)))
+    (is (= 1 (count (get-in end [:events :wrecks]))))
+    (is (seq (get-in end [:events :shots])) "lasers fired")
+    (is (> (get-in end [:hosts "h1" :energy]) 5.0) "the winner loots the wreck")))
+
+(deftest friends-dont-shoot-each-other
+  (let [s0 (assoc (world/seeded) :faction "marsh" :hosts {})
+        s  (reduce (fn [s i]
+                     (assoc-in s [:hosts (str "h" i)]
+                               (assoc (with-parts (world/seeded) [:dish :arm] "marsh" [(+ 0.4 (* 0.02 i)) 0.5])
+                                      :id (str "h" i))))
+                   s0 (range 6))
+        end (steps s 100)]
+    (is (= 6 (count (:hosts end))))
+    (is (empty? (get-in end [:events :shots])))))
+
+(deftest robots-walk-out-through-gates
+  (let [s0 (-> (world/seeded) (assoc :faction "marsh" :hosts {}))
+        h  (assoc (with-parts (world/seeded) [:wheel] "marsh" [0.5 0.5]) :id "h1")
+        s  (-> s0 (assoc-in [:hosts "h1"] h) (battle/send-to-gate "home"))
+        end (reduce (fn [s _] (if (seq (:departures s)) (reduced s) (battle/step s bury))) s (range 600))
+        [end gone] (battle/take-departures end)]
+    (is (= "home" (:exit (get-in s [:hosts "h1"]))))
+    (is (= ["h1"] (mapv :id gone)))
+    (is (empty? (:hosts end)))
+    (is (nil? (:departures end)))))
+
+(deftest a-virus-can-break-a-weapon-gene
+  (let [s     (world/seeded)
+        h     (first (filter #(some #{:dish} (get-in % [:traits :parts])) (vals (:hosts s))))
+        v     (first (vals (:viruses s)))
+        sites (world/weapon-sites s (:genome h))
+        g     (dna/splice (:genome h) (:genome v) (first sites))
+        sick  (world/read-organism s (assoc h :genome g))
+        well  (world/read-organism s (assoc h :genome (dna/excise g (:genome v))))]
+    (is (seq sites))
+    (is (not-any? #{:dish} (get-in sick [:traits :parts])) "the dish is gone while the virus is in")
+    (is (some #{:dish} (get-in well [:traits :parts])) "and back once it's cut out")))
+
+(deftest knockout-infections-disarm
+  (let [s   (-> (world/seeded) (assoc-in [:params :knockout] 1.0) (assoc-in [:params :contact] 1.0)
+                (assoc-in [:params :cross-immunity] 2.0))
+        armed (fn [s] (count (filter #(some #{:dish :arm} (get-in % [:traits :parts]))
+                                     (filter :infection (vals (:hosts s))))))
+        s'  (world/step s)]
+    (is (pos? (count (filter :infection (vals (:hosts s'))))) "some got infected")
+    (is (zero? (armed s')) "and no infected robot still has its weapon")))
+
+(deftest snapshots-are-compact
+  (let [s    (steps (world/seeded) 5)
+        [rs known] (battle/looks-to-send s {})
+        snap (battle/snapshot s rs)]
+    (is (= (* 4 (count (:hosts s))) (count (:robots snap))))
+    (is (every? int? (:robots snap)))
+    (is (= (count (:hosts s)) (count (:looks snap))) "a page that knows nobody gets every look")
+    (is (every? #(contains? % :parts) (:looks snap)))
+    (let [[again _] (battle/looks-to-send (update s :frame inc) known)]
+      (is (< (count again) (count (:hosts s))) "then only a tenth or so"))))
+
+(deftest robots-keep-their-faction-through-gates
+  (let [es (environments/create (world/create))]
+    (environments/define! es environments/home environments/home-source)
+    (environments/define! es "marsh" "(def params {})")
+    (environments/link! es environments/home "marsh" 1.0)
+    (let [home (environments/world-of es environments/home)
+          marsh (environments/world-of es "marsh")
+          h    (first (vals (:hosts (world/state home))))]
+      (is (= "home" (:faction h)))
+      (is (= "marsh" (:faction (first (vals (:hosts (world/state marsh)))))))
+      ;; A robot that reached home's gate to marsh goes through on the next round.
+      (swap! (:state home) (fn [s] (-> s (update :hosts dissoc (:id h)) (assoc :departures [(assoc h :exit "marsh")]))))
+      (with-redefs [rng/rand (constantly 0.99)]
+        (environments/migrate-once! es))
+      (let [there (get-in (world/state marsh) [:hosts (:id h)])]
+        (is (some? there))
+        (is (= "home" (:faction there)) "an invader keeps its faction")
+        (is (= "home" (:entry there)) "and comes in by the gate from home"))
+      (is (= #{"marsh"} (:gates (world/state home)))))))

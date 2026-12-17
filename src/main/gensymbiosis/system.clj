@@ -6,6 +6,7 @@
   restarting Jetty."
   (:require [clojure.tools.logging :as log]
             [gensymbiosis.accounts :as accounts]
+            [gensymbiosis.battle :as battle]
             [gensymbiosis.config :as config]
             [gensymbiosis.http.auth-api :as auth-api]
             [gensymbiosis.nrepl :as nrepl]
@@ -48,6 +49,14 @@
   [pg ps w on?]
   (if on?
     (do (world/on-tick! w (fn [s] (when (page/watched? pg) (page/emit! pg (census-message s)))))
+        ;; Where every robot is, and the shots, sparks and wrecks, every
+        ;; time the events are cleared (gensymbiosis.battle).
+        (world/on-move! w (let [known (atom {})]
+                            (fn [s]
+                              (when (and (zero? (mod (:frame s) world/events-every)) (page/watched? pg))
+                                (let [[robots k] (battle/looks-to-send s @known)]
+                                  (reset! known k)
+                                  (page/emit! pg (assoc (battle/snapshot s robots) :kind :battle)))))))
         (world/can-migrate! w #(and (page/watched? pg) (seq (portals/portals ps))))
         (world/on-emigrate! w (fn [o]
                                 (when-let [p (some-> (portals/portals ps) seq rand-nth)]
@@ -57,6 +66,7 @@
                                                             :hue      (:hue o)
                                                             :organism (world/public o)}]})))))
     (do (world/on-tick! w nil)
+        (world/on-move! w nil)
         (world/can-migrate! w (constantly false))
         (world/on-emigrate! w nil)))
   w)
