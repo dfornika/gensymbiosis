@@ -451,3 +451,25 @@
     (is (every? lab/replicator? ps) "none is a parasite")
     (is (some (fn [p] (some #(re-find #"\(st shed\)" (pr-str %)) p)) ps) "some shed from a program")
     (is (some (fn [p] (some #(re-find #":virion" (pr-str %)) p)) ps) "and some with a tag")))
+
+(deftest a-robot-has-a-gene-card
+  (let [w (world/create)]
+    (swap! (:state w) assoc :hosts {} :viruses {})
+    (world/set-params! w {:min-hosts 0 :spillover 100000 :contact 1.0 :recovery 0 :virus-mutation 0})
+    (let [h (world/release! w :host '[(gene (map (mod 10)) (map (+ 10)) (receptor 3))])
+          c (world/card w (:id h))]
+      (is (= (:id h) (:id c)))
+      (is (pos? (:length c)))
+      (is (seq (:genes c)) "its genes, one by one")
+      (is (every? #(contains? % :on) (:genes c)))
+      (is (some #(= :surface (:role %)) (:genes c)) "the receptor gene is on its surface")
+      (is (nil? (:virus c)) "no virus yet")
+      (is (= {} (:lost c)))
+      (testing "once a virus is in, the card shows where"
+        (world/release! w :virus '[(gene (coat 2) (tag odd? :virion))])
+        (dotimes [_ 5] (world/tick! w))
+        (let [c (world/card w (:id h))]
+          (is (= :I (get-in (world/state w) [:hosts (:id h) :state])))
+          (is (:virus c))
+          (is (<= 0 (get-in c [:virus :at]) (:length c))))))
+    (is (nil? (world/card w "nobody")))))

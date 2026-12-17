@@ -312,9 +312,20 @@
                ($ :span {:class "muted"} (str (js/Math.round (* 100 identity)) "% same opcode · " seeds " seeds")))
             ($ :pre {:class "lab-align"} alignment))))))
 
+(defonce ^{:doc "A robot sent over from the canvas to be studied: the
+  Lab picks it once its sample has loaded, and the page switches to the
+  Lab when this is set (gensymbiosis.ui.core)."}
+  !study (atom nil))
+
+(defn study!
+  "Open robot `o` (an organism map with its :genome) in the Lab."
+  [o]
+  (reset! !study (select-keys o [:id :kind :genome :macros :parent :hue :faction])))
+
 (defui lab-view [{:keys [token]}]
   (let [[envs set-envs!]       (uix/use-state ["home"])
-        [env set-env!]         (uix/use-state "home")
+        ;; A robot sent from the canvas comes from the canvas's world.
+        [env set-env!]         (uix/use-state #(or (when @!study (:canvas @engine/!environments)) "home"))
         [kind set-kind!]       (uix/use-state "")
         [sample set-sample!]   (uix/use-state [])
         [macros set-macros!]   (uix/use-state dna/default-macros)
@@ -414,6 +425,16 @@
                       :set-fit-bits! set-fit-bits!})
        js/undefined)
      [env kind])
+    (uix/use-effect
+     (fn []
+       ;; A robot sent over from the canvas: put it on the bench once the
+       ;; sample (and with it the world's genetic code) is in.
+       (when (seq sample)
+         (when-let [o @!study]
+           (reset! !study nil)
+           (pick! (merge {:kind :host} (or (some #(when (= (:id o) (:id %)) %) sample) o)))))
+       js/undefined)
+     [sample])
     (uix/use-effect
      (fn []
        ;; A new or edited genome puts the ribosome back off the map.
