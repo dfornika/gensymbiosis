@@ -76,6 +76,14 @@ try {
     await bar.getByTestId('squad-free').click();
     await bar.getByTestId('squad-pick').waitFor({ timeout: 5000 });
     check(true, 'let go, they go back to doing as they please');
+
+    // Building: on your own world, the Build button opens the tools.
+    await bar.getByTestId('build-open').click();
+    const energy = await bar.getByTestId('build-energy').textContent();
+    check(/⚡ \d+/.test(energy), `the build tools show what your robots can spend (${energy})`);
+    await bar.getByTestId('build-done').click();
+    await bar.getByTestId('squad-pick').waitFor({ timeout: 5000 });
+    check(true, 'done building, back to the squad');
   }
 
   // The canvas page: motes, portals and the server's robots, in compiled code.
