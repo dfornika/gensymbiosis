@@ -42,9 +42,6 @@
        "Finally, `eval` runs any Clojure on the server, unguarded, in a namespace with helpers ((help) lists them): "
        "among them (program), (set-cell! id source) and (page-eval! form) reach the canvas page, whose own code "
        "is a program of SCI cells running in every open browser, and (every! k ms f) starts a loop. "
-       "The canvas has portals: motes that fall into one travel here as data, go through its guarded "
-       "function, and come back out changed; (portal-list), (add-portal! kind), (connect! from to) and "
-       "(throw! id motes) play with them. "
        "Last, and liveliest: a world of robots (hosts) and computer viruses runs on the server all the time, "
        "a software artificial-life simulation. Every organism has a genome of bytes (sent as hex). At birth "
        "a ribosome reads it, like a CPU: start and stop opcodes mark genes, and each gene makes proteins. "
@@ -62,7 +59,6 @@
        "`sample` and `organism` let you look closely (with ancestry; the recently dead too), `phylogeny` draws the family "
        "tree in Newick, `express` tries a genome on numbers "
        "without touching the world, `disassemble` reads one, and `release`, `vaccinate`, `cull` and `life_params` change it. "
-       "Organisms also leave through portals onto open pages and come back. "
        "There are several environments, each its own world with its own numbers and food, defined by a "
        "small Clojure namespace you can rewrite (`environments`, `environment`, `define_environment`), "
        "joined by links that carry organisms between them (`link_environments`). The life tools take an "
@@ -191,7 +187,7 @@
     :description (str "One organism by id (like h12 or v40): its genome as hex and as a disassembly listing, the "
                       "proteins its ribosome made, and its line of ancestors back as far as the world "
                       "remembers. Recently dead or departed organisms are kept too, with alive false, the tick they "
-                      "died and why (starved, old age, infected a host, expired, culled, left through a portal...).")
+                      "died and why (starved, old age, infected a host, expired, culled, left for another world...).")
     :inputSchema {:type "object" :properties {:id {:type "string"}} :required ["id"]}
     :annotations {:readOnlyHint true}}
 
@@ -433,7 +429,7 @@
 
    {:name "show_on_canvas"
     :description (str "Point the canvas pages at an environment: from then on its census is the chart in the "
-                      "corner, and its organisms are the ones that come and go through the portals. Home "
+                      "corner. Home "
                       "is the default; the environments panel on the page shows the rest either way.")
     :inputSchema {:type "object" :properties {:env {:type "string"}} :required ["env"]}}
 
@@ -445,7 +441,7 @@
    {:name "eval"
     :description (str "Evaluate Clojure on the server: real eval, no guard, in the gensymbiosis.playground "
                       "namespace, where (help) lists the helpers for the habitat, the genome, the canvas page's "
-                      "program, pushing code to open pages, portals, and loops. Returns the printed value of the last form "
+                      "program, pushing code to open pages, and loops. Returns the printed value of the last form "
                       "and anything printed, or the error. Gives up waiting after 5 seconds.")
     :inputSchema {:type "object"
                   :properties {:code {:type "string" :description "One or more Clojure forms."}}

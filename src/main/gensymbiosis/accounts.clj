@@ -124,6 +124,13 @@
     (change! accts #(update % sub assoc :status status :decided-by by :decided (str (Instant/now))))
     (account accts sub)))
 
+(defn set-side!
+  "Account `sub` now plays for `faction` (see gensymbiosis.sides)."
+  [accts sub faction]
+  (when (get @(:state accts) sub)
+    (change! accts #(assoc-in % [sub :side] faction))
+    (account accts sub)))
+
 (defn all
   "Every account, oldest first."
   [accts]

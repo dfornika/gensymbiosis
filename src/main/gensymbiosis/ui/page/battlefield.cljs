@@ -23,6 +23,9 @@
 ;; Effects, each with :born (ms): shots, sparks (particles) and wrecks.
 (defonce !fx (atom {:shots [] :sparks [] :wrecks []}))
 
+;; The robots of your side you've picked to give orders to (ids).
+(defonce !selected (atom #{}))
+
 (def faction-names
   "By faction number, as gensymbiosis.battle/factions has them."
   places/ids)
@@ -68,8 +71,16 @@
                                                       :born (or (:born old) t)})))
                                   (transient {}) (partition 4 flat)))
                    ls    (reduce (fn [ls l] (assoc ls (:id l) l)) (:looks f) looks)]
-               (assoc f :robots next :at t :every every :gates gates
+               (assoc f :robots next :at t :every every :gates gates :env (get m "env")
+                      :builds (mapv as-vec (as-vec (get m "builds")))
+                      :gate-state (try (cljs.reader/read-string (get m "gate-state")) (catch :default _ {}))
+                      :energy (get m "energy")
+                      :fog (get m "fog") :cols (get m "cols") :rows (get m "rows")
                       :looks (select-keys ls (keys next))))))
+    ;; Picked robots that are gone (or out of sight) are no longer picked.
+    (let [here (:robots @!field)]
+      (when (some #(not (contains? here %)) @!selected)
+        (swap! !selected #(into #{} (filter (fn [id] (contains? here id))) %))))
     (swap! !fx
            (fn [fx]
              (-> fx
@@ -140,6 +151,25 @@
     (for [[id r] (:robots f)] (into [id] (where-now id r f t)))))
 
 (defn count-robots [] (count (:robots @!field)))
+
+(defn mine-in
+  "Ids of robots of faction number `side` inside the box [x0 y0 x1 y1]
+  (0-1, any corners)."
+  [side [x0 y0 x1 y1]]
+  (let [f @!field t (now)
+        [ax bx] (sort [x0 x1]) [ay by] (sort [y0 y1])]
+    (set (for [[id r] (:robots f)
+               :when (= side (flag-faction (:flags r)))
+               :let [[x y] (where-now id r f t)]
+               :when (and (<= ax x bx) (<= ay y by))]
+           id))))
+
+(defn middle-of
+  "The middle of robots `ids` (0-1), or nil if none are here."
+  [ids]
+  (let [ps (keep position ids)]
+    (when (seq ps)
+      [(/ (reduce + (map first ps)) (count ps)) (/ (reduce + (map second ps)) (count ps))])))
 
 (defn organism
   "Robot `id` as an organism map, for its profile, or nil if it's gone."
@@ -225,16 +255,37 @@
 
 (defn- draw-gate!
   "A gate to another world: a dark throat with a turning ring of pixels in
-  the colour of the world it leads to."
-  [^js g [x y] fi t ww wh px]
+  the colour of the world it leads to. Under it, two bars: its power
+  (blue) and its health; a closed gate's ring stands still and grey, with
+  a bar across it. `state` is [power health open?] (0-100), or nil."
+  [^js g ^js over [x y] fi t ww wh px state]
   (let [cx (* x ww) cy (* y wh) r (* px 9)
-        c  (faction-colour fi)]
+        [power health open?] state
+        open? (or (nil? state) open?)
+        c  (if open? (faction-colour fi) 0x5a5c66)]
     (-> g (.circle cx cy r) (.fill #js {:color 0x05030c :alpha 0.85}))
     (dotimes [i 12]
-      (let [a (+ (* 1.6 t) (* i (/ (* 2 js/Math.PI) 12)))
-            rr (* r (+ 0.8 (* 0.15 (js/Math.sin (+ (* 3 t) i)))))]
+      (let [a (+ (if open? (* 1.6 t) 0) (* i (/ (* 2 js/Math.PI) 12)))
+            rr (* r (if open? (+ 0.8 (* 0.15 (js/Math.sin (+ (* 3 t) i)))) 0.85))]
         (-> g (.rect (- (+ cx (* rr (js/Math.cos a))) px) (- (+ cy (* rr (js/Math.sin a))) px) (* 2 px) (* 2 px))
-            (.fill #js {:color c :alpha (if (even? i) 0.95 0.5)}))))))
+            (.fill #js {:color c :alpha (if (even? i) 0.95 0.5)}))))
+    (when-not open?
+      (-> g (.rect (- cx r) (- cy px) (* 2 r) (* 2 px)) (.fill #js {:color 0xff4a3a :alpha 0.85})))
+    (when state
+      (let [w (* 2 r) bx (- cx r) by (+ cy r (* 3 px)) h (* 2 px)]
+        (-> over (.rect (- bx px) (- by px) (+ w (* 2 px)) (+ (* 2 h) (* 3 px))) (.fill #js {:color 0x05030c :alpha 0.7}))
+        (-> over (.rect bx by (* w (/ power 100)) h) (.fill #js {:color 0x4cc3ff}))
+        (-> over (.rect bx (+ by h px) (* w (/ health 100)) h)
+            (.fill #js {:color (cond (< health 34) 0xff4a3a (< health 67) 0xffc040 :else 0x6ee36e)}))))))
+
+(defn own-gate-near
+  "The world the gate nearest x, y (0-1) leads to, if one is close."
+  [x y]
+  (some->> (:gates @!field)
+           (map (fn [[to [gx gy]]] [to (js/Math.hypot (* 1.5 (- x (/ gx 1000))) (- y (/ gy 1000)))]))
+           (filter #(< (second %) 0.07))
+           (sort-by second)
+           ffirst))
 
 (defn- index-of-faction
   "Gate id -> faction index (for its colour)."
@@ -242,6 +293,93 @@
   (into {} (for [[id _] gates] [id (let [i (.indexOf (clj->js faction-names) id)] (if (neg? i) 6 i))])))
 
 (defonce ^:private !pruned (atom 0))
+
+(def fog-alpha
+  "How dark each fog level is (gensymbiosis.sight): in sight, fading, dark."
+  [0 0.3 0.48 0.62 0.78])
+
+;; The fog as drawn: a canvas one pixel per cell, the texture over it and
+;; the string it was last drawn from.
+(defonce ^:private !fog (atom nil))
+
+(defn own-build-near
+  "The id of side `fi`'s build nearest x, y (0-1), if one is close."
+  [fi x y]
+  (some->> (:builds @!field)
+           (filter (fn [[_ _ _ _ f]] (= f fi)))
+           (map (fn [[n bx by]] [n (js/Math.hypot (* 1.5 (- x (/ bx 1000))) (- y (/ by 1000)))]))
+           (filter #(< (second %) 0.05))
+           (sort-by second)
+           ffirst
+           (str "b")))
+
+(defn energy-here
+  "What side `fi`'s robots here could spend on building, as the server
+  last said."
+  [fi]
+  (let [e (:energy @!field)]
+    (when (and fi e) (get e (str fi)))))
+
+(defn- draw-build!
+  "A turret or a wall of faction `fi`, at x, y (0-1), worn down to
+  health 0-3."
+  [^js g [_ x y kind fi health] ts ww wh px]
+  (let [sx (* x ww) sy (* y wh)
+        c  (faction-colour fi)]
+    (if (= 1 kind)
+      ;; A wall: a block of stone with its side's stripe.
+      (let [s (* 5 px)]
+        (-> g (.rect (- sx s) (- sy s) (* 2 s) (* 2 s)) (.fill #js {:color 0x5a5c66}))
+        (-> g (.rect (- sx s) (- sy s) (* 2 s) (* 2 px)) (.fill #js {:color 0x8a8c96}))
+        (-> g (.rect (- sx s) (+ sy (- s (* 2 px))) (* 2 s) (* 2 px)) (.fill #js {:color c :alpha 0.9}))
+        (when (< health 2)
+          (-> g (.moveTo (- sx (* 2 px)) (- sy s)) (.lineTo (+ sx px) sy) (.lineTo (- sx px) (+ sy (* 2 px)))
+              (.stroke #js {:width px :color 0x2a2a30}))))
+      ;; A turret: a base, a dome in its side's colour, a blinking light.
+      (let [s (* 4 px)]
+        (-> g (.rect (- sx (* 1.25 s)) (- sy (* 0.25 s)) (* 2.5 s) (* 1.5 s)) (.fill #js {:color 0x3a3c46}))
+        (-> g (.circle sx (- sy (* 0.25 s)) s) (.fill #js {:color c}))
+        (-> g (.rect (- sx (* 0.5 px)) (- sy (* 2 s)) px (* 1.5 s)) (.fill #js {:color 0xd8dae0}))
+        (-> g (.rect (- sx px) (- sy (* 2.2 s)) (* 2 px) (* 2 px))
+            (.fill #js {:color (if (< (mod ts 1.2) 0.3) 0xff4040 0x401010)}))))
+    (when (< health 3)
+      (let [w (* 10 px)]
+        (-> g (.rect (- sx (* 0.5 w)) (+ sy (* 6 px)) w px) (.fill #js {:color 0x300000 :alpha 0.8}))
+        (-> g (.rect (- sx (* 0.5 w)) (+ sy (* 6 px)) (* w (/ (inc health) 4)) px)
+            (.fill #js {:color (if (< health 2) 0xff4a3a 0xffc040)}))))))
+
+(defn draw-fog!
+  "The fog of war over the world (sprite `s`, ww by wh pixels): a canvas a
+  pixel per cell, stretched smoothly so the edges are soft. Hidden when
+  this page plays no side (the snapshot has no fog)."
+  [^js s ww wh]
+  (let [{:keys [fog cols rows]} @!field]
+    (if-not (and (string? fog) (pos? cols) (= (count fog) (* cols rows)))
+      (set! (.-visible s) false)
+      (let [{:keys [^js canvas ^js tex drawn]}
+            (or (let [f @!fog] (when (and f (= cols (.-width (:canvas f))) (= rows (.-height (:canvas f)))) f))
+                (let [^js c (js/document.createElement "canvas")
+                      _ (set! (.-width c) cols)
+                      _ (set! (.-height c) rows)
+                      t (pixi/Texture.from c)]
+                  (set! (.. t -source -scaleMode) "linear")
+                  (reset! !fog {:canvas c :tex t :drawn nil})))]
+        (when (not= fog drawn)
+          (let [ctx (.getContext canvas "2d")
+                img (.createImageData ctx cols rows)
+                d   (.-data img)]
+            (dotimes [k (* cols rows)]
+              (let [lvl (- (.charCodeAt fog k) 48)
+                    o   (* 4 k)]
+                (aset d o 5) (aset d (+ o 1) 6) (aset d (+ o 2) 18)
+                (aset d (+ o 3) (js/Math.round (* 255 (nth fog-alpha lvl 0.78))))))
+            (.putImageData ctx img 0 0)
+            (.update (.-source tex))
+            (swap! !fog assoc :drawn fog)))
+        (set! (.-texture s) tex)
+        (set! (.-visible s) true)
+        (set! (.-x s) 0) (set! (.-y s) 0)
+        (set! (.-width s) ww) (set! (.-height s) wh)))))
 
 (defn draw!
   "Draw the robots and effects: `under` (Graphics, below the robots),
@@ -261,13 +399,16 @@
         dots? (or (< zoom 0.9) (and (> n 180) (< zoom 1.4)))
         kids  (.-children layer)
         i     (volatile! 0)
-        ids   (index-of-faction (:gates f))]
+        ids   (index-of-faction (:gates f))
+        sel   @!selected]
     (.clear under)
     (.clear over)
     (doseq [[gid p] (:gates f)]
-      (draw-gate! under p (get ids gid 6) ts ww wh px))
+      (draw-gate! under over p (get ids gid 6) ts ww wh px (get-in f [:gate-state gid])))
     (doseq [w (:wrecks fx)]
       (draw-wreck! under w t ww wh px))
+    (doseq [b (:builds f)]
+      (draw-build! under b ts ww wh px))
     (doseq [[id r] (:robots f)]
       (let [[x y] (where-now id r f t)
             flags (:flags r)
@@ -277,6 +418,8 @@
             look  (get-in f [:looks id])]
         (if (or dots? (nil? look))
           (let [s (* px (if dots? 2 3))]
+            (when (contains? sel id)
+              (-> over (.rect (- sx (* 2 s)) (- sy (* 2 s)) (* 4 s) (* 4 s)) (.stroke #js {:width px :color 0xfff6a0 :alpha 0.9})))
             (-> under (.rect (- sx s) (- sy s) (* 2 s) (* 2 s)) (.fill #js {:color c :alpha 0.9}))
             (when (= 1 (bit-and flags 3))
               (-> under (.rect (- sx (* 0.5 s)) (- sy (* 0.5 s)) s s) (.fill #js {:color 0xff3b3b}))))
@@ -290,6 +433,9 @@
                 health (bit-and (bit-shift-right flags 7) 3)
                 sick?  (= 1 (bit-and flags 3))]
             (vswap! i inc)
+            ;; Picked for orders: a bright ring.
+            (when (contains? sel id)
+              (-> over (.circle sx sy (* 0.55 (max w h))) (.stroke #js {:width px :color 0xfff6a0 :alpha 0.9})))
             ;; The faction's mark under its feet.
             (-> under (.ellipse sx (+ sy (* 0.45 h)) (* 0.4 w) (* 2 px)) (.fill #js {:color c :alpha 0.7}))
             (set! (.-texture s) tx)

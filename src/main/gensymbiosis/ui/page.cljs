@@ -1,7 +1,7 @@
 (ns gensymbiosis.ui.page
-  "The canvas page: the server's battlefield and the canvas's own motes
-  and portals, drawn with Pixi, with the environments panel and a robot's
-  profile beside it."
+  "The canvas page: the server's battlefield under a drift of dust, drawn
+  with Pixi, with the environments panel and a robot's profile beside
+  it."
   (:require [gensymbiosis.life.places :as places]
             [gensymbiosis.ui.mode :as mode]
             [gensymbiosis.ui.page.battlefield :as battlefield]
@@ -53,11 +53,51 @@
     ($ :span {:class "muted link" :data-testid "link"}
        (cond
          (not connected?) "○ offline: this page runs on its own"
-         authed? "● linked: you can move portals"
+         authed? "● linked: you can choose the canvas"
          (or (mode/public?) (nil? message)) "● watching"
          :else "● watching: the server didn't take the token"))))
 
-(defui toolbar [{:keys [envs-open? set-envs-open!]}]
+(defn- hex [c] (str "#" (.padStart (.toString c 16) 6 "0")))
+
+(defn- side-colour [id]
+  (if-let [c (get-in places/by-id [id :colour])] (hex c) "#888"))
+
+(defui side-picker
+  "Pick the faction you play for: one big button per world, with how many
+  players each has, the emptiest marked. Or just watch."
+  [{:keys [on-close]}]
+  (let [{:keys [side sides suggest]} (hooks/use-atom engine/!side)]
+    ($ :div {:class "side-picker" :role "dialog" :aria-label "Pick a side" :data-testid "side-picker"}
+       ($ :h2 (if side "Change sides" "Pick a side"))
+       ($ :p {:class "muted-light"}
+          "You command the robots of one world. Friends can share a side.")
+       ($ :div {:class "side-choices"}
+          (for [{:keys [id players]} sides]
+            ($ :button {:key id :class (str "quiet" (when (= id side) " here"))
+                        :data-testid "pick-side" :data-env id :aria-pressed (= id side)
+                        :on-click (fn [] (engine/pick-side! id) (on-close))}
+               ($ :i {:aria-hidden true :style {:background (side-colour id)}})
+               ($ :b (places/name-of id))
+               ($ :span {:class "muted-light"}
+                  (str (case players 0 "nobody yet" 1 "1 player" (str players " players"))
+                       (when (and (= id suggest) (not= id side)) ", fewest"))))))
+       ($ :button {:class "quiet" :data-testid "side-watch" :on-click on-close}
+          (if side "Close" "Just watch for now")))))
+
+(defui side-chip
+  "Your side, in the toolbar: tap it to change. Nothing on a server where
+  this page can't pick one."
+  [{:keys [on-open]}]
+  (let [{:keys [side can]} (hooks/use-atom engine/!side)]
+    (when can
+      ($ :button {:class "quiet side-chip" :data-testid "side-chip" :on-click on-open
+                  :title "The world whose robots you command"}
+         (if side
+           ($ :<> ($ :i {:aria-hidden true :style {:background (side-colour side)}})
+              (str "You: " (places/name-of side)))
+           "Pick a side")))))
+
+(defui toolbar [{:keys [envs-open? set-envs-open! open-sides!]}]
   (let [[sound? set-sound!] (uix/use-state (sound/on?))
         [pixels? set-pixels!] (uix/use-state @stage/!pixels)]
     ($ :div {:class "page-toolbar"}
@@ -73,10 +113,9 @@
                    :title "Draw the canvas in big pixels, or smooth"
                    :on-click (fn [] (stage/set-pixels! (not pixels?)) (set-pixels! (not pixels?)))}
           "Pixels")
+       ($ side-chip {:on-open open-sides!})
        ($ fps)
        ($ link-status))))
-
-(defn- hex [c] (str "#" (.padStart (.toString c 16) 6 "0")))
 
 (defui world-switch
   "A row of buttons along the bottom of the canvas, one for each world:
@@ -85,6 +124,7 @@
   []
   (let [view    (hooks/use-atom engine/!environments)
         _       (hooks/use-atom engine/!looking)
+        mine    (:side (hooks/use-atom engine/!side))
         shown   (engine/shown-env)
         ids     (let [have (set (map :id (:envs view)))]
                   (concat (filter have places/ids) (sort (remove (set places/ids) have))))]
@@ -93,15 +133,105 @@
          (for [id ids
                :let [here? (= id shown)
                      colour (get-in places/by-id [id :colour])]]
-           ($ :button {:key id :class (str "quiet" (when here? " here")) :aria-pressed here?
+           ($ :button {:key id :class (str "quiet" (when here? " here") (when (= id mine) " mine"))
+                       :aria-pressed here?
                        :data-testid "look-at" :data-env id
                        :title (str "Watch " (places/name-of id)
-                                   (when (= id (:canvas view)) " (where the portals lead)"))
+                                   (when (= id mine) " (your side)")
+                                   (when (= id (:canvas view)) " (on the canvas)"))
                        :on-click (fn []
                                    (reset! engine/!picked nil)
                                    (engine/look-at! id))}
               ($ :i {:aria-hidden true :style {:background (if colour (hex colour) "#888")}})
               (places/name-of id)))))))
+
+(def mode-buttons
+  [[:hold "Hold" "Stay on the spot and fire at whatever comes in range"]
+   [:guard "Guard" "Stay near the spot, chase off enemies, come back"]
+   [:swarm "Swarm" "Go together, packed tight, fighting on the way"]
+   [:hunt "Hunt" "Go after the nearest enemies anywhere"]])
+
+(def build-buttons
+  [[:turret "Turret" "Shoots enemy robots that come near"]
+   [:wall "Wall" "Stops robots and lasers"]
+   [:power "Power" "Tap one of your gates to keep it open: they use up power, and close when it runs out"]
+   [:remove "Remove" "Tap one of your builds to take it down"]])
+
+(defui build-bar
+  "Building on your own world: pick a turret or a wall, then tap the
+  ground; your robots there pay with their energy."
+  []
+  (let [{:keys [tool error ok at]} (hooks/use-atom engine/!build)
+        _ (hooks/use-atom battlefield/!field)
+        energy (or (battlefield/energy-here (engine/side-index)) 0)
+        recent? (and at (< (- (js/Date.now) at) 4000))]
+    ($ :<>
+       ($ :span {:class "count" :data-testid "build-energy" :title "What your robots here can spend on building"}
+          (str "⚡ " energy))
+       (for [[k label why] build-buttons
+             :let [cost (engine/build-costs k)]]
+         ($ :button {:key (name k) :class "quiet" :title why :aria-pressed (= k tool)
+                     :data-testid "build-tool" :data-tool (name k)
+                     :disabled (and cost (< energy cost))
+                     :on-click #(swap! engine/!build assoc :tool k :error nil)}
+            (if cost (str label " " cost) label)))
+       ($ :button {:class "quiet" :aria-label "Done building" :data-testid "build-done"
+                   :on-click #(swap! engine/!build assoc :tool nil :error nil)}
+          "✓")
+       ($ :span {:class "muted-light hint" :data-testid "build-said"}
+          (cond (and recent? (not ok) error) error
+                (= :remove tool) "tap a build to take it down"
+                (= :power tool) "tap a gate to fill it"
+                tool "tap the ground to build"
+                :else "pick what to build")))))
+
+(defui squad-bar
+  "Orders for your side's robots: pick some (all on screen, or a box
+  drawn with a long press), then a mode, or tap the ground to send them."
+  []
+  (let [{:keys [side]} (hooks/use-atom engine/!side)
+        picked (hooks/use-atom battlefield/!selected)
+        {:keys [mode]} (hooks/use-atom engine/!squad)
+        {:keys [tool]} (hooks/use-atom engine/!build)
+        _ (hooks/use-atom engine/!looking)
+        _ (hooks/use-atom engine/!environments)
+        own? (engine/own-world?)
+        n (count picked)]
+    (when side
+      ($ :div {:class "squad-bar" :data-testid "squad-bar"}
+         (cond
+           (and own? tool)
+           ($ build-bar)
+
+           (zero? n)
+           ($ :<>
+              ($ :button {:class "quiet" :data-testid "squad-pick"
+                          :title "Pick all your robots on screen"
+                          :on-click #(stage/select-in-view!)}
+                 "Squad")
+              (when own?
+                ($ :button {:class "quiet" :data-testid "build-open"
+                            :title "Build turrets and walls here, paid with your robots' energy"
+                            :on-click #(do (reset! battlefield/!selected #{})
+                                           (swap! engine/!build assoc :tool :turret :error nil))}
+                   "Build"))
+              ($ :span {:class "muted-light hint"} "or long-press and drag"))
+
+           :else
+           ($ :<>
+              ($ :span {:class "count" :data-testid "squad-count"} (str n " picked"))
+              (for [[k label why] mode-buttons]
+                ($ :button {:key (name k) :class "quiet" :title why :aria-pressed (= k mode)
+                            :data-testid "squad-mode" :data-mode (name k)
+                            :on-click #(engine/order! k)}
+                   label))
+              ($ :button {:class "quiet" :title "Let them go back to doing as they please"
+                          :data-testid "squad-free" :on-click #(engine/order! :free)}
+                 "Let go")
+              ($ :button {:class "quiet" :title "Unpick them (they keep their orders)"
+                          :aria-label "Done" :on-click #(reset! battlefield/!selected #{})}
+                 "✓")
+              ($ :span {:class "muted-light hint"} "tap the ground to send them")))))))
 
 (defui night-veil
   "Night falls on the canvas when it falls in the world the canvas shows."
@@ -128,13 +258,20 @@
                                                  (not (phone?))))
         set-envs-open! (fn [v]
                          (.setItem js/localStorage envs-key (str v))
-                         (set-envs! v))]
+                         (set-envs! v))
+        {:keys [side can]} (hooks/use-atom engine/!side)
+        ;; Asked once a visit while there's no side: :open, :closed or nil.
+        [sides-ui set-sides-ui!] (uix/use-state nil)
+        picker? (or (= :open sides-ui) (and can (nil? side) (nil? sides-ui)))]
     ($ error-boundary
        ($ :div {:class "page"}
           ($ :div {:class "page-main"}
-             ($ toolbar {:envs-open? envs-open? :set-envs-open! set-envs-open!})
+             ($ toolbar {:envs-open? envs-open? :set-envs-open! set-envs-open!
+                         :open-sides! #(set-sides-ui! :open)})
              ($ stage/stage)
              ($ night-veil)
              ($ world-switch)
+             ($ squad-bar)
              ($ profile/profile)
+             (when picker? ($ side-picker {:on-close #(set-sides-ui! :closed)}))
              (when envs-open? ($ environments/panel)))))))

@@ -66,13 +66,9 @@ simulation, nothing more.
   macro bytes its own way too (`macros` in its namespace): on the
   highlands moon, `reproduce` doesn't divide when it's crowded, so the
   same migrant genome behaves differently there.
-- **Through the portals.** While a page is open, now and then a host or a
-  virus leaves the server's world through a portal and comes out on the
-  canvas, drawn in its family's colour with a ring for its state (green
-  susceptible, red infected, blue recovered); viruses are small squares. On
-  the page, a virus that touches a susceptible host infects it. One that
-  drifts into a portal's mouth goes back into the server's world. Ones left
-  on the page when it closes are gone. The chart in the corner is the
+- **Between worlds.** Robots walk out through a world's gates to the
+  next world, and now and then a free virus drifts across too
+  ([Environments](environments.md)). The chart in the corner is the
   server's census.
 - **Kept.** Lineage (who came from whom) is remembered, for family trees in
   Newick (`phylogeny`). With XTDB, the world is saved every minute and on
@@ -94,7 +90,7 @@ Every robot is named at birth from its genome
 (`src/main/gensymbiosis/life/names.cljc`): two syllables and an ending, each
 picked by one third of its bytes, so a mutation changes at most one part
 and relatives sound alike (Tavo, Tavek, Tamek). A virus written in later
-doesn't rename it, and the name travels with it through portals. The API
+doesn't rename it, and the name travels with it between worlds. The API
 and MCP show it as `name`; ids (serials) stay on tree labels and in logs.
 
 Click a robot on the canvas for its profile: a big portrait, its name,

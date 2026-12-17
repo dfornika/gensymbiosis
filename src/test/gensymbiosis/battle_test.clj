@@ -182,3 +182,124 @@
           planet (trip "marsh" [0.5 0.5])]
       (is (pos? home))
       (is (< home planet)))))
+
+(deftest a-side-orders-its-own-robots
+  (let [s0   (assoc (world/seeded) :faction "marsh" :hosts {})
+        mine (assoc (with-parts (world/seeded) [:dish :wheel] "marsh" [0.2 0.5]) :id "h1" :energy 30.0)
+        them (assoc (with-parts (world/seeded) [:dish :wheel] "dunes" [0.8 0.5]) :id "h2" :energy 30.0)
+        s    (-> s0 (assoc-in [:hosts "h1"] mine) (assoc-in [:hosts "h2"] them))]
+    (testing "only robots of the ordering side take the order"
+      (let [[s' n] (battle/order s ["h1" "h2" "nobody"] "marsh" :hold [0.3 0.3])]
+        (is (= 1 n))
+        (is (= {:mode :hold :to [0.3 0.3]} (get-in s' [:hosts "h1" :order])))
+        (is (nil? (get-in s' [:hosts "h2" :order])))
+        (is (nil? (get-in (first (battle/order s' ["h1"] "marsh" nil nil)) [:hosts "h1" :order]))
+            "let go")))
+    (testing "holding with no spot holds where it is"
+      (is (= [0.2 0.5] (get-in (first (battle/order s ["h1"] "marsh" :hold nil)) [:hosts "h1" :order :to]))))
+    (testing "a robot sent to a spot goes there and stays"
+      (let [[s _] (battle/order (update s :hosts dissoc "h2") ["h1"] "marsh" :guard [0.7 0.2])
+            end   (steps s 150)
+            [x y] (get-in end [:hosts "h1" :pos])]
+        (is (< (Math/hypot (* battle/aspect (- x 0.7)) (- y 0.2)) 0.12))))
+    (testing "a robot under orders isn't sent off through a gate"
+      (let [[s _] (battle/order (update s :hosts dissoc "h2") ["h1"] "marsh" :hold nil)]
+        (is (nil? (get-in (battle/send-to-gate s "dunes") [:hosts "h1" :exit])))))
+    (testing "hunters go after enemies; holders stay put"
+      (let [[hunt _] (battle/order s ["h1"] "marsh" :hunt nil)
+            [hold _] (battle/order s ["h1"] "marsh" :hold nil)
+            x-of     #(first (get-in (steps % 30) [:hosts "h1" :pos]))]
+        (is (> (x-of hunt) 0.3))
+        (is (< (x-of hold) 0.25))))))
+
+(deftest a-side-builds-turrets-and-walls-at-home
+  (let [s0    (assoc (world/seeded) :faction "marsh" :hosts {} :gates [])
+        rich  (fn [id pos e] (assoc (with-parts (world/seeded) [:wheel] "marsh" pos) :id id :energy e))
+        s     (-> s0
+                  (assoc-in [:hosts "h1"] (rich "h1" [0.2 0.5] 30.0))
+                  (assoc-in [:hosts "h2"] (rich "h2" [0.25 0.5] 25.0)))]
+    (testing "paid with the side's robots' energy, the richest first, each keeping a little"
+      (is (= 51.0 (battle/energy-of s "marsh")))
+      (let [[s' why] (battle/build s "marsh" :turret [0.5 0.3])]
+        (is (nil? why))
+        (is (= 1 (count (:builds s'))))
+        (is (= :turret (:kind (first (vals (:builds s'))))))
+        (is (= 11.0 (battle/energy-of s' "marsh")))
+        (is (= 2.0 (get-in s' [:hosts "h1" :energy])) "the richest pays first, down to what it keeps")))
+    (testing "refused: too poor, someone else's world, on top of another build"
+      (is (= "energy" (second (battle/build (assoc-in s [:hosts "h2" :energy] 2.0) "marsh" :turret [0.5 0.3]))))
+      (is (= "world" (second (battle/build s "dunes" :wall [0.5 0.3]))))
+      (is (= "kind" (second (battle/build s "marsh" :moat [0.5 0.3]))))
+      (let [[s' _] (battle/build s "marsh" :wall [0.5 0.3])]
+        (is (= "taken" (second (battle/build s' "marsh" :wall [0.501 0.301]))))))
+    (testing "a turret shoots an enemy robot that comes in range, and kills it in time"
+      (let [[s _] (battle/build s "marsh" :turret [0.5 0.5])
+            them  (assoc (with-parts (world/seeded) [] "dunes" [0.6 0.5]) :id "h9" :energy 30.0)
+            s     (assoc-in s [:hosts "h9"] them)
+            end   (steps s 120)]
+        (is (nil? (get-in end [:hosts "h9"])))
+        (is (some #(re-find #"marsh turret" (second %)) (:buried end)))))
+    (testing "enemy robots attack builds when there's nobody to fight"
+      (let [[s _] (battle/build s "marsh" :wall [0.5 0.5])
+            s     (-> s (update :hosts dissoc "h1" "h2") (assoc-in [:builds "b1" :hp] 10.0))
+            them  (assoc (with-parts (world/seeded) [:dish :dish :wheel] "dunes" [0.62 0.5]) :id "h9" :energy 30.0)
+            end   (steps (assoc-in s [:hosts "h9"] them) 100)]
+        (is (empty? (:builds end)) "worn down and gone")))
+    (testing "a wall stops robots walking through it"
+      (let [[s _] (battle/build s "marsh" :wall [0.5 0.5])
+            inside? (fn [s] (some (fn [h] (< (Math/hypot (* battle/aspect (- (first (:pos h)) 0.5)) (- (second (:pos h)) 0.5)) 0.02))
+                                  (vals (:hosts s))))
+            [s _] (battle/order s ["h1" "h2"] "marsh" :hold [0.8 0.5])]
+        (is (not-any? inside? (take 60 (iterate #(battle/step % bury) s))))))
+    (testing "taken down by its own side only"
+      (let [[s _] (battle/build s "marsh" :wall [0.5 0.5])]
+        (is (= 1 (count (:builds (battle/unbuild s "dunes" "b1")))))
+        (is (empty? (:builds (battle/unbuild s "marsh" "b1"))))))
+    (testing "the pages get builds and how much each side could spend"
+      (let [[s _] (battle/build s "marsh" :wall [0.5 0.5])
+            snap  (battle/snapshot s [])]
+        (is (= [[1 500 500 1 1 3]] (:builds snap)))
+        (is (= {1 39} (:energy snap)))))))
+
+(deftest gates-need-power-to-stay-open
+  (let [s0  (assoc (world/seeded) :faction "marsh" :hosts {} :gates (sorted-set "dunes"))
+        bot (fn [id f pos e] (assoc (with-parts (world/seeded) [:wheel] f pos) :id id :energy e))
+        s   (-> s0 (assoc-in [:hosts "h1"] (bot "h1" "marsh" [0.3 0.5] 30.0)))
+        s1  (battle/step s bury)]
+    (testing "each gate out of a world is a build of its side, full and open"
+      (is (= :gate (get-in s1 [:builds "g-dunes" :kind])))
+      (is (= "marsh" (get-in s1 [:builds "g-dunes" :faction])))
+      (is (battle/gate-open? s1 "dunes"))
+      (is (= {"dunes" [100 100 true]} (:gate-state (battle/snapshot s1 [])))))
+    (testing "unclaimed, it stays full; claimed, it drains and closes"
+      (is (= 100.0 (get-in (battle/step s1 bury) [:builds "g-dunes" :power])))
+      (let [low (-> s1 (assoc :claimed true) (assoc-in [:builds "g-dunes" :power] 0.005))
+            out (battle/step low bury)]
+        (is (not (battle/gate-open? out "dunes")))
+        (let [c (assoc-in s1 [:builds "g-dunes" :power] 0.0)]
+          (is (not-any? :exit (vals (:hosts (battle/send-to-gate c "dunes"))))
+              "nobody is sent to a closed gate"))
+        (let [walking (-> out (assoc-in [:hosts "h1" :exit] "dunes"))]
+          (is (nil? (get-in (battle/step walking bury) [:hosts "h1" :exit]))
+              "a robot on its way to a closed gate gives up"))))
+    (testing "the side fills it with its robots' energy"
+      (let [closed (-> s1 (assoc :claimed true) (assoc-in [:builds "g-dunes" :power] 0.0))
+            [s' why] (battle/power-gate closed "marsh" "dunes")]
+        (is (nil? why))
+        (is (battle/gate-open? s' "dunes"))
+        (is (= 30.0 (get-in s' [:builds "g-dunes" :power])))
+        (is (= "full" (second (battle/power-gate s1 "marsh" "dunes"))))
+        (is (= "world" (second (battle/power-gate closed "dunes" "dunes"))))
+        (is (= "energy" (second (battle/power-gate (assoc-in closed [:hosts "h1" :energy] 3.0) "marsh" "dunes"))))))
+    (testing "enemies wear a gate down until it closes; it doesn't vanish"
+      (let [them (assoc (with-parts (world/seeded) [:dish :dish :wheel] "dunes" [0.85 0.5]) :id "h9" :energy 30.0)
+            s    (-> s1 (update :hosts dissoc "h1") (assoc-in [:hosts "h9"] them)
+                     (assoc :claimed true)
+                     (assoc-in [:builds "g-dunes" :hp] 10.0))
+            [gx gy] (battle/gate s "dunes")
+            s    (assoc-in s [:hosts "h9" :pos] [(- gx 0.05) gy])
+            end  (steps s 100)]
+        (is (some? (get-in end [:builds "g-dunes"])))
+        (is (not (battle/gate-open? end "dunes")))))
+    (testing "a gate whose link went away goes too"
+      (is (nil? (get-in (battle/step (assoc s1 :gates (sorted-set)) bury) [:builds "g-dunes"]))))))

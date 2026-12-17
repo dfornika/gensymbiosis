@@ -1,6 +1,6 @@
 (ns gensymbiosis.ui.page.stage
   "Draws the canvas with PixiJS, every frame: the engine's shapes
-  (floor, portals, motes) and the server's battlefield.
+  (floor, dust) and the server's battlefield.
 
   The Pixi app is made once and kept across hot reloads and tab switches;
   React only supplies the element it lives in, and the canvas follows that
@@ -109,17 +109,41 @@
           sy (/ (+ oy (* zoom y wh)) h)]
       (when (and (< 0.02 sx 0.98) (< 0.02 sy 0.98)) [sx sy]))))
 
+(declare ->world)
+
+(defn- open-floor
+  "For the browser tests: spots on screen (fractions of the canvas) where
+  the ground is open, on the floor and away from the gates and robots,
+  good for a tap that builds."
+  []
+  (when-let [[w h] (size)]
+    (let [robots (battlefield/positions)
+          gates  (vals (:gates @battlefield/!field))]
+      (vec (for [sy (range 0.15 0.9 0.05) sx (range 0.1 0.8 0.05)
+                 :let [{:keys [x y width height]} (->world [(* sx w) (* sy h)])
+                       fx (/ x width) fy (/ y height)]
+                 :when (and (< 0.05 fx 0.95) (< 0.05 fy 0.95)
+                            (or (not (engine/station?)) (station/walkable? fx fy))
+                            (every? (fn [[gx gy]] (> (js/Math.hypot (- gx fx) (- gy fy)) 0.1)) gates)
+                            (every? (fn [[_ rx ry]] (> (js/Math.hypot (- rx fx) (- ry fy)) 0.05)) robots))]
+             [sx sy])))))
+
 (defn ^:export debug
   "For the browser tests: what the last frame drew, and what's in the
   world. Positions in the world run from 0 to 1 across it; under :screen
-  are the robots and portals in view, as fractions of the canvas, for
-  clicking."
+  are the robots in view, as fractions of the canvas, for clicking."
   []
   (let [c (engine/counts)]
     (clj->js (assoc c :shapes @!drawn :fps @!fps
                     :zoom (:zoom @!view)
+                    ;; Which world's battle the page shows.
+                    :env (:env @battlefield/!field)
+                    ;; Fog of war: how many cells are dark, out of how many
+                    ;; (nil when this page plays no side).
+                    :fog (when-let [f (:fog @battlefield/!field)]
+                           {:dark (count (filter #{"4"} f)) :cells (count f)})
                     :screen {:robots (vec (keep on-screen (:robots c)))
-                             :where  (into {} (keep (fn [[k p]] (when-let [s (on-screen p)] [k s]))) (:where c))}))))
+                             :floor  (open-floor)}))))
 
 (def max-shapes 5000)
 
@@ -218,8 +242,10 @@
     (when (not= want (.-resolution r))
       (.resize r w h want))))
 
+(declare draw-box!)
+
 (defn- tick! [^js ticker]
-  (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front ^js bf-under ^js bf-layer ^js bf-over]} @!pixi
+  (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front ^js bf-under ^js bf-layer ^js bf-over ^js fog]} @!pixi
         [w h]  (size)
         [ww wh] (world-size [w h])
         px     (pixel-size w)
@@ -243,8 +269,8 @@
       (draw-sprites! back (filter #(= :back (:layer %)) sprites) px)
       (draw-sprites! front (remove #(= :back (:layer %)) sprites) px)
       (battlefield/draw! bf-under bf-layer bf-over {:ww ww :wh wh :px px :zoom (:zoom view)})
-      ;; The motes' bounces used to sing here; the battle's own sounds
-      ;; (gensymbiosis.ui.page.sound/battle-sounds!) took their place.
+      (battlefield/draw-fog! fog ww wh)
+      (draw-box! hud)
       (reset! !drawn (count shapes)))))
 
 (defn- screen-point [^js e]
@@ -271,10 +297,23 @@
   (let [[[x1 y1] [x2 y2]] (vals ps)]
     {:dist (js/Math.hypot (- x2 x1) (- y2 y1)) :mid [(/ (+ x1 x2) 2) (/ (+ y1 y2) 2)]}))
 
+(def long-press-ms
+  "How long a finger held still on the ground starts a box to pick robots."
+  450)
+
+(defn- draw-box!
+  "The box being dragged to pick robots, in screen pixels, on the hud."
+  [^js hud]
+  (when-let [{:keys [box?] [x0 y0] :from [x1 y1] :to} @!press]
+    (when box?
+      (let [x (min x0 x1) y (min y0 y1) w (js/Math.abs (- x1 x0)) h (js/Math.abs (- y1 y0))]
+        (-> hud (.rect x y (max 2 w) (max 2 h)) (.fill #js {:color 0xfff6a0 :alpha 0.12}))
+        (-> hud (.rect x y (max 2 w) (max 2 h)) (.stroke #js {:width 1.5 :color 0xfff6a0 :alpha 0.9}))))))
+
 (defn- on-pointer-down
-  "On a portal's ring: drag it. On a robot: open its profile. Anywhere
-  else: pan by dragging, or a burst of motes on a click. Two fingers
-  pinch to zoom."
+  "On a robot: open its profile. Anywhere else: pan by dragging, or a
+  tap (which builds, sends picked robots, or stirs the dust). Two
+  fingers pinch to zoom."
   [^js e]
   (let [sp (screen-point e)
         ps (swap! !pointers assoc (.-pointerId e) sp)]
@@ -282,8 +321,19 @@
       (do (reset! !press nil)
           (reset! !pinch (assoc (two-fingers ps) :zoom (:zoom @!view))))
       (when-let [at (->world sp)]
-        (when-not (or (engine/grab! at) (engine/pick-robot! at))
-          (reset! !press {:from sp :view (when-let [s (size)] (fit-view @!view s)) :moved? false}))))))
+        (when-not (engine/pick-robot! at)
+          (let [box? (and (engine/side-index) (.-shiftKey e))]
+            (reset! !press {:from sp :to sp :view (when-let [s (size)] (fit-view @!view s))
+                            :moved? false :box? box? :at (js/performance.now)})
+            ;; Held still for a moment, on your side: drag a box to pick
+            ;; your robots.
+            (when (and (engine/side-index) (not box?))
+              (let [press @!press]
+                (js/setTimeout (fn []
+                                 (when (and (= (:at press) (:at @!press)) (not (:moved? @!press)))
+                                   (swap! !press assoc :box? true)
+                                   (when (exists? js/navigator.vibrate) (js/navigator.vibrate 15))))
+                               long-press-ms)))))))))
 
 (defn- on-pointer-move [^js e]
   (let [sp (screen-point e)
@@ -291,9 +341,6 @@
     (when (contains? @!pointers id)
       (swap! !pointers assoc id sp))
     (cond
-      (engine/dragging?)
-      (some-> (->world sp) engine/drag!)
-
       (engine/carrying?)
       (some-> (->world sp) engine/carry!)
 
@@ -302,6 +349,9 @@
             {:keys [zoom]} @!view
             want (* (:zoom @!pinch) (/ dist (max 1 (:dist @!pinch))))]
         (when-let [s (size)] (zoom-at! (first mid) (second mid) (/ want zoom) s)))
+
+      (:box? @!press)
+      (swap! !press assoc :to sp)
 
       @!press
       (let [{[fx fy] :from v :view moved? :moved?} @!press
@@ -315,13 +365,27 @@
 (defn- on-pointer-up [^js e]
   (swap! !pointers dissoc (.-pointerId e))
   (when (< (count @!pointers) 2) (reset! !pinch nil))
-  (engine/drop!)
   (engine/put-down!)
-  (when-let [{:keys [from moved?]} @!press]
+  (when-let [{:keys [from to moved? box?]} @!press]
     (reset! !press nil)
-    (when-not moved?
-      (when (some-> (->world from) engine/tap!)
-        (sound/sfx! :chirp)))))
+    (cond
+      box?
+      (when-let [[a b] (some-> (->world from) (vector (->world to)))]
+        (when b (engine/select-in! a b)))
+
+      (not moved?)
+      (when-let [at (->world from)]
+        (cond
+          (engine/build-at! at) (sound/sfx! :chirp)
+          (engine/send-to! at) (sound/sfx! :chirp)
+          (engine/tap! at)     (sound/sfx! :chirp))))))
+
+(defn select-in-view!
+  "Pick every robot of your side that's on screen. Returns how many."
+  []
+  (when-let [[w h] (size)]
+    (when-let [[a b] [(->world [0 0]) (->world [w h])]]
+      (when (and a b) (engine/select-in! a b)))))
 
 (defn- on-wheel [^js e]
   (.preventDefault e)
@@ -362,6 +426,7 @@
                          ^js bf-under (pixi/Graphics.)
                          ^js bf-layer (pixi/Container.)
                          ^js bf-over (pixi/Graphics.)
+                         ^js fog (pixi/Sprite.)
                          ^js stage (.-stage app)]
                      (set! (.-blendMode bf-over) "add")
                      (.addChild world back)
@@ -370,6 +435,7 @@
                      (.addChild world bf-layer)
                      (.addChild world front)
                      (.addChild world bf-over)
+                     (.addChild world fog)
                      (.addChild stage world)
                      (.addChild stage hud)
                      (set! (.-eventMode stage) "static")
@@ -381,7 +447,7 @@
                      (.addEventListener (.-canvas app) "wheel" on-wheel #js {:passive false})
                      (set! (.. app -canvas -style -touchAction) "none")
                      (reset! !pixi {:app app :g g :hud hud :world world :back back :front front
-                                    :bf-under bf-under :bf-layer bf-layer :bf-over bf-over})
+                                    :bf-under bf-under :bf-layer bf-layer :bf-over bf-over :fog fog})
                      (.add (.-ticker app) tick!)
                      (show-in-host!))))))))
 
@@ -398,9 +464,9 @@
     (some-> (.-canvas app) (.remove))))
 
 (defui stage
-  "The canvas. Clicks on a robot open its profile; portals' rings drag;
-  dragging empty space pans and the wheel or a pinch zooms; other clicks
-  throw a burst of motes. Double-click resets the view."
+  "The canvas. Clicks on a robot open its profile; dragging empty space
+  pans and the wheel or a pinch zooms; other taps stir the dust.
+  Double-click resets the view."
   []
   (let [ref (uix/use-ref nil)]
     (uix/use-effect

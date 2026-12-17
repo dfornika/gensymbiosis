@@ -43,18 +43,62 @@ try {
   await page.getByText('● live').waitFor({ timeout: 45000 });
   check(true, 'page loads and the change feed is live');
 
-  // The canvas page: motes, portals and the server's robots, in compiled code.
+  // A new player is asked to pick a side: one button per world.
+  {
+    const picker = page.getByTestId('side-picker');
+    await picker.waitFor({ timeout: 15000 });
+    const sides = await picker.getByTestId('pick-side').evaluateAll((bs) => bs.map((b) => b.dataset.env));
+    check(sides.join(',') === 'home,marsh,highlands,dunes', `a new player is asked to pick a side (${sides})`);
+    await picker.locator('[data-env="home"]').click();
+    await picker.waitFor({ state: 'hidden', timeout: 5000 });
+    await page.getByTestId('side-chip').getByText('You: Home').waitFor({ timeout: 10000 });
+    check(true, 'picking Home puts the player on its side');
+    // On a side, the battle comes through that side's fog of war.
+    await page.waitForFunction(() => {
+      const f = gensymbiosis.ui.page.stage.debug().fog;
+      return f && f.cells === 600 && f.dark < f.cells;
+    }, null, { timeout: 15000 });
+    check(true, 'a player on a side sees the battle through its fog of war');
+
+    // Orders: pick the squad on screen, give it a mode, let it go.
+    const bar = page.getByTestId('squad-bar');
+    await bar.waitFor({ timeout: 10000 });
+    // Early on, Home's robots may all be off screen or not born yet: keep trying.
+    let picked = false;
+    for (let i = 0; i < 45 && !picked; i++) {
+      await bar.getByTestId('squad-pick').click();
+      picked = await bar.getByTestId('squad-count').isVisible();
+      if (!picked) await page.waitForTimeout(1000);
+    }
+    check(picked, `the Squad button picks your robots on screen (${picked ? await bar.getByTestId('squad-count').textContent() : 'none'})`);
+    await bar.locator('[data-mode="hold"]').click();
+    await bar.locator('[data-mode="hold"][aria-pressed="true"]').waitFor({ timeout: 5000 });
+    check(true, 'the picked robots are told to hold');
+    await bar.getByTestId('squad-free').click();
+    await bar.getByTestId('squad-pick').waitFor({ timeout: 5000 });
+    check(true, 'let go, they go back to doing as they please');
+
+    // Building: on your own world, the Build button opens the tools.
+    await bar.getByTestId('build-open').click();
+    const energy = await bar.getByTestId('build-energy').textContent();
+    check(/⚡ \d+/.test(energy), `the build tools show what your robots can spend (${energy})`);
+    await bar.getByTestId('build-done').click();
+    await bar.getByTestId('squad-pick').waitFor({ timeout: 5000 });
+    check(true, 'done building, back to the squad');
+  }
+
+  // The canvas page: the server's robots under a drift of dust, in compiled code.
   const drawn = () => page.evaluate(() => gensymbiosis.ui.page.stage.debug().shapes);
   const waitDrawn = (pred, what) =>
     page.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug().shapes)`, null, { timeout: 15000 })
       .then(() => check(true, what));
-  // The world: {motes, organisms, portals, where: {id: [x, y]}, thrown, emerged, shapes}.
+  // The world: {dust, robots, census, shapes, screen: {robots}}.
   const worldIn = (p, pred, what, timeout = 15000) =>
     p.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug())`, null, { timeout })
       .then(() => check(true, what));
-  const knownGood = (w) => w.portals === 2 && (w.motes - w.organisms) >= 80 && (w.motes - w.organisms) <= 100 && w.shapes > 150;
+  const knownGood = (w) => w.dust === 70 && w.shapes >= 70;
   await page.locator('[data-testid=stage] canvas').waitFor({ timeout: 15000 });
-  await worldIn(page, knownGood, 'the canvas draws its two portals and about 90 motes');
+  await worldIn(page, knownGood, 'the canvas draws its dust');
 
   {
     // Somewhere with no robot under it (a click on a robot opens its profile).
@@ -68,7 +112,7 @@ try {
     });
     await page.locator('[data-testid=stage] canvas').click({ position: { x: spot[0] * box.width, y: spot[1] * box.height } });
   }
-  await worldIn(page, (w) => w.motes > 96, 'a click on the canvas throws a burst of motes');
+  check(await page.evaluate(() => gensymbiosis.ui.page.stage.debug().dust) === 70, 'a click on the canvas stirs the dust and adds none');
 
   await page.getByRole('tab', { name: 'Workbench' }).click();
 
@@ -140,6 +184,8 @@ try {
   watcher.on('pageerror', (e) => errors.push(`watcher: ${e.message}`));
   await watcher.goto(`${base}/ui/`);
   await watcher.getByTestId('link').getByText(/watching/).waitFor({ timeout: 45000 });
+  await watcher.getByTestId('side-watch').click({ timeout: 15000 });
+  check(true, 'a second player can just watch for now');
   const shapesIn = (p, pred, what) =>
     p.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug().shapes)`, null, { timeout: 15000 })
       .then(() => check(true, what));
@@ -189,22 +235,19 @@ try {
   check((await envMap(page).count()) === 0, 'the Environments button hides the panel');
   await page.getByRole('button', { name: 'Environments', exact: true }).click();
   await envMap(page).waitFor({ timeout: 5000 });
-  // Portals. Motes that drift into a ring go to the server and come back out.
-  await worldIn(page, (w) => w.thrown > 0, 'motes fall into portals on their own', 45000);
-  await worldIn(page, (w) => w.emerged > 0, 'and come back out of them, through the server', 30000);
-  await worldIn(watcher, (w) => w.emerged > 0, 'in every open page');
-  // Viruses from the server's world come out of portals too.
-  await worldIn(page, (w) => w.organisms > 0, "viruses come out of portals from the server's world", 45000);
   await worldIn(watcher, (w) => w.census, "and the server's census reaches the pages, for the chart");
   // The switcher along the bottom watches another world's battlefield.
   {
     const marsh = page.locator('[data-testid="look-at"][data-env="marsh"]');
     await marsh.click();
     check(await marsh.getAttribute('aria-pressed') === 'true', 'the switcher watches the marsh');
-    await worldIn(page, (w) => w.robots.length > 0, 'robots of the marsh arrive', 30000);
+    // Home's side sees the marsh through its fog: its robots only where
+    // Home's robots are, which may be nowhere just now.
+    await worldIn(page, (w) => w.env === 'marsh' && (w.robots.length > 0 || w.fog), "the marsh's battle arrives, through Home's fog", 30000);
     const home = page.locator('[data-testid="look-at"][data-env="home"]');
     await home.click();
     check(await home.getAttribute('aria-pressed') === 'true', 'and back to home');
+    await worldIn(page, (w) => w.env === 'home', "and home's battle comes back", 30000);
   }
   // Clicking a robot opens its profile card, with a name from its genome.
   await worldIn(page, (w) => w.robots.length > 0, 'robots are on the canvas', 60000);
@@ -246,11 +289,7 @@ try {
     await card.waitFor({ state: 'hidden', timeout: 5000 });
     check(true, 'Escape closes the profile');
   }
-  // Drag p1's ring across the canvas; the other page sees it move.
-  const canvas = page.locator('[data-testid=stage] canvas');
-  const box = await canvas.boundingBox();
-  // The world is bigger than the canvas; zoom all the way out so the whole
-  // of it, p1 included, is in view.
+  // Zoom out with the wheel.
   await page.evaluate(() => {
     const c = document.querySelector('[data-testid="stage"] canvas');
     const r = c.getBoundingClientRect();
@@ -258,12 +297,6 @@ try {
   });
   await page.waitForTimeout(300);
   check(await page.evaluate(() => gensymbiosis.ui.page.stage.debug().zoom < 0.7), 'the wheel zooms out');
-  const [px, py] = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().screen.where.p1);
-  await page.mouse.move(box.x + px * box.width, box.y + py * box.height);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 0.5 * box.width, box.y + 0.5 * box.height, { steps: 8 });
-  await page.mouse.up();
-  await worldIn(watcher, (w) => Math.abs(w.where.p1[0] - 0.5) < 0.05, 'dragging a portal moves it in every page');
 
 
   // The lab: pull organisms, put one on the bench, run the sandbox.
