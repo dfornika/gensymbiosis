@@ -19,7 +19,23 @@ RUN npx shadow-cljs release app
 RUN clojure -T:build uber
 
 FROM public.ecr.aws/docker/library/eclipse-temurin:21-jre
+# Its own user, not root. /data is for what has to outlive the container
+# (the accounts file); mount storage there. See docs/deploy.md.
+RUN useradd --system --uid 10001 --home-dir /app gensymbiosis \
+ && mkdir -p /data && chown gensymbiosis /data
 WORKDIR /app
 COPY --from=build /src/target/gensymbiosis.jar .
+# Inside a container 0.0.0.0 is the only way in; whatever is in front of it
+# (a port mapping, a load balancer) decides who can reach it.
+ENV GENSYMBIOSIS_HOST=0.0.0.0 \
+    PORT=8080 \
+    GENSYMBIOSIS_LOG_FORMAT=json \
+    GENSYMBIOSIS_ACCOUNTS_FILE=/data/accounts.edn
+USER 10001
 EXPOSE 8080
-CMD ["java", "-Djava.net.preferIPv4Stack=true", "-jar", "gensymbiosis.jar"]
+# GET /health answers 200 once the server is up. bash's /dev/tcp, because
+# the image has no curl to count on.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=3 \
+  CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/${PORT} && printf "GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && head -n 1 <&3 | grep -q " 200 "'
+# Exec form, so java gets SIGTERM and the shutdown hook closes the server.
+CMD ["java", "-Djava.net.preferIPv4Stack=true", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-jar", "gensymbiosis.jar"]
