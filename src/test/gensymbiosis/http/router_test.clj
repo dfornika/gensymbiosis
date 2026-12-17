@@ -351,21 +351,8 @@
         (testing "the shared program arrives on connect"
           (is (= 9 (count (read-string (:cells (next-message q #(= "program" (:type %)))))))))
         (next-message q2 #(= "program" (:type %)))
-        (testing "the portals arrive on connect"
-          (is (= ["p1" "p2"] (map :id (read-string (:portals (next-message q #(= "portals" (:type %)))))))))
         (testing "while a page watches, the world's census arrives every tick"
           (is (number? (:hosts (read-string (:census (next-message q #(= "census" (:type %)))))))))
-        (testing "an organism dropped into a portal goes into the server's world"
-          (send-text ws2 {:type "through" :portal "p2"
-                          :motes (pr-str [{:r 1.8 :organism {:id "h777777" :kind :host :genome '[(map inc)]}}])})
-          (is (loop [n 50]
-                (cond (world/organism (:world sys) "h777777") true
-                      (zero? n) false
-                      :else (do (Thread/sleep 100) (recur (dec n)))))))
-        (testing "anyone can drop a mote into a portal; it comes out in every page"
-          (send-text ws {:type "through" :portal "p1" :motes (pr-str [{:r 1 :hue 0}])})
-          (is (next-message q2 (fn [m] (and (= "emerge" (:type m)) (= "p1" (:portal m))
-                                            (some #(= 60.0 (:hue %)) (read-string (:motes m))))))))
         (testing "a page sees the canvas's battlefield, or one it picks"
           (is (= "home" (:env (next-message q #(= "battle" (:type %))))))
           (send-text ws {:type "view" :env "marsh"})
@@ -418,9 +405,6 @@
           (is (re-find #"can't build" (:message (next-message q #(= "error" (:type %))))))
           (send-text ws2 {:type "build" :kind "wall" :x 0.5 :y 0.5})
           (is (re-find #"side" (:message (next-message q2 #(= "error" (:type %)))))))
-        (testing "changing portals needs the token"
-          (send-text ws {:type "portal-add" :kind "grow"})
-          (is (next-message q #(= "error" (:type %)))))
         (testing "eval before auth is refused"
           (send-text ws {:type "eval" :id 1 :code "(+ 1 2)"})
           (is (next-message q #(= "error" (:type %)))))
@@ -440,18 +424,9 @@
           (next-message q #(and (= "result" (:type %)) (= 4 (:id %))))
           (send-text ws {:type "report" :data "{:n 41}"})
           (is (= "(page/log! 42)" (:code (next-message q2 #(= "eval" (:type %)))))))
-        (testing "with the token, portals can be added and linked"
-          (send-text ws {:type "portal-add" :kind "grow"})
-          (is (= 3 (count (read-string (:portals (next-message q2 #(and (= "portals" (:type %))
-                                                                           (= 3 (count (read-string (:portals %)))))))))))
-          (send-text ws {:type "portal-update" :id "p1" :changes (pr-str {:to "p3"})})
-          (is (= "p3" (:to (first (read-string (:portals (next-message q2 #(and (= "portals" (:type %))
-                                                                                  (:to (first (read-string (:portals %)))))))))))))
         (testing "reset tells every page"
           (send-text ws {:type "reset"})
-          (is (next-message q2 #(= "reset" (:type %))))
-          (is (= 2 (count (read-string (:portals (-> (request sys :get "/api/portals") :body)))))
-              "and the portals are back to known good"))
+          (is (next-message q2 #(= "reset" (:type %)))))
         (.join (.sendClose ws WebSocket/NORMAL_CLOSURE "bye"))
         (.join (.sendClose ws2 WebSocket/NORMAL_CLOSURE "bye")))
       (finally (system/stop sys)))))

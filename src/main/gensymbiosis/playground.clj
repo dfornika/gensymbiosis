@@ -18,17 +18,16 @@
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.genes :as genes]
             [gensymbiosis.life.modules :as modules]
-            [gensymbiosis.portals :as portals]
             [gensymbiosis.world :as life])
   (:import [clojure.lang LineNumberingPushbackReader]
            [java.io StringReader StringWriter]
            [java.util.concurrent TimeUnit TimeoutException]))
 
-;; The running system ({:genome :habitat :page :portals :world :environments}), set by install!.
+;; The running system ({:genome :habitat :page :world :environments}), set by install!.
 (defonce system (atom nil))
 
 (defn install! [sys]
-  (reset! system (select-keys sys [:genome :habitat :page :portals :world :environments]))
+  (reset! system (select-keys sys [:genome :habitat :page :world :environments]))
   sys)
 
 (defn- sys [k]
@@ -91,45 +90,6 @@
   (page/set-reflex! (sys :page) f))
 
 ;; ---------------------------------------------------------------------------
-;; Portals
-
-(defn portal-list "Every portal: {:id :kind :source :x :y :ox :oy :to}." []
-  (portals/portals (sys :portals)))
-
-(defn portal-kinds "The kinds of portal add-portal! knows, with what each does." []
-  (into (sorted-map) (map (juxt :kind :about)) portals/kinds))
-
-(defn add-portal!
-  "Add a portal: (add-portal! \"breed\"), or one of your own:
-  (add-portal! {:source \"(fn [{:keys [mote]}] (assoc mote :r 3))\" :x 0.5 :y 0.2})."
-  [kind-or-portal]
-  (portals/add! (sys :portals) (if (map? kind-or-portal) kind-or-portal {:kind kind-or-portal})))
-
-(defn remove-portal! "Remove portal `id`." [id]
-  (portals/remove! (sys :portals) id))
-
-(defn connect!
-  "Send what comes out of portal `from` into portal `to` (nil to unlink)."
-  [from to]
-  (portals/update! (sys :portals) from {:to to}))
-
-(defn set-portal!
-  "Change portal `id`: {:x :y :ox :oy :to :source}."
-  [id changes]
-  (portals/update! (sys :portals) id changes))
-
-(defn throw!
-  "Drop motes into portal `id` from here, as if they fell in on a page:
-  (throw! \"p1\" [{:r 1 :hue 200 :notes [\"C4\"]}])."
-  [id motes]
-  (portals/through! (sys :portals) id (if (map? motes) [motes] motes)))
-
-(defn auto!
-  "Turn the server's own mote-throwing on or off."
-  [on?]
-  (portals/set-auto! (sys :portals) on?))
-
-;; ---------------------------------------------------------------------------
 ;; Hosts and viruses (gensymbiosis.world; the habitat above is another thing)
 
 (defonce ^:private !env (atom "home"))
@@ -186,9 +146,8 @@
   (envs/reset-environments! (sys :environments)))
 
 (defn show-on-canvas!
-  "Show environment `id` on the canvas pages: its census chart, and its
-  organisms coming and going through the portals. (show-on-canvas!
-  \"home\") goes back."
+  "Show environment `id` on the canvas pages: its census chart.
+  (show-on-canvas! \"home\") goes back."
   [id]
   (envs/set-canvas! (sys :environments) id))
 
@@ -364,14 +323,11 @@
              [k {:ms ms :runs @runs :error @error}])))
 
 (defn reset-page!
-  "Stop every loop and reflex, put the known-good program and portals back,
-  and reset every open page."
+  "Stop every loop and reflex, put the known-good program back, and reset
+  every open page."
   []
   (stop-all!)
   (on-report! nil)
-  (when-let [ps (:portals @system)]
-    (portals/set-auto! ps true)
-    (portals/reset-portals! ps))
   (page/set-program! (sys :page) cells/known-good "known good")
   (page/reset-pages! (sys :page))
   :reset)
@@ -409,8 +365,7 @@
 (def helpers
   '[help world send! set-world! defs define! program cell set-cell!
     set-program! page-eval! page-log! reports on-report! every! stop!
-    stop-all! loops reset-page! nudge portal-list portal-kinds add-portal!
-    remove-portal! connect! set-portal! throw! auto! census census-history
+    stop-all! loops reset-page! nudge census census-history
     organisms organism strains phylogeny express disassemble assemble translate starters release! cull! vaccinate! life-params
     set-life-params! reset-life! environments environment in-env! census-everywhere dreams dream!
     define-environment! link-environments! remove-environment! reset-environments! show-on-canvas!])

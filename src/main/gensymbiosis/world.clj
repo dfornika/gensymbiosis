@@ -133,7 +133,6 @@
    :max-viruses    300
    :min-hosts      8     ; fewer and new hosts are spawned
    :spillover      40    ; ticks with no virus before a new one appears
-   :migrate-every  16    ; ticks between organisms leaving for an open page
    :day            192   ; ticks of day, then
    :night          64    ; ticks of night: a day is 256 ticks, so a robot's clock tells the hour
    :night-food     0.85  ; the share of nutrients that come out at night
@@ -1126,7 +1125,7 @@
         (update :types #(vec (take-last types-size (conj (or % []) (select-keys c [:tick :receptors :coats])))))))))
 
 (defn emigrate
-  "Take one organism out of the world, to leave through a portal (with
+  "Take one organism out of the world, to cross to another (with
   `:viruses-only`, only a free virus).
   -> [s organism], or [s nil] when there's no one."
   [s & {:keys [viruses-only]}]
@@ -1136,7 +1135,7 @@
                (> (count (:hosts s)) (:min-hosts (:params s))) [:hosts (rand-nth (vec (keys (:hosts s))))])]
     (if-let [[k id] pick]
       (let [o (get-in s [k id])]
-        [(-> s (update k dissoc id) (bury o "left through a portal")) (plain-spoken s o)])
+        [(-> s (update k dissoc id) (bury o "left for another world")) (plain-spoken s o)])
       [s nil])))
 
 (defn seeded
@@ -1180,16 +1179,13 @@
 
 (defn create
   "A world. `on-tick` is called after every tick with the new state (on the
-  scheduler's thread); `on-emigrate` with each organism that leaves;
-  `on-move` after every battle step (see `move!`) with the new state, its
+  scheduler's thread); `on-move` after every battle step (see `move!`) with the new state, its
   :events (shots, sparks, wrecks) not yet cleared."
   []
   {:state       (atom (seeded))
    :stop        (atom nil)
    :on-tick     (atom nil)
-   :on-move     (atom nil)
-   :on-emigrate (atom nil)
-   :can-migrate (atom (constantly false))})
+   :on-move     (atom nil)})
 
 (defn state [w] @(:state w))
 
@@ -1197,18 +1193,10 @@
 
 (defn tick!
   "Advance the world one tick, now. Returns the census."
-  [{:keys [state on-tick on-emigrate can-migrate]}]
-  (let [s   (swap! state step)
-        out (when (and (zero? (mod (:tick s) (get-in s [:params :migrate-every])))
-                       (@can-migrate))
-              (let [o (volatile! nil)]
-                ;; Robots stay on the server's battlefield (the pages draw
-                ;; it); free viruses still drift out to the pages.
-                (swap! state (fn [s] (let [[s' x] (emigrate s :viruses-only true)] (vreset! o x) s')))
-                @o))]
-    (when-let [f @on-tick] (f @state))
-    (when (and out @on-emigrate) (@on-emigrate out))
-    (census-of @state)))
+  [{:keys [state on-tick]}]
+  (swap! state step)
+  (when-let [f @on-tick] (f @state))
+  (census-of @state))
 
 (def events-every
   "Battle steps between two clearings of the events (shots, sparks,
@@ -1415,8 +1403,6 @@
 
 (defn on-tick! [w f] (reset! (:on-tick w) f))
 (defn on-move! [w f] (reset! (:on-move w) f))
-(defn on-emigrate! [w f] (reset! (:on-emigrate w) f))
-(defn can-migrate! [w f] (reset! (:can-migrate w) f))
 
 ;; ---------------------------------------------------------------------------
 ;; Looking, and changing things
