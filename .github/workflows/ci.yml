@@ -83,6 +83,7 @@ jobs:
           ss -ltn | tee /dev/stderr | grep -q ' 127.0.0.1:8080 '
           curl -fsS http://127.0.0.1:8080/ui/ | grep -q '/ui/js/main.js'
           curl -fsS -o /dev/null http://127.0.0.1:8080/ui/js/main.js
+          curl -fsS -D - -o /dev/null http://127.0.0.1:8080/ui/app.css | grep -qi '^content-type: text/css'
           curl -fsS 'http://127.0.0.1:8080/api/changes?after=0&wait=0' | jq -e '.next == 0'
           mcp() {
             curl -fsS http://127.0.0.1:8080/mcp \
