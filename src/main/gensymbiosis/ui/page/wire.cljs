@@ -54,6 +54,7 @@
                          (engine/set-environments! new)
                          (sound/play! (cues/cues old new)))
         "view"    nil
+        "card"    (battlefield/set-card! (get m "id") (read-edn (get m "card")))
         "reset"   (engine/reset-here!)
         "auth"    (swap! !wire assoc :authed? (true? (get m "ok")) :message (get m "error"))
         "error"   (js/console.warn "server:" (get m "message"))
@@ -108,6 +109,11 @@
   [id]
   (send-json! {:type "view" :env id}))
 
+(defn- ask-card!
+  "Ask the server for robot `id`'s gene card."
+  [id]
+  (send-json! {:type "card" :id id}))
+
 (defn update-portal!
   "Move portal `id` on the server: {:x :y :ox :oy} (token only)."
   [id changes]
@@ -124,4 +130,5 @@
   "Let the engine reach the server through this socket."
   []
   (reset! engine/!link {:through through! :portal-update update-portal! :carry carry!
-                        :view look!}))
+                        :view look!
+                        :card ask-card!}))

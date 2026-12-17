@@ -61,7 +61,8 @@ html, body, #app { height: 100%; }
 .pixi-host canvas { display: block; }
 .profile-card { position: absolute; top: 3.1rem; left: .6rem; z-index: 3; width: 22rem; max-width: calc(100% - 1.2rem);
   background: rgba(12,14,30,.94); color: #eef0ff; border: 1px solid rgba(255,255,255,.2); border-radius: 8px;
-  padding: .7rem .8rem; box-shadow: 0 6px 24px rgba(0,0,0,.5); font-size: .9rem; }
+  padding: .7rem .8rem; box-shadow: 0 6px 24px rgba(0,0,0,.5); font-size: .9rem;
+  max-height: calc(100% - 3.7rem); overflow-y: auto; }
 .profile-card .muted-light { color: #9aa0c0; }
 .profile-card button.quiet { background: rgba(255,255,255,.08); color: #dfe3ff; border-color: rgba(255,255,255,.2); }
 .profile-card button.small { padding: .1rem .45rem; font-size: .78rem; }
@@ -86,6 +87,22 @@ html, body, #app { height: 100%; }
 .profile-facts dd { margin: 0; font-family: ui-monospace, monospace; }
 .profile-mood { margin: .6rem 0 .3rem; }
 .profile-traits { margin: 0; padding-left: 1.1rem; }
+.profile-genes { margin: .6rem 0 .2rem; }
+.profile-genes h3 { margin: 0 0 .3rem; font-size: .85rem; color: #9aa0c0; text-transform: none; letter-spacing: normal; }
+.gene-strip { position: relative; height: 14px; background: rgba(255,255,255,.08); border-radius: 3px; overflow: hidden; }
+.gene-strip span { position: absolute; top: 2px; bottom: 2px; border-radius: 2px; }
+.gene-strip span.off { opacity: .35; }
+.gene-strip .viral { top: 0; bottom: 0; border-radius: 0; background: repeating-linear-gradient(45deg, rgba(255,60,90,.9) 0 3px, transparent 3px 6px);
+  outline: 1px solid #ff3c5a; }
+.gene-key { display: flex; flex-wrap: wrap; gap: .2rem .6rem; margin: .3rem 0; font-size: .75rem; color: #c9cdf0; }
+.gene-key i { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; margin-right: .25rem; vertical-align: -1px; }
+.profile-weapons { margin: .3rem 0; }
+.profile-weapons .hit { color: #ff8a9c; }
+.gene-list { margin: .2rem 0 0; padding-left: 1.1rem; font-size: .8rem; }
+.gene-list .off { color: #9aa0c0; }
+.gene-list .broken { color: #ff8a9c; }
+.profile-genes details summary { cursor: pointer; color: #c9cdf0; font-size: .8rem; }
+.profile-study { margin-top: .5rem; }
 .lab-name { margin-left: .35rem; font-weight: 600; }
 .world-switch { position: absolute; bottom: .6rem; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; gap: .35rem;
   max-width: calc(100% - 1.2rem); overflow-x: auto; padding: .2rem; scrollbar-width: none; }

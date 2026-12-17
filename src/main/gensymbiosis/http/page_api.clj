@@ -25,9 +25,12 @@
         (organisms among them go into the server's world)
     {\"type\": \"view\", \"env\": \"marsh\"}
         look at that environment's battlefield (null: whatever the canvas
-        shows); battle messages and carry are about it
+        shows); battle messages, carry and card are about it
     {\"type\": \"carry\", \"id\": \"h12\", \"x\": 0.4, \"y\": 0.6, \"drop\": bool}
-        a robot of the canvas's world held (or put down) there
+        a robot of the world this page looks at held (or put down) there
+    {\"type\": \"card\", \"id\": \"h12\"}
+        asks for that robot's gene card (gensymbiosis.world/gene-card); the
+        answer is {\"type\": \"card\", \"id\": \"h12\", \"card\": EDN, nil if it's gone}
   and, with the token first:
     {\"type\": \"auth\", \"token\": \"...\"}
     {\"type\": \"eval\", \"id\": n, \"code\": \"...\"}   Clojure for the server to eval
@@ -235,6 +238,12 @@
                           :else (do (reset! view id)
                                     (send-json! socket {:type "view" :env id}))))))
 
+           "card"
+           (limited (fn []
+                      (let [w (and es (envs/world-of es (looking)))
+                            c (when (and w (string? (:id msg))) (world/card w (:id msg)))]
+                        (send-json! socket {:type "card" :id (:id msg) :card (pr-str c)}))))
+
            "portal-add"
            (gated (fn []
                     (if (string? (:portal msg))
@@ -263,7 +272,7 @@
                       (refuse "no environments on this server")
                       (answer (envs/set-canvas! es (:env msg))))))
 
-           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, view, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
+           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, view, card, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
 
      :on-close
      (fn [_ _ _]

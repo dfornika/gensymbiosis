@@ -1,15 +1,19 @@
 (ns gensymbiosis.ui.page.profile
   "The card that opens when you click a robot on the canvas: a big
   portrait, its name (which you can change), its serial, parent and age,
-  a few traits read from its genes, and how it's doing."
+  a few traits read from its genes, how it's doing, and its genes: which
+  are on, what its weapons are, and whether a virus has broken one. The
+  full Lab is a tap further."
   (:require [clojure.string :as str]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.names :as names]
+            [gensymbiosis.life.places :as places]
             [gensymbiosis.life.sprites :as sprites]
             [gensymbiosis.life.thoughts :as thoughts]
             [gensymbiosis.ui.lab :as lab]
             [gensymbiosis.ui.names :as player-names]
             [gensymbiosis.ui.page.hooks :as hooks]
+            [gensymbiosis.ui.page.battlefield :as battlefield]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.sound :as sound]
             [uix.core :as uix :refer [defui $]]))
@@ -121,6 +125,91 @@
     (when-let [t (thoughts/thought organism traits n)]
       ($ :p {:class "profile-thought" :data-testid "profile-thought"} (str "“" t "”")))))
 
+(def role-looks
+  "Each kind of gene on the strip: its colour and the word for it."
+  (array-map :weapon     ["#ff5a5a" "weapon"]
+             :armour     ["#9aa3b5" "armour"]
+             :moving     ["#4fa8ff" "moving"]
+             :sensing    ["#ffd84a" "sensing"]
+             :program    ["#c48bff" "program"]
+             :surface    ["#3fd6c0" "surface"]
+             :immune     ["#7ee05a" "immunity"]
+             :clock      ["#ff9a3c" "clock"]
+             :body       ["#ff8ad8" "body"]
+             :metabolism ["#a0805a" "metabolism"]))
+
+(defn- plural [n word] (str n " " word (when (not= 1 n) "s")))
+
+(defn weapon-line
+  "What it fights with, and what a virus took away, in words."
+  [{:keys [weapons lost]}]
+  (let [{:keys [lasers claws]} weapons
+        has   (remove nil? [(when (pos? lasers) (plural lasers "laser"))
+                            (when (pos? claws) (plural claws "claw"))])
+        took  (remove nil? [(when (pos? (get lost :dish 0)) (plural (:dish lost) "laser"))
+                            (when (pos? (get lost :arm 0)) (plural (:arm lost) "claw"))])]
+    [(if (seq has) (str "Fights with " (str/join " and " has) ".") "No weapons: it can only run.")
+     (when (seq took) (str "A virus broke " (str/join " and " took) "."))]))
+
+(defn- use-gene-card
+  "Robot `id`'s gene card from the server, asked for again every couple of
+  seconds while the profile is open."
+  [id]
+  (let [cards (hooks/use-atom battlefield/!cards)]
+    (uix/use-effect
+     (fn []
+       (engine/ask-card! id)
+       (let [t (js/setInterval #(engine/ask-card! id) 2000)]
+         #(js/clearInterval t)))
+     [id])
+    (get cards id)))
+
+(defui genes
+  "The robot's genome as a strip of coloured genes (dim when switched
+  off, hatched red where a virus wrote itself in), its weapons, and every
+  gene in a list you can open."
+  [{:keys [id]}]
+  (let [c (use-gene-card id)]
+    ($ :div {:class "profile-genes" :data-testid "profile-genes"}
+       ($ :h3 "Genes")
+       (if-not c
+         ($ :p {:class "muted-light"} "Reading its genome…")
+         (let [n      (max 1 (:length c))
+               pct    #(str (* 100 (/ % n)) "%")
+               roles  (distinct (map :role (:genes c)))
+               broken (filter :virus (:genes c))
+               [has took] (weapon-line c)]
+           ($ :<>
+              ($ :div {:class "gene-strip" :role "img"
+                       :aria-label (str (plural (count (:genes c)) "gene") " in " (:length c) " bytes"
+                                        (when (:virus c) ", with a virus written in"))}
+                 (for [{:keys [at to role on]} (:genes c)]
+                   ($ :span {:key at :class (when-not on "off")
+                             :style {:left (pct at) :width (pct (max 1 (- to at)))
+                                     :background (first (get role-looks role ["#888"]))}}))
+                 (when-let [{:keys [at len]} (:virus c)]
+                   ($ :span {:class "viral" :style {:left (pct at) :width (pct (max 1 len))}})))
+              ($ :div {:class "gene-key"}
+                 (for [r roles :let [[colour word] (get role-looks r ["#888" (name r)])]]
+                   ($ :span {:key (name r)} ($ :i {:style {:background colour}}) word))
+                 (when (:virus c) ($ :span ($ :i {:class "viral-key" :style {:background "#ff3c5a"}}) "virus")))
+              ($ :p {:class "profile-weapons" :data-testid "profile-weapons"}
+                 has
+                 (when took ($ :<> " " ($ :span {:class "hit"} took))))
+              (when (seq broken)
+                ($ :p {:class "profile-weapons hit"}
+                   (str "A virus has written itself into "
+                        (if (= 1 (count broken)) "one gene" (str (count broken) " genes"))
+                        ", so it no longer works.")))
+              ($ :details
+                 ($ :summary (str "Every gene (" (count (filter :on (:genes c))) " of " (count (:genes c)) " on)"))
+                 ($ :ol {:class "gene-list"}
+                    (for [{:keys [at role on makes virus]} (:genes c)]
+                      ($ :li {:key at :class (cond virus "broken" (not on) "off")}
+                         (str (second (get role-looks role ["" (name role)])) ": "
+                              (str/join ", " makes)
+                              (cond virus " (broken by a virus)" (not on) " (switched off)" :else ""))))))))))))
+
 (defui card [{:keys [eid on-close]}]
   (let [o (use-live-organism eid)]
     (when o
@@ -135,6 +224,8 @@
                  ($ name-line {:organism o})
                  ($ :dl {:class "profile-facts"}
                     ($ :dt "Serial") ($ :dd (str (:id o)))
+                    (when (:faction o)
+                      ($ :<> ($ :dt "From") ($ :dd (places/name-of (:faction o)))))
                     ($ :dt "Parent") ($ :dd (or (some-> (:parent o) str) "none known"))
                     ($ :dt "Age") ($ :dd (str (or (:age o) 0) " ticks"))
                     ($ :dt "Genome") ($ :dd (str (count (:genome o)) " bytes")))))
@@ -146,7 +237,12 @@
            ($ :ul {:class "profile-traits" :aria-label "Traits"}
               (for [{:keys [word why]} traits]
                 ($ :li {:key word :title why}
-                   ($ :b word) ($ :span {:class "muted-light"} (str ": " why))))))))))
+                   ($ :b word) ($ :span {:class "muted-light"} (str ": " why)))))
+           ($ genes {:id eid})
+           (when (seq (:genome o))
+             ($ :button {:class "quiet small profile-study" :data-testid "profile-study"
+                         :on-click #(lab/study! o)}
+                "Study in the Lab")))))))
 
 (defui profile
   "The open profile, if any."

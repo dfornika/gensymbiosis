@@ -508,6 +508,12 @@
       (link! :carry id (first at) (second at) true))
     moved?))
 
+(defn ask-card!
+  "Ask the server for robot `id`'s gene card; it lands in
+  gensymbiosis.ui.page.battlefield/!cards."
+  [id]
+  (link! :card id))
+
 (defn picked-organism
   "The picked robot's organism map as the server last sent it, or nil once
   it has gone."
