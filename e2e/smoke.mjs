@@ -43,6 +43,18 @@ try {
   await page.getByText('● live').waitFor({ timeout: 45000 });
   check(true, 'page loads and the change feed is live');
 
+  // A new player is asked to pick a side: one button per world.
+  {
+    const picker = page.getByTestId('side-picker');
+    await picker.waitFor({ timeout: 15000 });
+    const sides = await picker.getByTestId('pick-side').evaluateAll((bs) => bs.map((b) => b.dataset.env));
+    check(sides.join(',') === 'home,marsh,highlands,dunes', `a new player is asked to pick a side (${sides})`);
+    await picker.locator('[data-env="home"]').click();
+    await picker.waitFor({ state: 'hidden', timeout: 5000 });
+    await page.getByTestId('side-chip').getByText('You: Home').waitFor({ timeout: 10000 });
+    check(true, 'picking Home puts the player on its side');
+  }
+
   // The canvas page: motes, portals and the server's robots, in compiled code.
   const drawn = () => page.evaluate(() => gensymbiosis.ui.page.stage.debug().shapes);
   const waitDrawn = (pred, what) =>
@@ -140,6 +152,8 @@ try {
   watcher.on('pageerror', (e) => errors.push(`watcher: ${e.message}`));
   await watcher.goto(`${base}/ui/`);
   await watcher.getByTestId('link').getByText(/watching/).waitFor({ timeout: 45000 });
+  await watcher.getByTestId('side-watch').click({ timeout: 15000 });
+  check(true, 'a second player can just watch for now');
   const shapesIn = (p, pred, what) =>
     p.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug().shapes)`, null, { timeout: 15000 })
       .then(() => check(true, what));

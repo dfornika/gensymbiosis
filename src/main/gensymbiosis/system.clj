@@ -6,6 +6,7 @@
   restarting Jetty."
   (:require [clojure.tools.logging :as log]
             [gensymbiosis.accounts :as accounts]
+            [gensymbiosis.sides :as sides]
             [gensymbiosis.battle :as battle]
             [gensymbiosis.config :as config]
             [gensymbiosis.http.auth-api :as auth-api]
@@ -136,7 +137,8 @@
         es     (doto (environments/create w)
                  (environments/define! environments/home environments/home-source)
                  (connect-environments! pg ps))
-        jnl    (open-journal (:db config) genome hab pg ps w es)]
+        jnl    (open-journal (:db config) genome hab pg ps w es)
+        accts  (when (config/auth? config) (accounts/create (:auth config)))]
     (if (:restored? @(:state es))
       (surveillance/restore! es (:watch-saved @(:state es)))
       (environments/install-starters! es))
@@ -149,7 +151,8 @@
          :world      w
          :environments es
          :journal    jnl
-         :accounts   (when (config/auth? config) (accounts/create (:auth config)))
+         :accounts   accts
+         :sides      (sides/create accts)
          :session-store (when (config/auth? config) (auth-api/session-store (get-in config [:auth :session-secret])))
          :middleware (atom [])
          :handler    (atom nil)}

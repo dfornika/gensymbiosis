@@ -54,6 +54,11 @@
                          (engine/set-environments! new)
                          (sound/play! (cues/cues old new)))
         "view"    nil
+        "side"    (reset! engine/!side {:side    (get m "side")
+                                        :can     (true? (get m "can"))
+                                        :sides   (mapv (fn [x] {:id (get x "id") :players (get x "players")})
+                                                       (get m "sides"))
+                                        :suggest (get m "suggest")})
         "card"    (battlefield/set-card! (get m "id") (read-edn (get m "card")))
         "reset"   (engine/reset-here!)
         "auth"    (swap! !wire assoc :authed? (true? (get m "ok")) :message (get m "error"))
@@ -76,6 +81,10 @@
                 (set! (.-onopen ws) (fn []
                                       (swap! !wire assoc :connected? true)
                                       (authenticate!)
+                                      ;; Who this page is, for a server
+                                      ;; without sign-in.
+                                      (when-let [p (engine/player-id)]
+                                        (send-json! {:type "hello" :player p}))
                                       ;; A world this page picked before.
                                       (when-let [id @engine/!looking]
                                         (send-json! {:type "view" :env id}))))
@@ -114,6 +123,11 @@
   [id]
   (send-json! {:type "card" :id id}))
 
+(defn- pick-side!
+  "Play for faction `id`."
+  [id]
+  (send-json! {:type "side" :pick id}))
+
 (defn update-portal!
   "Move portal `id` on the server: {:x :y :ox :oy} (token only)."
   [id changes]
@@ -131,4 +145,4 @@
   []
   (reset! engine/!link {:through through! :portal-update update-portal! :carry carry!
                         :view look!
-                        :card ask-card!}))
+                        :card ask-card! :side pick-side!}))

@@ -57,7 +57,47 @@
          (or (mode/public?) (nil? message)) "● watching"
          :else "● watching: the server didn't take the token"))))
 
-(defui toolbar [{:keys [envs-open? set-envs-open!]}]
+(defn- hex [c] (str "#" (.padStart (.toString c 16) 6 "0")))
+
+(defn- side-colour [id]
+  (if-let [c (get-in places/by-id [id :colour])] (hex c) "#888"))
+
+(defui side-picker
+  "Pick the faction you play for: one big button per world, with how many
+  players each has, the emptiest marked. Or just watch."
+  [{:keys [on-close]}]
+  (let [{:keys [side sides suggest]} (hooks/use-atom engine/!side)]
+    ($ :div {:class "side-picker" :role "dialog" :aria-label "Pick a side" :data-testid "side-picker"}
+       ($ :h2 (if side "Change sides" "Pick a side"))
+       ($ :p {:class "muted-light"}
+          "You command the robots of one world. Friends can share a side.")
+       ($ :div {:class "side-choices"}
+          (for [{:keys [id players]} sides]
+            ($ :button {:key id :class (str "quiet" (when (= id side) " here"))
+                        :data-testid "pick-side" :data-env id :aria-pressed (= id side)
+                        :on-click (fn [] (engine/pick-side! id) (on-close))}
+               ($ :i {:aria-hidden true :style {:background (side-colour id)}})
+               ($ :b (places/name-of id))
+               ($ :span {:class "muted-light"}
+                  (str (case players 0 "nobody yet" 1 "1 player" (str players " players"))
+                       (when (and (= id suggest) (not= id side)) ", fewest"))))))
+       ($ :button {:class "quiet" :data-testid "side-watch" :on-click on-close}
+          (if side "Close" "Just watch for now")))))
+
+(defui side-chip
+  "Your side, in the toolbar: tap it to change. Nothing on a server where
+  this page can't pick one."
+  [{:keys [on-open]}]
+  (let [{:keys [side can]} (hooks/use-atom engine/!side)]
+    (when can
+      ($ :button {:class "quiet side-chip" :data-testid "side-chip" :on-click on-open
+                  :title "The world whose robots you command"}
+         (if side
+           ($ :<> ($ :i {:aria-hidden true :style {:background (side-colour side)}})
+              (str "You: " (places/name-of side)))
+           "Pick a side")))))
+
+(defui toolbar [{:keys [envs-open? set-envs-open! open-sides!]}]
   (let [[sound? set-sound!] (uix/use-state (sound/on?))
         [pixels? set-pixels!] (uix/use-state @stage/!pixels)]
     ($ :div {:class "page-toolbar"}
@@ -73,10 +113,9 @@
                    :title "Draw the canvas in big pixels, or smooth"
                    :on-click (fn [] (stage/set-pixels! (not pixels?)) (set-pixels! (not pixels?)))}
           "Pixels")
+       ($ side-chip {:on-open open-sides!})
        ($ fps)
        ($ link-status))))
-
-(defn- hex [c] (str "#" (.padStart (.toString c 16) 6 "0")))
 
 (defui world-switch
   "A row of buttons along the bottom of the canvas, one for each world:
@@ -85,6 +124,7 @@
   []
   (let [view    (hooks/use-atom engine/!environments)
         _       (hooks/use-atom engine/!looking)
+        mine    (:side (hooks/use-atom engine/!side))
         shown   (engine/shown-env)
         ids     (let [have (set (map :id (:envs view)))]
                   (concat (filter have places/ids) (sort (remove (set places/ids) have))))]
@@ -93,9 +133,11 @@
          (for [id ids
                :let [here? (= id shown)
                      colour (get-in places/by-id [id :colour])]]
-           ($ :button {:key id :class (str "quiet" (when here? " here")) :aria-pressed here?
+           ($ :button {:key id :class (str "quiet" (when here? " here") (when (= id mine) " mine"))
+                       :aria-pressed here?
                        :data-testid "look-at" :data-env id
                        :title (str "Watch " (places/name-of id)
+                                   (when (= id mine) " (your side)")
                                    (when (= id (:canvas view)) " (where the portals lead)"))
                        :on-click (fn []
                                    (reset! engine/!picked nil)
@@ -128,13 +170,19 @@
                                                  (not (phone?))))
         set-envs-open! (fn [v]
                          (.setItem js/localStorage envs-key (str v))
-                         (set-envs! v))]
+                         (set-envs! v))
+        {:keys [side can]} (hooks/use-atom engine/!side)
+        ;; Asked once a visit while there's no side: :open, :closed or nil.
+        [sides-ui set-sides-ui!] (uix/use-state nil)
+        picker? (or (= :open sides-ui) (and can (nil? side) (nil? sides-ui)))]
     ($ error-boundary
        ($ :div {:class "page"}
           ($ :div {:class "page-main"}
-             ($ toolbar {:envs-open? envs-open? :set-envs-open! set-envs-open!})
+             ($ toolbar {:envs-open? envs-open? :set-envs-open! set-envs-open!
+                         :open-sides! #(set-sides-ui! :open)})
              ($ stage/stage)
              ($ night-veil)
              ($ world-switch)
              ($ profile/profile)
+             (when picker? ($ side-picker {:on-close #(set-sides-ui! :closed)}))
              (when envs-open? ($ environments/panel)))))))

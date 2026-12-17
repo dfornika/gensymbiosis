@@ -120,6 +120,29 @@
       (battlefield/reset-field!))
     (link! :view id)))
 
+;; Sides (gensymbiosis.sides): {:side faction-or-nil :can bool
+;; :sides [{:id :players}] :suggest id}, as the server last said.
+(defonce !side (atom nil))
+
+(def player-key "gensymbiosis-player")
+
+(defn player-id
+  "An id for this browser, made once and kept, so a server without sign-in
+  can remember which side it picked."
+  []
+  (when (exists? js/localStorage)
+    (or (not-empty (.getItem js/localStorage player-key))
+        (let [id (str "page-" (.toString (js/Math.floor (* (js/Math.random) 1e12)) 36)
+                      (.toString (js/Date.now) 36))]
+          (.setItem js/localStorage player-key id)
+          id))))
+
+(defn pick-side!
+  "Play for faction `id`, and go and watch its world."
+  [id]
+  (link! :side id)
+  (look-at! id))
+
 ;; ---------------------------------------------------------------------------
 ;; Motes
 ;;

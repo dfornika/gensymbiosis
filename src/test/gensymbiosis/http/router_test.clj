@@ -275,10 +275,15 @@
                            headers)]
     [(.join (.buildAsync builder (URI. url) listener)) q]))
 
-(defn- next-message [^LinkedBlockingQueue q pred]
-  (loop []
-    (when-let [m (.poll q 5 TimeUnit/SECONDS)]
-      (if (pred m) m (recur)))))
+(defn- next-message
+  "The next message on `q` that `pred` likes, or nil after 30 seconds (or 5
+  with nothing at all)."
+  [^LinkedBlockingQueue q pred]
+  (let [until (+ (System/currentTimeMillis) 30000)]
+    (loop []
+      (when-let [m (.poll q 5 TimeUnit/SECONDS)]
+        (cond (pred m) m
+              (< (System/currentTimeMillis) until) (recur))))))
 
 (defn- send-text [^WebSocket ws x]
   (.join (.sendText ws (slurp (m/encode "application/json" x)) true)))
@@ -371,6 +376,19 @@
           (send-text ws {:type "view" :env nil})
           (next-message q #(and (= "view" (:type %)) (nil? (:env %))))
           (is (next-message q #(and (= "battle" (:type %)) (= "home" (:env %))))))
+        (testing "a page picks a side, and every page hears how many are on each"
+          (send-text ws {:type "hello" :player "page-test-1"})
+          (let [m (next-message q #(and (= "side" (:type %)) (:can %)))]
+            (is (true? (:can m)))
+            (is (= ["home" "marsh" "highlands" "dunes"] (map :id (:sides m)))))
+          (send-text ws {:type "side" :pick "marsh"})
+          (is (= "marsh" (:side (next-message q #(and (= "side" (:type %)) (:side %))))))
+          (let [m (next-message q2 #(and (= "side" (:type %)) (seq (filter (comp pos? :players) (:sides %)))))]
+            (is (nil? (:side m)) "the other page hasn't picked")
+            (is (= 1 (:players (first (filter #(= "marsh" (:id %)) (:sides m))))))
+            (is (= "home" (:suggest m))))
+          (send-text ws {:type "side" :pick "rebels"})
+          (is (next-message q #(= "error" (:type %)))))
         (testing "changing portals needs the token"
           (send-text ws {:type "portal-add" :kind "grow"})
           (is (next-message q #(= "error" (:type %)))))
