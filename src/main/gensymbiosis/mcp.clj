@@ -14,6 +14,7 @@
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.genes :as genes]
             [gensymbiosis.life.lab :as lab]
+            [gensymbiosis.pilot :as pilot]
             [gensymbiosis.playground :as playground]
             [gensymbiosis.starters :as starters]
             [gensymbiosis.store :as store]
@@ -476,19 +477,22 @@
   40)
 
 (def public-tools
-  "The tools a public server lists."
-  (into []
-        (comp (filter (comp public-tool-names :name))
-              (map (fn [t]
-                     (if (= "wait" (:name t))
-                       (assoc-in t [:inputSchema :properties :ticks :maximum] public-max-wait-ticks)
-                       t))))
-        tools))
+  "The tools a public server lists: the public tools, and the pilot's
+  (gensymbiosis.pilot)."
+  (-> (into []
+            (comp (filter (comp public-tool-names :name))
+                  (map (fn [t]
+                         (if (= "wait" (:name t))
+                           (assoc-in t [:inputSchema :properties :ticks :maximum] public-max-wait-ticks)
+                           t))))
+            tools)
+      (into pilot/tools)))
 
 (def public-instructions
   (str "gensymbiosis is an artificial-life game on a shared server: worlds of robots (hosts) and computer "
        "viruses that run all the time, watched by the people signed in. You act for one of them, and can "
-       "do what they can: look, and experiment on copies. Nothing you do here changes the live worlds. "
+       "do what they can: look, experiment on copies, and drive their side's robots. Apart from driving "
+       "robots, nothing you do here changes the live worlds. "
        "Every organism has a genome of bytes (sent as hex). At birth a ribosome reads it, like a CPU: start "
        "and stop opcodes mark genes, and each gene makes proteins. Enzymes are small lists like (map (+ 3)) "
        "or (tag odd? :virion) that stand for transducers, run over a batch of numbers each tick: numbers in "
@@ -501,7 +505,7 @@
        "is doing; `strains`, `sample`, `organism`, `phylogeny` and `search` look closely; `disassemble` and "
        "`express` read a genome; `sandbox`, `forecast` and `sweep` run experiments on copies; `dreams` shows "
        "the macros a world has learnt; `watch` shows the monitoring centre. The life tools take an optional "
-       "`env` (default home)."))
+       "`env` (default home)." pilot/instructions))
 
 (defn- tool-result
   "Wrap a tool's data in an MCP CallToolResult. `encode` turns data into a
@@ -604,6 +608,7 @@
                (and (:public? ctx) (= "wait" tool-name))
                (update :ticks #(min public-max-wait-ticks (if (integer? %) % 20))))]
     (cond
+      (and (:public? ctx) (pilot/tool-names tool-name)) (pilot/call ctx tool-name args)
       (and (:public? ctx) (not (public-tool-names tool-name))) ::unknown
       (not (and (life-tools tool-name) (some? env))) (call-tool* ctx tool-name args)
       (nil? (:environments ctx)) {:data {:error "no environments here"} :error? true}

@@ -68,6 +68,9 @@ html, body, #app { height: 100%; }
 .profile-card button.small { padding: .1rem .45rem; font-size: .78rem; }
 .profile-close { position: absolute; top: .4rem; right: .4rem; }
 .profile-thought { font-style: italic; color: #c9cdf0; margin: .4rem 0 0; }
+.profile-pilot { margin: .4rem 0 0; color: #bff8ff; }
+.profile-pilot .badge { background: #12434a; color: #6ef3ff; border: 1px solid #6ef3ff; border-radius: .3rem; padding: 0 .35rem; font-size: .8rem; }
+.profile-said { margin: .3rem 0 0; color: #e8fbff; }
 .profile-top { display: flex; gap: .8rem; align-items: flex-start; }
 .profile-portrait { image-rendering: pixelated; background: radial-gradient(circle, rgba(255,255,255,.12), transparent 70%);
   border-radius: 6px; flex: none; }

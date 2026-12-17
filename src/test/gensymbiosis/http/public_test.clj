@@ -9,6 +9,7 @@
             [gensymbiosis.http.router :as router]
             [gensymbiosis.mcp :as mcp]
             [gensymbiosis.page :as page]
+            [gensymbiosis.pilot :as pilot]
             [gensymbiosis.page.cells :as cells]
             [gensymbiosis.system :as system]
             [muuntaja.core :as m]
@@ -161,7 +162,7 @@
             (is (= 200 (:status init)))
             (is (= mcp/public-instructions (get-in init [:body :result :instructions]))))
           (let [names (set (map :name (get-in (agent-call sys boss-token (rpc "tools/list")) [:body :result :tools])))]
-            (is (= mcp/public-tool-names names))
+            (is (= (into mcp/public-tool-names pilot/tool-names) names))
             (is (not-any? names ["eval" "define" "release" "cull" "life_params" "define_environment" "intervene"]))))
         (testing "it can look"
           (let [r (agent-call sys boss-token (rpc "tools/call" {:name "census" :arguments {}}))]

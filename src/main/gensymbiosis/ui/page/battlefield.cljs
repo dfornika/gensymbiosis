@@ -41,6 +41,13 @@
 
 (defn- id-of [n] (str "h" n))
 
+(def pilot-colour "Robots a player's agent drives glow this colour." 0x6ef3ff)
+
+(defn piloted?
+  "Is this robot driven by a player's agent (gensymbiosis.pilot)?"
+  [flags]
+  (pos? (bit-and flags 2048)))
+
 (defn- flag-state [flags] (case (bit-and flags 3) 1 :I 2 :R :S))
 (defn- flag-faction [flags] (bit-and (bit-shift-right flags 3) 7))
 
@@ -422,7 +429,9 @@
               (-> over (.rect (- sx (* 2 s)) (- sy (* 2 s)) (* 4 s) (* 4 s)) (.stroke #js {:width px :color 0xfff6a0 :alpha 0.9})))
             (-> under (.rect (- sx s) (- sy s) (* 2 s) (* 2 s)) (.fill #js {:color c :alpha 0.9}))
             (when (= 1 (bit-and flags 3))
-              (-> under (.rect (- sx (* 0.5 s)) (- sy (* 0.5 s)) s s) (.fill #js {:color 0xff3b3b}))))
+              (-> under (.rect (- sx (* 0.5 s)) (- sy (* 0.5 s)) s s) (.fill #js {:color 0xff3b3b})))
+            (when (piloted? flags)
+              (-> over (.rect (- sx (* 1.5 s)) (- sy (* 1.5 s)) (* 3 s) (* 3 s)) (.stroke #js {:width px :color pilot-colour :alpha 0.9}))))
           (let [state  (if (and (pos? (bit-and flags 4)) (not= 1 (bit-and flags 3))) :latent (flag-state flags))
                 ^js tx (robot-texture id look state)
                 ^js s  (or (aget kids @i) (let [s (pixi/Sprite.)] (.addChild layer s) s))
@@ -450,7 +459,18 @@
             (when (< health 3)
               (-> over (.rect (- sx (* 0.3 w)) (- sy (* 0.6 h)) (* 0.6 w) px) (.fill #js {:color 0x300000 :alpha 0.8}))
               (-> over (.rect (- sx (* 0.3 w)) (- sy (* 0.6 h)) (* 0.6 w (/ (inc health) 4)) px)
-                  (.fill #js {:color (if (< health 2) 0xff4a3a 0xffc040)})))))))
+                  (.fill #js {:color (if (< health 2) 0xff4a3a 0xffc040)})))
+            ;; Driven by a player's agent: its antenna glows, and a small
+            ;; badge floats beside its head.
+            (when (piloted? flags)
+              (let [ax (* px (js/Math.round (/ sx px)))
+                    ay (- (* px (js/Math.round (/ (+ sy bob) px))) (* 0.52 h))
+                    pulse (+ 0.35 (* 0.25 (js/Math.sin (* 5 ts))))]
+                (-> over (.circle ax ay (* 4 px)) (.fill #js {:color pilot-colour :alpha (* 0.5 pulse)}))
+                (-> over (.rect (- ax px) (- ay px) (* 2 px) (* 2 px)) (.fill #js {:color 0xffffff :alpha 0.95}))
+                (let [bx (+ sx (* 0.42 w)) by (- sy (* 0.42 h)) r (* 2.5 px)]
+                  (-> over (.moveTo bx (- by r)) (.lineTo (+ bx r) by) (.lineTo bx (+ by r)) (.lineTo (- bx r) by)
+                      (.closePath) (.fill #js {:color pilot-colour :alpha 0.95})))))))))
     (doseq [j (range @i (.-length kids))]
       (set! (.-visible ^js (aget kids j)) false))
     ;; Lasers: a glow and a bright core, fading fast.
