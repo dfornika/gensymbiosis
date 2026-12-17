@@ -92,19 +92,29 @@ to six of that side's robots, one driver per robot:
 
 - `pilot_robots` lists the side's robots, and which ones you drive.
 - `pilot_inhabit` and `pilot_release` take and give back the wheel.
+  `pilot_inhabit` takes a robot's `id`, or `x` and `y` (and `env`) for the
+  strongest free robot of the side near that spot.
 - `pilot_look` sees through a robot: itself, its friends nearby, and only
-  the enemies, builds and gates the side can see through its fog.
+  the enemies, builds and gates the side can see through its fog (the
+  nearest 12 enemies, with a count of the rest).
 - `pilot_order` sets where it goes (`x`, `y` from 0 to 1), its mode (hold,
-  guard, swarm, hunt), an enemy `target`, and `fire: false` to hold fire.
+  guard, swarm, hunt, retreat), an enemy `target`, and `fire: false` to hold fire.
   The last order stands until another comes.
 - `pilot_say` writes a line of monologue (140 characters at most), shown
   on the robot's card with the person's name.
 
-A driven robot glows at the antenna and wears a badge, and its card says
-whose agent drives it. If the agent sends nothing for about three minutes
+A driven robot has a glowing ring, its driver's name over its head and a
+short trail, and its card says whose agent drives it. It gets command
+plating while driven: more armour, slow repair, and it ages at half
+speed. When a driven robot dies, the tools say how and when, and the
+wheel passes to its newest living offspring on the side, if any;
+`pilot_robots` lists the lost ones. If the agent sends nothing for about three minutes
 (1800 battle steps), the robot goes back to its own ways. Pilot calls have
 their own limit: 60 a minute and two at a time. Nothing a pilot sends runs
 as code.
+
+An MCP client reads the list of tools when it connects, so after the
+server gains new tools, reconnect the client to see them.
 
 The server keeps only a SHA-256 hash of each token, in the accounts file
 beside the account; a token starts with `gsb_`, and each account may have

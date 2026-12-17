@@ -149,6 +149,12 @@
    :spawn-rate     0     ; most new hosts spawned a tick when there are fewer than :min-hosts;
                          ; 0 is as many as it takes, at once
    :faction-cap    0     ; the most robots of one faction here that can divide; 0 is no limit
+   :production     0     ; robots a minute this world makes for its own faction, one at a time,
+                         ; on top of the :min-hosts floor, while it has fewer than :faction-cap
+                         ; (or :max-hosts) of them; 0 is none
+   :defection      0     ; chance a robot born on another faction's world takes that world's side
+                         ; instead of its parent's, for each antenna its parent has (antennae
+                         ; pick up the local broadcasts); 0 is never
    :rebels         0     ; how many rebels the world would like (a faction of their own, coming
                          ; in from the rebels' gate, with weak immune systems and poor food),
                          ; as far as their supplies go; 0 is none
@@ -473,7 +479,9 @@
                                       (+ 0.05 (* 0.95 (or % 0.0)))
                                       (* 0.95 (or % 0.0)))))
          (assoc :fed food)
-         (update :age inc))
+         ;; A robot a player's agent drives ages at half speed (its
+         ;; command plating, see gensymbiosis.battle).
+         (update :age + (if (:pilot host) 0.5 1)))
      {:virions virions
       :divide? (boolean (or (some #{:divide} out) (pos? (get motors 'divide 0))))}]))
 
@@ -525,8 +533,16 @@
         half  (/ (:energy host) 2.0)
         inf   (:infection host)
         pro   (:provirus host)
+        own   (:faction s "home")
+        ;; A robot takes its parent's side, unless it's born on another
+        ;; side's world and its parent's antennae picked up the locals.
+        side  (if (and (not= own (:faction host)) (not (rebel? host)) (pos? (:defection p 0))
+                       (some #{:antenna} (get-in host [:traits :parts]))
+                       (< (rand) (* (:defection p) (count (filter #{:antenna} (get-in host [:traits :parts]))))))
+                own
+                (:faction host))
         child (cond-> (assoc (new-host g :parent (:id host) :hue (drift-hue (:hue host)) :energy half)
-                             :faction (:faction host))
+                             :faction side)
                 ;; The virus goes with the bytes, if they made it across.
                 (and inf (dna/find-segment g (:genes inf)))
                 (assoc :state :I :infection (assoc inf :since (:tick s)))
@@ -1000,6 +1016,24 @@
         (assoc s :rebel-supply (min (:rebel-supply p 20) (+ (- supply k) (:rebel-refill p 0.15)))))
       s)))
 
+(defn- produce
+  "The world's own faction gets :production new robots a minute, one at a
+  time, while it has fewer than its cap here: a steady trickle from home."
+  [{:keys [params hosts] :as s}]
+  (let [p    params
+        rate (:production p 0)]
+    (if-not (pos? rate)
+      s
+      (let [own  (:faction s "home")
+            cap  (if (pos? (:faction-cap p 0)) (:faction-cap p) (:max-hosts p 200))
+            have (count (filter #(= own (:faction % own)) (vals hosts)))
+            due  (+ (:production-due s 0.0) (/ (* rate (:tick-ms p 500)) 60000.0))]
+        (if (and (>= due 1.0) (< have cap) (< (count hosts) (:max-hosts p 200)))
+          (-> s
+              (add-organism (new-host (dna/mutate (in-local-code s (rand-nth seed-hosts)) 1)))
+              (assoc :production-due (dec due)))
+          (assoc s :production-due (min due 1.0)))))))
+
 (defn- spawn [{:keys [params hosts viruses] :as s}]
   (let [p     params
         own   (:faction s "home")
@@ -1008,6 +1042,7 @@
         s     (reduce add-organism s
                       (for [_ (range (max 0 n))]
                         (new-host (dna/mutate (in-local-code s (rand-nth seed-hosts)) 1))))
+        s     (produce s)
         s     (spawn-rebels s)
         ;; Quiet means no host infected: free viruses that can't get in don't count.
         quiet (if (some :infection (vals (:hosts s))) 0 (inc (:quiet s 0)))]
@@ -1057,12 +1092,21 @@
     ;; How much of the Lenia bloom there is, when there is one.
     (:field s) (assoc :bloom (/ (Math/round (* 10.0 (bloom/mass (:field s)))) 10.0)))))
 
+(def lost-size "Driven robots remembered for each driver, once gone." 12)
+
 (defn- bury
   "Remember `o`, which left the world at this tick, for `cause` (a short
   phrase), so it can still be looked up and its line traced. Keeps the
   most recent `dead-size`."
   [s o cause & {:as more}]
-  (let [s (assoc-in s [:dead (:id o)] (merge (public o) {:died (:tick s) :cause cause} more))]
+  (let [s (assoc-in s [:dead (:id o)] (merge (public o) {:died (:tick s) :cause cause} more))
+        ;; A driven robot is also remembered for its driver, so their
+        ;; agent can hear what became of it (gensymbiosis.pilot).
+        s (if-let [sub (get-in o [:pilot :sub])]
+            (update-in s [:lost sub]
+                       #(vec (take-last lost-size (conj (or % []) {:id (:id o) :name (:name o) :died (:tick s)
+                                                                   :cause cause}))))
+            s)]
     (if (> (count (:dead s)) (+ dead-size 50))
       (update s :dead #(into {} (take-last dead-size (sort-by (comp :died val) %))))
       s)))

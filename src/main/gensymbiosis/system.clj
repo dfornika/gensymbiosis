@@ -4,7 +4,8 @@
   The live Ring handler sits in an atom that the server reads on every
   request, so the handler can be rebuilt (new routes, new middleware) without
   restarting Jetty."
-  (:require [clojure.tools.logging :as log]
+  (:require [clojure.string :as str]
+            [clojure.tools.logging :as log]
             [gensymbiosis.accounts :as accounts]
             [gensymbiosis.sides :as sides]
             [gensymbiosis.sight :as sight]
@@ -88,6 +89,19 @@
     (world/on-move! w (battle-sender pg sd w id))
     (swap! attached assoc id w)))
 
+(defn apply-production!
+  "Set every planet's :production (robots a minute for its own side) to
+  `rate`, from the config, when it's set: a number or a string of one."
+  [es rate]
+  (when-let [n (cond (number? rate) rate
+                     (string? rate) (parse-double (str/trim rate)))]
+    (if (neg? n)
+      (log/warn "GENSYMBIOSIS_PRODUCTION should be 0 or more, not" rate)
+      (doseq [id (environments/ids es)
+              :when (not= id environments/home)]
+        (world/set-params! (environments/world-of es id) {:production n}))))
+  es)
+
 (defn connect-environments!
   "Wire the environments to the pages: whichever environment the canvas
   shows gets the census, and every open page gets a view of all of them
@@ -136,6 +150,7 @@
     (if (:restored? @(:state es))
       (surveillance/restore! es (:watch-saved @(:state es)))
       (environments/install-starters! es))
+    (apply-production! es (get-in config [:battle :production]))
     (-> {:config     config
          :store      (store/create (:store config))
          :genome     genome
