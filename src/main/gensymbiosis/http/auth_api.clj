@@ -52,26 +52,6 @@
       (str/replace "&" "&amp;") (str/replace "<" "&lt;") (str/replace ">" "&gt;")
       (str/replace "\"" "&quot;") (str/replace "'" "&#39;")))
 
-(defn- html [status title & body]
-  {:status  status
-   :headers {"Content-Type" "text/html; charset=utf-8"
-             "Cache-Control" "no-store"
-             "Content-Security-Policy" "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'"}
-   :body    (str "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-                 "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-                 "<title>" (esc title) "</title><style>"
-                 "body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#1d2030}"
-                 "a.button,button{display:inline-block;font:inherit;padding:.5rem 1rem;border:1px solid #3b5bdb;"
-                 "border-radius:.4rem;background:#3b5bdb;color:#fff;text-decoration:none;cursor:pointer}"
-                 "button.quiet,a.quiet{background:#fff;color:#3b5bdb}code,pre{font:14px/1.4 ui-monospace,monospace}"
-                 "pre{background:#f3f4f8;padding:.75rem;overflow-x:auto;white-space:pre-wrap;word-break:break-all}"
-                 "input[type=text]{font:inherit;padding:.4rem;border:1px solid #bbb;border-radius:.4rem}"
-                 "table{border-collapse:collapse;width:100%}"
-                 "td,th{text-align:left;padding:.3rem .5rem;border-bottom:1px solid #ddd}form{display:inline}"
-                 ".muted{color:#666}</style></head><body><h1>gensymbiosis</h1>"
-                 (apply str body)
-                 "</body></html>")})
-
 (defn- csrf-field [session]
   (str "<input type=\"hidden\" name=\"csrf\" value=\"" (esc (:csrf session)) "\">"))
 
@@ -81,62 +61,186 @@
   (cond-> (or session {})
     (not (:csrf session)) (assoc :csrf (google/random-token))))
 
-(defn- sign-out-form [session]
-  (str "<form method=\"post\" action=\"/auth/sign-out\">" (csrf-field session)
-       "<button class=\"quiet\" type=\"submit\">Sign out</button></form>"))
+(def ^:private css
+  "The pages' styles, in the web UI's colours (resources/public/ui/app.css),
+  light and dark. Inline, as the Content-Security-Policy allows nothing else."
+  (str/join
+   "\n"
+   [":root{color-scheme:light dark;--fg:#1d1d1f;--muted:#6e6e73;--line:#e3e3e8;--bg:#f5f5f7;--panel:#fff;"
+    "--accent:#3d5afe;--accent-soft:rgba(61,90,254,.1);--ok:#1b873f;--ok-soft:rgba(27,135,63,.12);"
+    "--bad:#c62828;--bad-soft:rgba(198,40,40,.1);--wait:#9a5b00;--wait-soft:rgba(214,140,0,.16);--on-accent:#fff}"
+    "@media (prefers-color-scheme:dark){:root{--fg:#e8e8ea;--muted:#9a9aa2;--line:#2e2e35;--bg:#121215;"
+    "--panel:#1b1b20;--accent:#8c9eff;--accent-soft:rgba(140,158,255,.14);--ok:#66bb6a;--ok-soft:rgba(102,187,106,.14);"
+    "--bad:#ef5350;--bad-soft:rgba(239,83,80,.14);--wait:#ffb74d;--wait-soft:rgba(255,183,77,.14);--on-accent:#101223}}"
+    "*{box-sizing:border-box}"
+    "body{margin:0;min-height:100vh;font:15px/1.55 system-ui,-apple-system,\"Segoe UI\",sans-serif;color:var(--fg);background:var(--bg)}"
+    "a{color:var(--accent);text-underline-offset:.15em}"
+    ":focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    ".top{display:flex;align-items:center;gap:1rem;padding:.7rem 1.5rem;background:var(--panel);border-bottom:1px solid var(--line)}"
+    ".brand{display:flex;align-items:center;gap:.6rem;font-weight:650;letter-spacing:-.01em;color:var(--fg);text-decoration:none}"
+    ".mark{display:flex;gap:3px}.mark i{width:7px;height:7px;border-radius:50%;background:var(--accent)}"
+    ".mark i:nth-child(2){opacity:.6}.mark i:nth-child(3){opacity:.3}"
+    ".spacer{flex:1}.who{font-size:.85rem;color:var(--muted)}"
+    ".wrap{max-width:44rem;margin:2.5rem auto;padding:0 1.25rem}.wrap.wide{max-width:62rem}.wrap.narrow{max-width:30rem;margin-top:12vh}"
+    ".card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:1.5rem 1.6rem;box-shadow:0 1px 2px rgba(0,0,0,.04)}"
+    ".card+.card{margin-top:1.25rem}"
+    "h1{font-size:1.55rem;line-height:1.25;letter-spacing:-.02em;margin:0 0 .5rem}"
+    "h2{font-size:.74rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600;margin:0 0 .9rem}"
+    "p{margin:0 0 1rem}p:last-child{margin-bottom:0}"
+    ".lede{color:var(--muted);font-size:1.02rem}"
+    ".crumb{display:inline-block;font-size:.875rem;margin-bottom:1.1rem;text-decoration:none}.crumb:hover{text-decoration:underline}"
+    ".button,button{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;font:inherit;font-size:.92rem;font-weight:560;"
+    "padding:.55rem 1.05rem;border:1px solid var(--accent);border-radius:9px;background:var(--accent);color:var(--on-accent);text-decoration:none;cursor:pointer;"
+    "transition:background .15s,filter .15s,border-color .15s}"
+    ".button:hover,button:hover{filter:brightness(1.08)}"
+    ".quiet{background:transparent;color:var(--accent);border-color:var(--line)}.quiet:hover{background:var(--accent-soft);filter:none}"
+    ".danger{background:transparent;color:var(--bad);border-color:var(--line)}.danger:hover{background:var(--bad-soft);border-color:var(--bad);filter:none}"
+    ".small{padding:.3rem .75rem;font-size:.82rem;border-radius:7px}.big{padding:.7rem 1.4rem;font-size:1rem}"
+    ".actions{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}form{display:inline}"
+    ".tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.75rem;margin-top:1.4rem}"
+    ".tile{display:block;padding:1rem 1.1rem;border:1px solid var(--line);border-radius:11px;color:var(--fg);text-decoration:none;transition:border-color .15s,background .15s}"
+    ".tile:hover{border-color:var(--accent);background:var(--accent-soft)}"
+    ".tile strong{display:flex;align-items:center;justify-content:space-between;gap:.5rem}.tile span{display:block;color:var(--muted);font-size:.86rem;margin-top:.15rem}"
+    ".stats{display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem;margin:1.25rem 0}"
+    ".stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:.9rem 1.1rem}"
+    ".stat b{display:block;font-size:1.7rem;font-weight:650;letter-spacing:-.02em;line-height:1.2}.stat span{color:var(--muted);font-size:.84rem}"
+    ".stat.wait b{color:var(--wait)}.stat.ok b{color:var(--ok)}.stat.bad b{color:var(--bad)}"
+    ".flush{padding:0;overflow-x:auto}"
+    "table{border-collapse:collapse;width:100%}"
+    "th{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;text-align:left;padding:.7rem 1rem;border-bottom:1px solid var(--line)}"
+    "td{padding:.8rem 1rem;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:0}"
+    "th:first-child,td:first-child{padding-left:1.6rem}th:last-child,td:last-child{padding-right:1.6rem}"
+    ".right{text-align:right;white-space:nowrap}.right form+form{margin-left:.4rem}"
+    ".person{display:flex;align-items:center;gap:.8rem}.person small{display:block;color:var(--muted);font-size:.84rem}"
+    ".avatar{flex:none;width:2.2rem;height:2.2rem;border-radius:50%;display:grid;place-items:center;font-weight:650;background:var(--accent-soft);color:var(--accent)}"
+    ".pill{display:inline-block;padding:.12rem .6rem;border-radius:999px;font-size:.76rem;font-weight:600;white-space:nowrap}"
+    ".pill.approved{background:var(--ok-soft);color:var(--ok)}.pill.pending{background:var(--wait-soft);color:var(--wait)}"
+    ".pill.rejected{background:var(--bad-soft);color:var(--bad)}.pill.admin{background:var(--accent-soft);color:var(--accent);margin-left:.3rem}"
+    ".count{display:inline-grid;place-items:center;min-width:1.4rem;height:1.4rem;padding:0 .4rem;border-radius:999px;background:var(--wait);color:var(--on-accent);font-size:.75rem;font-weight:700}"
+    ".date{color:var(--muted);font-size:.86rem;white-space:nowrap}"
+    "code,pre{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}"
+    "code{background:var(--bg);border:1px solid var(--line);padding:.05rem .35rem;border-radius:5px}"
+    "pre{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:.85rem 1rem;margin:0 0 1rem;overflow-x:auto;white-space:pre-wrap;word-break:break-all}"
+    "input[type=text]{flex:1;min-width:14rem;font:inherit;padding:.55rem .8rem;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg)}"
+    "input[type=text]:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}"
+    ".row{display:flex;flex-wrap:wrap;gap:.6rem}"
+    ".notice{padding:.8rem 1rem;border-radius:10px;border:1px solid;margin-bottom:1.1rem}"
+    ".notice.bad{background:var(--bad-soft);border-color:var(--bad)}.notice.ok{background:var(--ok-soft);border-color:var(--ok)}"
+    ".notice.wait{background:var(--wait-soft);border-color:var(--wait)}"
+    ".empty{text-align:center;color:var(--muted);padding:2.5rem 1rem}"
+    ".fine{font-size:.85rem;color:var(--muted);margin-top:1.4rem;padding-top:1rem;border-top:1px solid var(--line)}"
+    "@media (max-width:560px){.top{padding:.7rem 1rem}.who{display:none}.stats{grid-template-columns:1fr}"
+    ".wrap{margin-top:1.5rem}.card{padding:1.2rem}th:first-child,td:first-child{padding-left:1.2rem}}"]))
+
+(def ^:private mark "<span class=\"mark\" aria-hidden=\"true\"><i></i><i></i><i></i></span>")
+
+(defn- html
+  "A page: the bar along the top (with who's signed in, and a way out),
+  then `body`. `width` is :narrow, :wide or nil."
+  [{:keys [status title account session width] :or {status 200}} & body]
+  {:status  status
+   :headers {"Content-Type" "text/html; charset=utf-8"
+             "Cache-Control" "no-store"
+             "Content-Security-Policy" "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'"}
+   :body    (str "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+                 "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+                 "<title>" (esc title) "</title><style>" css "</style></head><body>"
+                 "<header class=\"top\"><a class=\"brand\" href=\"/auth\">" mark "gensymbiosis</a>"
+                 "<span class=\"spacer\"></span>"
+                 (when account
+                   (str "<span class=\"who\">" (esc (:email account)) "</span>"
+                        "<form method=\"post\" action=\"/auth/sign-out\">" (csrf-field session)
+                        "<button class=\"quiet small\" type=\"submit\">Sign out</button></form>"))
+                 "</header><main class=\"wrap" (some->> width name (str " ")) "\">"
+                 (apply str body)
+                 "</main></body></html>")})
+
+(defn- day
+  "The date part of an instant, as text."
+  [t]
+  (let [s (str t)] (subs s 0 (min 10 (count s)))))
+
+(defn- first-name [a]
+  (or (some-> (:name a) str/trim (str/split #"\s+") first not-empty) (:email a)))
 
 (defn- status-page [accts request]
   (let [session (with-csrf (:session request))
         a       (account-of accts request)
         error   (get-in request [:query-params "error"])
+        waiting (when (:admin? a) (count (filter #(= :pending (:status %)) (accounts/all accts))))
+        opts    {:title "gensymbiosis: sign in" :account a :session session :width :narrow}
         body    (cond
                   (nil? a)
-                  [(when error (str "<p><strong>Sign-in didn't work:</strong> " (esc error) "</p>"))
-                   "<p>An artificial-life game of robots, viruses and genomes, for a few people at a time."
+                  ["<div class=\"card\">"
+                   (when error (str "<div class=\"notice bad\"><strong>Sign-in didn't work:</strong> " (esc error) "</div>"))
+                   "<h1>Sign in to play</h1>"
+                   "<p class=\"lede\">An artificial-life game of robots, viruses and genomes, for a few people at a time."
                    " Sign in with your Google account. The first time, you'll wait until you're let in.</p>"
-                   "<p><a class=\"button\" href=\"/auth/sign-in\">Sign in with Google</a></p>"
-                   "<p class=\"muted\">This server never sees your password. It keeps your name, your email"
-                   " and Google's id for your account, so it knows you next time.</p>"]
+                   "<p><a class=\"button big\" href=\"/auth/sign-in\">Sign in with Google</a></p>"
+                   "<p class=\"fine\">This server never sees your password. It keeps your name, your email"
+                   " and Google's id for your account, so it knows you next time.</p></div>"]
 
                   (= :approved (:status a))
-                  ["<p>Signed in as " (esc (:email a)) ".</p>"
-                   "<p><a class=\"button\" href=\"/ui/\">Play</a> "
-                   "<a class=\"button quiet\" href=\"/auth/tokens\">Connect an AI agent</a> "
-                   (when (:admin? a) "<a class=\"button\" href=\"/auth/admin\">Let people in</a> ")
-                   "</p>" (sign-out-form session)]
+                  ["<div class=\"card\"><h1>Welcome back, " (esc (first-name a)) "</h1>"
+                   "<p class=\"lede\">Signed in as " (esc (:email a)) ".</p>"
+                   "<p><a class=\"button big\" href=\"/ui/\">Play</a></p>"
+                   "<div class=\"tiles\">"
+                   "<a class=\"tile\" href=\"/auth/tokens\"><strong>Connect an AI agent</strong>"
+                   "<span>Access tokens for Claude and other MCP clients</span></a>"
+                   (when (:admin? a)
+                     (str "<a class=\"tile\" href=\"/auth/admin\"><strong>Let people in"
+                          (when (pos? waiting) (str " <span class=\"count\">" waiting "</span>"))
+                          "</strong><span>"
+                          (case waiting 0 "Nobody waiting" 1 "One person waiting" (str waiting " people waiting"))
+                          "</span></a>"))
+                   "</div></div>"]
 
                   (= :rejected (:status a))
-                  ["<p>Signed in as " (esc (:email a)) ", but this account isn't one that's been let in.</p>"
-                   (sign-out-form session)]
+                  ["<div class=\"card\"><h1>Not let in</h1>"
+                   "<p class=\"lede\">Signed in as " (esc (:email a)) ", but this account isn't one that's been let in.</p></div>"]
 
                   :else
-                  ["<p>Thanks, " (esc (:name a)) ". You're signed in as " (esc (:email a))
-                   ", and you're on the list to be let in. Come back to this page once you've heard.</p>"
-                   (sign-out-form session)])]
-    (assoc (apply html 200 "gensymbiosis: sign in" (remove nil? body)) :session session)))
+                  ["<div class=\"card\"><div class=\"notice wait\">Waiting to be let in</div>"
+                   "<h1>Thanks, " (esc (first-name a)) "</h1>"
+                   "<p class=\"lede\">You're signed in as " (esc (:email a))
+                   ", and you're on the list to be let in. Come back to this page once you've heard.</p></div>"])]
+    (assoc (apply html opts (remove nil? body)) :session session)))
+
+(def ^:private status-order {:pending 0 :approved 1 :rejected 2})
 
 (defn- admin-page [accts request]
   (let [session (with-csrf (:session request))
-        rows    (for [{:keys [sub email name status created admin?]} (accounts/all accts)]
-                  (str "<tr><td>" (esc name) "<br><span class=\"muted\">" (esc email) "</span></td>"
-                       "<td>" (esc (clojure.core/name status)) (when admin? " (admin)") "</td>"
-                       "<td class=\"muted\">" (esc (subs (str created) 0 (min 10 (count (str created))))) "</td><td>"
+        all     (accounts/all accts)
+        n       (frequencies (map :status all))
+        rows    (for [{:keys [sub email name status created admin?]}
+                      (sort-by (comp status-order :status) all)]
+                  (str "<tr><td><div class=\"person\"><span class=\"avatar\" aria-hidden=\"true\">"
+                       (esc (str/upper-case (subs (str (or (not-empty name) email "?")) 0 1))) "</span>"
+                       "<div>" (if (str/blank? name) (esc email) (str (esc name) "<small>" (esc email) "</small>")) "</div></div></td>"
+                       "<td><span class=\"pill " (clojure.core/name status) "\">" (esc (clojure.core/name status)) "</span>"
+                       (when admin? "<span class=\"pill admin\">admin</span>") "</td>"
+                       "<td class=\"date\">" (esc (day created)) "</td><td class=\"right\">"
                        (when-not admin?
-                         (str/join " "
-                                   (for [[s label] [[:approved "Approve"] [:rejected "Reject"]]
-                                         :when (not= s status)]
-                                     (str "<form method=\"post\" action=\"/auth/admin/decide\">" (csrf-field session)
-                                          "<input type=\"hidden\" name=\"sub\" value=\"" (esc sub) "\">"
-                                          "<input type=\"hidden\" name=\"status\" value=\"" (clojure.core/name s) "\">"
-                                          "<button" (when (= s :rejected) " class=\"quiet\"") " type=\"submit\">"
-                                          label "</button></form>"))))
+                         (apply str
+                                (for [[s label] [[:approved "Approve"] [:rejected "Reject"]]
+                                      :when (not= s status)]
+                                  (str "<form method=\"post\" action=\"/auth/admin/decide\">" (csrf-field session)
+                                       "<input type=\"hidden\" name=\"sub\" value=\"" (esc sub) "\">"
+                                       "<input type=\"hidden\" name=\"status\" value=\"" (clojure.core/name s) "\">"
+                                       "<button class=\"small" (when (= s :rejected) " danger") "\" type=\"submit\">"
+                                       label "</button></form>"))))
                        "</td></tr>"))]
-    (assoc (html 200 "gensymbiosis: let people in"
-                 "<p><a href=\"/auth\">Back</a></p><h2>Accounts</h2>"
+    (assoc (html {:title "gensymbiosis: let people in" :account (account-of accts request) :session session :width :wide}
+                 "<a class=\"crumb\" href=\"/auth\">&larr; Back</a><h1>Accounts</h1>"
+                 "<p class=\"lede\">Everyone who has signed in. Waiting accounts come first.</p>"
+                 "<div class=\"stats\">"
+                 "<div class=\"stat wait\"><b>" (n :pending 0) "</b><span>Waiting</span></div>"
+                 "<div class=\"stat ok\"><b>" (n :approved 0) "</b><span>Let in</span></div>"
+                 "<div class=\"stat bad\"><b>" (n :rejected 0) "</b><span>Turned away</span></div></div>"
                  (if (seq rows)
-                   (str "<table><tr><th>Who</th><th>Status</th><th>Since</th><th></th></tr>"
-                        (apply str rows) "</table>")
-                   "<p class=\"muted\">Nobody has signed in yet.</p>"))
+                   (str "<div class=\"card flush\"><table><tr><th>Who</th><th>Status</th><th>Since</th><th></th></tr>"
+                        (apply str rows) "</table></div>")
+                   "<div class=\"card empty\">Nobody has signed in yet.</div>"))
            :session session)))
 
 ;; ---------------------------------------------------------------------------
@@ -153,33 +257,35 @@
         a       (account-of accts request)
         url     (mcp-url auth-config)
         rows    (for [{:keys [id label created]} (accounts/tokens accts (:sub a))]
-                  (str "<tr><td>" (esc label) "</td><td class=\"muted\">"
-                       (esc (subs (str created) 0 (min 10 (count (str created))))) "</td><td>"
-                       "<form method=\"post\" action=\"/auth/tokens/revoke\">" (csrf-field session)
+                  (str "<tr><td>" (esc label) "</td><td class=\"date\">" (esc (day created)) "</td>"
+                       "<td class=\"right\"><form method=\"post\" action=\"/auth/tokens/revoke\">" (csrf-field session)
                        "<input type=\"hidden\" name=\"id\" value=\"" (esc id) "\">"
-                       "<button class=\"quiet\" type=\"submit\">Revoke</button></form></td></tr>"))]
-    (assoc (html 200 "gensymbiosis: connect an AI agent"
-                 "<p><a href=\"/auth\">Back</a></p><h2>Connect an AI agent</h2>"
-                 (if made
-                   (str "<p><strong>Your new token, \"" (esc (:label made)) "\".</strong> Copy it now: it won't be"
-                        " shown again. Anyone who has it can act for you here, so keep it like a password.</p>"
+                       "<button class=\"small danger\" type=\"submit\">Revoke</button></form></td></tr>"))]
+    (assoc (html {:title "gensymbiosis: connect an AI agent" :account a :session session}
+                 "<a class=\"crumb\" href=\"/auth\">&larr; Back</a><h1>Connect an AI agent</h1>"
+                 "<p class=\"lede\">An agent (Claude, or any MCP client) can use this game as you: look at the worlds,"
+                 " read genomes and run experiments on copies, the things you can do here. It can't"
+                 " change the live worlds. Give it an access token; you can revoke one at any time.</p>"
+                 (when made
+                   (str "<div class=\"card\"><div class=\"notice ok\"><strong>Your new token, \"" (esc (:label made))
+                        "\".</strong> Copy it now: it won't be shown again. Anyone who has it can act for you"
+                        " here, so keep it like a password.</div>"
                         "<pre>" (esc (:token made)) "</pre>"
-                        "<p>For Claude Code:</p><pre>claude mcp add --transport http gensymbiosis " (esc url)
+                        "<h2>For Claude Code</h2><pre>claude mcp add --transport http gensymbiosis " (esc url)
                         " --header \"Authorization: Bearer " (esc (:token made)) "\"</pre>"
-                        "<p>For other MCP clients, a Streamable HTTP server at <code>" (esc url) "</code> with the"
+                        "<h2>For other MCP clients</h2>"
+                        "<p>A Streamable HTTP server at <code>" (esc url) "</code> with the"
                         " header <code>Authorization: Bearer &lt;token&gt;</code>, for example:</p>"
                         "<pre>{\"mcpServers\": {\"gensymbiosis\": {\"type\": \"http\", \"url\": \"" (esc url)
-                        "\",\n  \"headers\": {\"Authorization\": \"Bearer " (esc (:token made)) "\"}}}}</pre>")
-                   (str "<p>An agent (Claude, or any MCP client) can use this game as you: look at the worlds,"
-                        " read genomes and run experiments on copies, the things you can do here. It can't"
-                        " change the live worlds. Give it an access token; you can revoke one at any time.</p>"))
-                 "<h3>Your tokens</h3>"
+                        "\",\n  \"headers\": {\"Authorization\": \"Bearer " (esc (:token made)) "\"}}}}</pre></div>"))
+                 "<div class=\"card\"><h2>Make a token</h2><form class=\"row\" method=\"post\" action=\"/auth/tokens\">"
+                 (csrf-field session)
+                 "<input type=\"text\" name=\"label\" maxlength=\"60\" aria-label=\"Label\" placeholder=\"A label, e.g. Claude on my laptop\">"
+                 "<button type=\"submit\">Make a token</button></form></div>"
                  (if (seq rows)
-                   (str "<table><tr><th>Label</th><th>Made</th><th></th></tr>" (apply str rows) "</table>")
-                   "<p class=\"muted\">None yet.</p>")
-                 "<h3>Make one</h3><form method=\"post\" action=\"/auth/tokens\">" (csrf-field session)
-                 "<input type=\"text\" name=\"label\" maxlength=\"60\" placeholder=\"e.g. Claude on my laptop\"> "
-                 "<button type=\"submit\">Make a token</button></form>")
+                   (str "<div class=\"card flush\"><table><tr><th>Your tokens</th><th>Made</th><th></th></tr>"
+                        (apply str rows) "</table></div>")
+                   "<div class=\"card empty\">None yet. Make one above.</div>"))
            :session session)))
 
 (declare csrf-ok? redirect)
