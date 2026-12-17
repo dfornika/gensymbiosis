@@ -4,7 +4,8 @@
             [clojure.test :refer [deftest is testing]]
             [gensymbiosis.accounts :as accounts]
             [gensymbiosis.config :as config]
-            [gensymbiosis.http.mcp-api :as mcp-api]
+            [gensymbiosis.http.auth-api :as auth-api]
+            [gensymbiosis.http.limits :as limits]
             [gensymbiosis.http.router :as router]
             [gensymbiosis.mcp :as mcp]
             [gensymbiosis.page :as page]
@@ -193,16 +194,101 @@
                     [:inputSchema :properties :ticks :maximum]))))
 
 (deftest rate-limits
-  (let [l (mcp-api/rate-limiter {:calls 3 :window-ms 1000 :in-flight 2})]
+  (let [l (limits/rate-limiter {:calls 3 :window-ms 1000 :in-flight 2})]
     (testing "two at a time"
-      (is (mcp-api/try-acquire! l :a 0))
-      (is (mcp-api/try-acquire! l :a 0))
-      (is (not (mcp-api/try-acquire! l :a 0)))
-      (is (mcp-api/try-acquire! l :b 0) "others aren't held up"))
+      (is (limits/try-acquire! l :a 0))
+      (is (limits/try-acquire! l :a 0))
+      (is (not (limits/try-acquire! l :a 0)))
+      (is (limits/try-acquire! l :b 0) "others aren't held up"))
     (testing "and so many a window"
-      (mcp-api/release! l :a)
-      (mcp-api/release! l :a)
-      (is (mcp-api/try-acquire! l :a 10))
-      (mcp-api/release! l :a)
-      (is (not (mcp-api/try-acquire! l :a 20)) "three in this window already")
-      (is (mcp-api/try-acquire! l :a 1000) "a new window"))))
+      (limits/release! l :a)
+      (limits/release! l :a)
+      (is (limits/try-acquire! l :a 10))
+      (limits/release! l :a)
+      (is (not (limits/try-acquire! l :a 20)) "three in this window already")
+      (is (limits/try-acquire! l :a 1000) "a new window"))))
+
+;; ---------------------------------------------------------------------------
+;; Scripts, with a person's access token: the REST API and the exports
+
+(defn- script-get
+  "GET `uri` with `bearer` and no cookie; JSON bodies decoded, text left as text."
+  [sys bearer uri]
+  (let [[path query] (str/split uri #"\?" 2)
+        r (@(:handler sys)
+           {:request-method :get :uri path :query-string query
+            :headers (cond-> {"accept" "application/json"}
+                       bearer (assoc "authorization" (str "Bearer " bearer)))})
+        body (:body r)
+        body (if (instance? InputStream body) (slurp body) body)]
+    (assoc r :body (if (str/starts-with? (str (get-in r [:headers "Content-Type"])) "application/json")
+                     (m/decode "application/json" body)
+                     body))))
+
+(deftest which-routes-a-token-opens
+  (is (auth-api/token-path? {:request-method :get :uri "/api/life"}))
+  (is (auth-api/token-path? {:request-method :get :uri "/api/export/newick"}))
+  (is (auth-api/token-path? {:request-method :post :uri "/api/lab/sandbox"}))
+  (is (auth-api/token-path? {:request-method :post :uri "/mcp"}))
+  (is (not (auth-api/token-path? {:request-method :post :uri "/api/lab/release"})))
+  (is (not (auth-api/token-path? {:request-method :put :uri "/api/page"})))
+  (is (not (auth-api/token-path? {:request-method :get :uri "/ui/"})))
+  (is (not (auth-api/token-path? {:request-method :get :uri "/auth/tokens"})))
+  (is (not (auth-api/token-path? {:request-method :post :uri "/api/watch/intervene"}))))
+
+(deftest scripts-with-access-tokens
+  (let [sys   (test-system true)
+        accts (:accounts sys)]
+    (try
+      (cookie sys)
+      (let [{t :token} (accounts/mint-token! accts "sub-boss" "script")]
+        (testing "looking works with a token"
+          (is (= 200 (:status (script-get sys t "/api/life"))))
+          (is (= 200 (:status (script-get sys t "/api/environments")))))
+        (testing "without one, 401"
+          (is (= 401 (:status (script-get sys nil "/api/life"))))
+          (is (= 401 (:status (script-get sys "gsb_nope" "/api/export/newick")))))
+        (testing "but not the pages, or anything that changes the world"
+          (is (= 302 (:status (script-get sys t "/ui/"))))
+          (is (= 401 (:status (@(:handler sys) {:request-method :post :uri "/api/lab/release"
+                                                 :headers {"authorization" (str "Bearer " t)}})))))
+        (testing "a Newick tree"
+          (let [r (script-get sys t "/api/export/newick?kind=host&n=30")]
+            (is (= 200 (:status r)))
+            (is (str/starts-with? (get-in r [:headers "Content-Type"]) "text/plain"))
+            (is (re-find #"\.nwk\"$" (get-in r [:headers "Content-Disposition"])))
+            (is (str/ends-with? (str/trim (:body r)) ";"))))
+        (testing "genomes as FASTA"
+          (let [r     (script-get sys t "/api/export/genomes?kind=host&n=5")
+                lines (str/split-lines (:body r))]
+            (is (= 200 (:status r)))
+            (is (str/starts-with? (first lines) ">h"))
+            (is (str/includes? (first lines) "kind=host"))
+            (is (re-matches #"[0-9a-f]+" (second lines)))
+            (is (every? #(<= (count %) 60) (remove #(str/starts-with? % ">") lines)))))
+        (testing "or as JSON"
+          (let [r (script-get sys t "/api/export/genomes?n=3&format=json")]
+            (is (= 200 (:status r)))
+            (is (<= 1 (count (get-in r [:body :organisms])) 3))
+            (is (string? (get-in r [:body :organisms 0 :genome])))))
+        (testing "search, with alignments"
+          (let [id (second (re-find #">(\S+)" (:body (script-get sys t "/api/export/genomes?kind=host&n=1"))))
+                r  (script-get sys t (str "/api/export/search?kind=host&hits=3&id=" id))]
+            (is (= 200 (:status r)))
+            (is (vector? (get-in r [:body :hits])))
+            (let [txt (script-get sys t (str "/api/export/search?kind=host&format=text&id=" id))]
+              (is (str/starts-with? (:body txt) "# query:")))
+            (is (= 400 (:status (script-get sys t "/api/export/search"))) "needs an id or a genome")))
+        (testing "an unknown environment"
+          (is (= 404 (:status (script-get sys t "/api/export/newick?env=atlantis"))))))
+      (finally (system/stop sys)))))
+
+(deftest tokens-are-rate-limited
+  (let [accts (accounts/create {:admins "boss@example.org"})
+        _     (accounts/sign-in! accts {:sub "sub-boss" :email "boss@example.org" :name "Boss"})
+        t     (:token (accounts/mint-token! accts "sub-boss" "busy"))
+        h     (auth-api/wrap-gate (fn [_] {:status 200}) accts
+                                  (limits/rate-limiter {:calls 2 :window-ms 60000 :in-flight 1}))
+        call  #(:status (h {:request-method :get :uri "/api/life"
+                            :headers {"authorization" (str "Bearer " t)}}))]
+    (is (= [200 200 429] [(call) (call) (call)]))))
