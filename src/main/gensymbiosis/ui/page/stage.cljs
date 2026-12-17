@@ -128,6 +128,15 @@
                             (every? (fn [[_ rx ry]] (> (js/Math.hypot (- rx fx) (- ry fy)) 0.05)) robots))]
              [sx sy])))))
 
+(defn ^:export focus
+  "For the browser tests: zoom to `zoom` with the world point fx, fy (0-1
+  each way) in the middle of the canvas."
+  [fx fy zoom]
+  (when-let [[w h] (size)]
+    (let [[ww wh] (world-size [w h])
+          z (clamp (min-zoom) max-zoom zoom)]
+      (reset! !view (fit-view {:zoom z :x (- (/ w 2) (* z fx ww)) :y (- (/ h 2) (* z fy wh))} [w h])))))
+
 (defn ^:export debug
   "For the browser tests: what the last frame drew, and what's in the
   world. Positions in the world run from 0 to 1 across it; under :screen
@@ -141,6 +150,9 @@
                     ;; How many builds and gates it draws.
                     :builds (count (:builds @battlefield/!field))
                     :gates (count (:gates @battlefield/!field))
+                    ;; Robots players' agents drive, and the names it knows.
+                    :piloted (vec (battlefield/piloted-positions))
+                    :pilots (count (:pilots @battlefield/!field))
                     ;; Fog of war: how many cells are dark, out of how many
                     ;; (nil when this page plays no side).
                     :fog (when-let [f (:fog @battlefield/!field)]

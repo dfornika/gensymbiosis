@@ -79,6 +79,18 @@ try {
     });
     console.log(`driving: ${(await r.text()).slice(0, 200)}`);
     await page.waitForTimeout(2500);
+    // Close in on the first driven robot the page knows of.
+    await page.waitForFunction('gensymbiosis.ui.page.stage.debug().piloted.length > 0', null, { timeout: 10000 }).catch(() => {});
+    const seen = await page.evaluate(() => {
+      const d = gensymbiosis.ui.page.stage.debug();
+      return { piloted: d.piloted, pilots: d.pilots };
+    });
+    console.log(`driven robots on the page: ${JSON.stringify(seen)}`);
+    if (seen.piloted.length > 0) {
+      const [, fx, fy] = seen.piloted[0];
+      await page.evaluate(([x, y]) => gensymbiosis.ui.page.stage.focus(x, y, 2.5), [fx, fy]);
+      await page.waitForTimeout(800);
+    }
     await shot('01i-piloted', 'robots a player\'s agent drives: outlined, named, with a trail');
     const sb = await page.getByTestId('stage').boundingBox();
     await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
