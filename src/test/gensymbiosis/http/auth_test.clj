@@ -180,6 +180,42 @@
       (is (= 200 (:status (go sys b :get "/api/life"))))
       (finally (system/stop sys)))))
 
+(defn- page-csrf [body] (second (re-find #"name=\"csrf\" value=\"([^\"]+)\"" body)))
+
+(deftest people-make-tokens-for-their-agents
+  (let [who (atom nil)
+        sys (test-system {:public? true :auth (auth-config who)})
+        b   (browser)
+        s   (browser)]
+    (try
+      (testing "not for someone still waiting"
+        (sign-in! sys s who "stranger")
+        (is (= "/auth" (location (go sys s :get "/auth/tokens")))))
+      (sign-in! sys b who "friend")
+      (is (str/includes? (:body (go sys b :get "/auth")) "/auth/tokens"))
+      (let [page (go sys b :get "/auth/tokens")]
+        (is (= 200 (:status page)))
+        (is (str/includes? (:body page) "None yet"))
+        (testing "a form without its CSRF token is refused"
+          (is (= 403 (:status (go sys b :post "/auth/tokens" {:label "Claude"}))))
+          (is (= 403 (:status (go sys b :post "/auth/tokens" {:label "Claude" :csrf "wrong"})))))
+        (let [made  (go sys b :post "/auth/tokens" {:label "Claude <laptop>" :csrf (page-csrf (:body page))})
+              token (re-find #"gsb_[A-Za-z0-9_-]+" (:body made))]
+          (is (= 200 (:status made)))
+          (is (= "no-store" (get-in made [:headers "Cache-Control"])))
+          (is (some? token) "shown once, on the page that made it")
+          (is (str/includes? (:body made) "claude mcp add --transport http gensymbiosis https://game.example.org/mcp"))
+          (is (str/includes? (:body made) "Claude &lt;laptop&gt;") "labels are escaped")
+          (let [listing (go sys b :get "/auth/tokens")
+                id      (second (re-find #"name=\"id\" value=\"([^\"]+)\"" (:body listing)))]
+            (is (not (str/includes? (:body listing) token)) "and never again")
+            (is (some? id))
+            (is (= 403 (:status (go sys b :post "/auth/tokens/revoke" {:id id}))))
+            (is (= "/auth/tokens" (location (go sys b :post "/auth/tokens/revoke"
+                                                {:id id :csrf (page-csrf (:body listing))}))))
+            (is (str/includes? (:body (go sys b :get "/auth/tokens")) "None yet")))))
+      (finally (system/stop sys)))))
+
 (deftest sign-ins-that-dont-check-out
   (let [who (atom nil)
         sys (test-system {:public? true :auth (auth-config who)})]

@@ -54,3 +54,38 @@ Clojars (repo.clojars.org) must be reachable. The log is
 `/mcp` needs both evolution on and the token, even for read-only tools, and
 answers 403 to requests whose `Origin` header isn't localhost, so a web page
 can't reach it through your browser.
+
+## Agents on a public server
+
+On a public server (see [Public mode](running.md#public-mode)) the tools
+above are off, along with everything else that runs code sent from outside.
+Instead, anyone who has been let in can connect an agent of their own:
+Claude, or any MCP client. The agent acts as that person and can do what
+they can do in the browser: look at the worlds and run experiments on
+copies, but not change the live worlds.
+
+1. Sign in, and on `/auth` choose **Connect an AI agent**. Give the token a
+   label (which agent, which machine) and make it. It's shown once, with the
+   command to add it to Claude Code:
+
+   ```sh
+   claude mcp add --transport http gensymbiosis https://gensymbiosis.dfornika.net/mcp \
+     --header "Authorization: Bearer gsb_..."
+   ```
+
+   Other clients take the same URL and header.
+
+2. Revoke a token on the same page when you no longer want it. Rejecting
+   an account at `/auth/admin` shuts out its tokens too.
+
+The tools an agent gets: `environments`, `environment`, `census`, `wait`
+(at most 40 ticks), `strains`, `sample`, `organism`, `phylogeny`,
+`search`, `disassemble`, `express`, `sandbox`, `forecast`, `sweep`,
+`dreams` and `watch`. Each account gets 120 calls a minute and two at a
+time. Asking for any other tool gets "unknown tool".
+
+The server keeps only a SHA-256 hash of each token, in the accounts file
+beside the account; a token starts with `gsb_`, and each account may have
+five. A token works only on `/mcp`: it doesn't sign anyone in to the pages
+or the rest of the API. The server's own admin token, and the full set of
+tools, stay off on a public server.

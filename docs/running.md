@@ -108,7 +108,7 @@ hostname as the page.
 
 `GENSYMBIOSIS_PUBLIC=true` is for a server that people you don't know can
 reach. It leaves out everything that runs code sent from outside: server
-eval (`/api/eval` and the Server tab), nREPL, `/mcp`, changing definitions
+eval (`/api/eval` and the Server tab), nREPL, the admin `/mcp`, changing definitions
 (`/api/defs` writes and `/x/...`), sharing a canvas program with every page,
 rewriting the controller, the habitat's writes and `POST /state`. Evolution
 and the token are off whatever else the config says, so the token-only game
@@ -118,6 +118,9 @@ and the Server tab. It also starts fresh every time: the XTDB journal is
 off, so the page starts from the known-good program, each environment from
 its starter, and every open page takes on the known-good program when the
 server restarts. Off by default, so local work is unchanged.
+
+`/mcp` stays, in a smaller form, for AI agents acting for people who are
+signed in: see [Agents on a public server](mcp.md#agents-on-a-public-server).
 
 ## Signing in
 
