@@ -260,3 +260,46 @@
             snap  (battle/snapshot s [])]
         (is (= [[1 500 500 1 1 3]] (:builds snap)))
         (is (= {1 39} (:energy snap)))))))
+
+(deftest gates-need-power-to-stay-open
+  (let [s0  (assoc (world/seeded) :faction "marsh" :hosts {} :gates (sorted-set "dunes"))
+        bot (fn [id f pos e] (assoc (with-parts (world/seeded) [:wheel] f pos) :id id :energy e))
+        s   (-> s0 (assoc-in [:hosts "h1"] (bot "h1" "marsh" [0.3 0.5] 30.0)))
+        s1  (battle/step s bury)]
+    (testing "each gate out of a world is a build of its side, full and open"
+      (is (= :gate (get-in s1 [:builds "g-dunes" :kind])))
+      (is (= "marsh" (get-in s1 [:builds "g-dunes" :faction])))
+      (is (battle/gate-open? s1 "dunes"))
+      (is (= {"dunes" [100 100 true]} (:gate-state (battle/snapshot s1 [])))))
+    (testing "unclaimed, it stays full; claimed, it drains and closes"
+      (is (= 100.0 (get-in (battle/step s1 bury) [:builds "g-dunes" :power])))
+      (let [low (-> s1 (assoc :claimed true) (assoc-in [:builds "g-dunes" :power] 0.005))
+            out (battle/step low bury)]
+        (is (not (battle/gate-open? out "dunes")))
+        (let [c (assoc-in s1 [:builds "g-dunes" :power] 0.0)]
+          (is (not-any? :exit (vals (:hosts (battle/send-to-gate c "dunes"))))
+              "nobody is sent to a closed gate"))
+        (let [walking (-> out (assoc-in [:hosts "h1" :exit] "dunes"))]
+          (is (nil? (get-in (battle/step walking bury) [:hosts "h1" :exit]))
+              "a robot on its way to a closed gate gives up"))))
+    (testing "the side fills it with its robots' energy"
+      (let [closed (-> s1 (assoc :claimed true) (assoc-in [:builds "g-dunes" :power] 0.0))
+            [s' why] (battle/power-gate closed "marsh" "dunes")]
+        (is (nil? why))
+        (is (battle/gate-open? s' "dunes"))
+        (is (= 30.0 (get-in s' [:builds "g-dunes" :power])))
+        (is (= "full" (second (battle/power-gate s1 "marsh" "dunes"))))
+        (is (= "world" (second (battle/power-gate closed "dunes" "dunes"))))
+        (is (= "energy" (second (battle/power-gate (assoc-in closed [:hosts "h1" :energy] 3.0) "marsh" "dunes"))))))
+    (testing "enemies wear a gate down until it closes; it doesn't vanish"
+      (let [them (assoc (with-parts (world/seeded) [:dish :dish :wheel] "dunes" [0.85 0.5]) :id "h9" :energy 30.0)
+            s    (-> s1 (update :hosts dissoc "h1") (assoc-in [:hosts "h9"] them)
+                     (assoc :claimed true)
+                     (assoc-in [:builds "g-dunes" :hp] 10.0))
+            [gx gy] (battle/gate s "dunes")
+            s    (assoc-in s [:hosts "h9" :pos] [(- gx 0.05) gy])
+            end  (steps s 100)]
+        (is (some? (get-in end [:builds "g-dunes"])))
+        (is (not (battle/gate-open? end "dunes")))))
+    (testing "a gate whose link went away goes too"
+      (is (nil? (get-in (battle/step (assoc s1 :gates (sorted-set)) bury) [:builds "g-dunes"]))))))

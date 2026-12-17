@@ -141,6 +141,11 @@
   [kind x y]
   (send-json! {:type "build" :kind (name kind) :x x :y y}))
 
+(defn- power!
+  "Fill your world's gate to `to` with power."
+  [to]
+  (send-json! {:type "power" :to to}))
+
 (defn- unbuild!
   "Take down your build `id`."
   [id]
@@ -164,4 +169,4 @@
   (reset! engine/!link {:through through! :portal-update update-portal! :carry carry!
                         :view look!
                         :card ask-card! :side pick-side! :order order!
-                        :build build! :unbuild unbuild!}))
+                        :build build! :unbuild unbuild! :power power!}))

@@ -28,6 +28,12 @@
   in range; walls stop robots and lasers. Enemy robots that find a build
   with nothing better to fight attack it.
 
+  Gates: each gate out of a world is a build of the world's side too
+  (`sync-gates`). Where a side has players (:claimed), its gates use
+  up power to stay open (`gate-drain`), and close when it runs out, or
+  when enemies wear them down; robots only leave through an open gate.
+  The side keeps them open with its robots' energy (`power-gate`).
+
   A robot shot to nothing leaves a wreck and gives its killer some energy.
   Gates lead to the other worlds this one links to: a robot picked to
   leave (`send-off`) walks to the gate and goes through (:departures).
@@ -342,7 +348,7 @@
   [s from to]
   (some (fn [b] (let [r (:radius (build-kinds (:kind b)))
                       d (dist to (:pos b))]
-                  (and (< d r) (< d (dist from (:pos b))))))
+                  (and (not= :gate (:kind b)) (< d r) (< d (dist from (:pos b))))))
         (vals (:builds s))))
 
 (defn- move-free
@@ -418,7 +424,17 @@
   is how many a world can hold. Turrets shoot the nearest enemy robot in
   range every `every` steps."
   {:turret {:cost 40.0 :hp 120.0 :radius 0.022 :range 0.24 :damage 6.0 :every 12 :most 12}
-   :wall   {:cost 12.0 :hp 160.0 :radius 0.026 :most 60}})
+   :wall   {:cost 12.0 :hp 160.0 :radius 0.026 :most 60}
+   :gate   {:hp 200.0 :radius 0.03}})
+
+(def gate-power
+  "A gate's power when full; what a fill costs in energy and gives."
+  {:full 100.0 :cost 20.0 :gives 30.0 :mends 40.0})
+
+(def gate-drain
+  "Power a claimed world's open gate uses each step: a full gate lasts
+  about twenty minutes."
+  (/ 100.0 12000))
 
 (def ^:private keep-energy
   "What each robot keeps of its energy when its side builds."
@@ -471,9 +487,73 @@
 (defn unbuild
   "Side `faction` takes down its build `id` in `s` (no energy back)."
   [s faction id]
-  (if (= faction (get-in s [:builds id :faction]))
+  (if (and (= faction (get-in s [:builds id :faction]))
+           (not= :gate (get-in s [:builds id :kind])))
     (update s :builds dissoc id)
     s))
+
+(defn- gate-id [to] (str "g-" to))
+
+(defn sync-gates
+  "`s` with a gate build for each world its gates lead to (:gates), full
+  of power, and none for worlds they no longer lead to."
+  [s]
+  (let [own  (:faction s "home")
+        want (set (map str (:gates s)))
+        have (set (keep (fn [b] (when (= :gate (:kind b)) (:to b))) (vals (:builds s))))]
+    (if (= want have)
+      s
+      (sized s
+             (as-> s s
+               (reduce (fn [s to] (update s :builds dissoc (gate-id to))) s (remove want have))
+               (reduce (fn [s to]
+                         (assoc-in s [:builds (gate-id to)]
+                                   {:id (gate-id to) :kind :gate :to to :faction own
+                                    :pos (gate s to) :hp (:hp (build-kinds :gate))
+                                    :power (:full gate-power)}))
+                       s (remove have want)))))))
+
+(defn gate-open?
+  "Can robots leave `s` through its gate to world `to`? Yes unless the
+  gate is out of power or worn down. A world with no gate build for it
+  (none synced yet) lets them."
+  [s to]
+  (if-let [g (get-in s [:builds (gate-id to)])]
+    (and (pos? (:power g 0)) (pos? (:hp g 0)))
+    true))
+
+(defn power-gate
+  "Side `faction` fills its gate to world `to` in `s` with power (and
+  mends it), paid with its robots' energy here. -> [s nil] or [s why
+  not]: \"world\" \"gate\" \"full\" \"energy\"."
+  [s faction to]
+  (let [{:keys [full cost gives mends]} gate-power
+        g (get-in s [:builds (gate-id to)])]
+    (cond
+      (not= faction (:faction s "home")) [s "world"]
+      (nil? g) [s "gate"]
+      (and (>= (:power g) (- full 1)) (>= (:hp g) (:hp (build-kinds :gate)))) [s "full"]
+      (< (energy-of s faction) cost) [s "energy"]
+      :else [(-> s
+                 (pay faction cost)
+                 (update-in [:builds (gate-id to)]
+                            (fn [g] (-> g
+                                        (update :power #(min full (+ % gives)))
+                                        (update :hp #(min (:hp (build-kinds :gate)) (+ % mends)))))))
+             nil])))
+
+(defn- drain-gates
+  "On a world its side's players keep (:claimed), each open gate uses up
+  a little power; elsewhere gates stay full."
+  [s]
+  (reduce (fn [s b]
+            (if (= :gate (:kind b))
+              (assoc-in s [:builds (:id b) :power]
+                        (if (:claimed s)
+                          (max 0.0 (- (:power b 0) gate-drain))
+                          (:full gate-power)))
+              s))
+          s (vals (:builds s))))
 
 (defn- nearest-build
   "The nearest build of another side than `h`'s within sense: [build d]."
@@ -509,16 +589,21 @@
 
 (defn- damage-builds
   "`s` with the damage done to its builds this step; builds worn to
-  nothing come down and leave a wreck. Builds mend slowly."
+  nothing come down and leave a wreck, but a gate only shuts. Builds
+  mend slowly."
   [s dmg]
   (reduce (fn [s b]
             (let [hp (min (:hp (build-kinds (:kind b))) (- (+ (:hp b) 0.02) (get-in dmg [(:id b) :d] 0.0)))]
-              (if (<= hp 0)
+              (if (and (<= hp 0) (not= :gate (:kind b)))
                 (-> s
                     (update :builds dissoc (:id b))
                     (update-in [:events :wrecks] (fnil conj [])
                                (let [[x y] (:pos b)] [x y 0 (faction-index (:faction b))])))
-                (assoc-in s [:builds (:id b) :hp] hp))))
+                (if (and (<= hp 0) (= :gate (:kind b)))
+                  ;; A gate worn down loses its power: it stays shut until
+                  ;; its side fills it again.
+                  (update-in s [:builds (:id b)] assoc :hp 0.0 :power 0.0)
+                  (assoc-in s [:builds (:id b) :hp] hp)))))
           s (vals (:builds s))))
 
 ;; ---------------------------------------------------------------------------
@@ -526,13 +611,16 @@
 
 (defn send-to-gate
   "Pick a robot to walk to the gate to world `to` (one not already
-  leaving). Invaders are likelier to be picked: they go home."
+  leaving, or under orders), if that gate is open. Invaders are likelier
+  to be picked: they go home."
   [s to]
-  (let [own   (:faction s "home")
-        cands (remove #(or (:exit %) (:order %)) (vals (:hosts s)))
-        away  (filter #(and (not= own (:faction %)) (= to (:faction %))) cands)
-        h     (if (and (seq away) (< (rand) 0.7)) (rand-nth (vec away)) (some-> (seq cands) vec rand-nth))]
-    (if h (assoc-in s [:hosts (:id h) :exit] to) s)))
+  (if-not (gate-open? s to)
+    s
+    (let [own   (:faction s "home")
+          cands (remove #(or (:exit %) (:order %)) (vals (:hosts s)))
+          away  (filter #(and (not= own (:faction %)) (= to (:faction %))) cands)
+          h     (if (and (seq away) (< (rand) 0.7)) (rand-nth (vec away)) (some-> (seq cands) vec rand-nth))]
+      (if h (assoc-in s [:hosts (:id h) :exit] to) s))))
 
 (declare step-sized)
 
@@ -542,7 +630,7 @@
   robot and why); robots at their gate go to :departures. Shots, sparks
   and wrecks are added to :events for the pages."
   [s bury]
-  (sized s (step-sized s bury)))
+  (sized s (step-sized (drain-gates (sync-gates s)) bury)))
 
 (defn- step-sized [s bury]
   (let [p     (:params s)
@@ -582,6 +670,9 @@
                            (update-in [:events :wrecks] (fnil conj []) (wreck h))
                            (cond-> (get-in s [:hosts by])
                              (update-in [:hosts by :energy] #(min (:max-energy p 40) (+ (or % 0) 6.0))))))
+
+                     (and (:exit h) (not (gate-open? s (:exit h))))
+                     (assoc-in s [:hosts (:id h)] (dissoc h :exit))
 
                      (and (:exit h) (< (dist (:pos h) (gate s (:exit h))) gate-radius))
                      (-> s
@@ -666,7 +757,13 @@
      :builds (mapv (fn [b] (let [[x y] (:pos b) most (:hp (build-kinds (:kind b)))]
                              [(parse-long (subs (:id b) 1)) (q x) (q y) (if (= :wall (:kind b)) 1 0)
                               (faction-index (:faction b)) (min 3 (long (* 4 (/ (max 0 (:hp b)) most))))]))
-                   (vals (:builds s)))
+                   (remove #(= :gate (:kind %)) (vals (:builds s))))
+     ;; Each gate's power and health, 0-100, and whether it's open:
+     ;; {to [power health open]}.
+     :gate-state (into {} (for [b (vals (:builds s)) :when (= :gate (:kind b))]
+                            [(:to b) [(Math/round (* 100.0 (/ (:power b 0) (:full gate-power))))
+                                      (Math/round (* 100.0 (/ (:hp b 0) (:hp (build-kinds :gate)))))
+                                      (gate-open? s (:to b))]]))
      ;; What each side here could spend on building: {faction energy}.
      :energy (into {} (for [[f hs] (group-by :faction hs)]
                         [(faction-index f)

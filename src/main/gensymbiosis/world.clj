@@ -1329,6 +1329,22 @@
     (swap! (:state w) (fn [s] (let [[s r] (battle/build s faction kind [x y])] (vreset! why r) s)))
     @why))
 
+(defn power-gate!
+  "Side `faction` fills its gate to world `to` with power, paid with its
+  robots' energy here (gensymbiosis.battle/power-gate). Returns nil, or
+  why not."
+  [w faction to]
+  (let [why (volatile! nil)]
+    (swap! (:state w) (fn [s] (let [[s r] (battle/power-gate s faction (str to))] (vreset! why r) s)))
+    @why))
+
+(defn claim!
+  "Mark whether this world's side has players (their gates then use up
+  power: gensymbiosis.battle)."
+  [w claimed?]
+  (when (not= (boolean claimed?) (boolean (:claimed @(:state w))))
+    (swap! (:state w) assoc :claimed (boolean claimed?))))
+
 (defn unbuild!
   "Side `faction` takes down its build `id` here."
   [w faction id]

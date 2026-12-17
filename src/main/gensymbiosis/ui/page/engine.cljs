@@ -189,7 +189,7 @@
 
 (def build-costs
   "Energy each build costs (gensymbiosis.battle/build-kinds)."
-  {:turret 40 :wall 12})
+  {:turret 40 :wall 12 :power 20})
 
 (defn own-world?
   "Is this page looking at its side's own world?"
@@ -203,10 +203,13 @@
   [{:keys [x y width height]}]
   (when-let [tool (and (own-world?) (:tool @!build))]
     (let [fx (/ x width) fy (/ y height)]
-      (if (= tool :remove)
-        (when-let [id (battlefield/own-build-near (side-index) fx fy)]
-          (link! :unbuild id)
-          true)
+      (case tool
+        :remove (when-let [id (battlefield/own-build-near (side-index) fx fy)]
+                  (link! :unbuild id)
+                  true)
+        :power  (when-let [to (battlefield/own-gate-near fx fy)]
+                  (link! :power to)
+                  true)
         (do (link! :build tool fx fy) true)))))
 
 ;; ---------------------------------------------------------------------------
