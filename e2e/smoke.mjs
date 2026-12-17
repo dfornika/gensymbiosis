@@ -263,7 +263,10 @@ try {
     await worldIn(page, (w) => w.env === 'home', "and home's battle comes back", 30000);
   }
   // Clicking a robot opens its profile card, with a name from its genome.
-  await worldIn(page, (w) => w.robots.length > 0, 'robots are on the canvas', 60000);
+  // On your own planet, where they roam the open ground (on the station
+  // they keep to rooms the buttons can cover).
+  await page.locator('[data-testid="look-at"][data-env="marsh"]').click();
+  await worldIn(page, (w) => w.env === 'marsh' && w.robots.length > 0, 'robots are on the canvas', 60000);
   {
     const box = await page.getByTestId('stage').boundingBox();
     const card = page.getByTestId('profile');
@@ -301,6 +304,8 @@ try {
     await page.keyboard.press('Escape');
     await card.waitFor({ state: 'hidden', timeout: 5000 });
     check(true, 'Escape closes the profile');
+    await page.locator('[data-testid="look-at"][data-env="home"]').click();
+    await worldIn(page, (w) => w.env === 'home', 'and back to the station', 30000);
   }
   // Zoom out with the wheel.
   await page.evaluate(() => {
