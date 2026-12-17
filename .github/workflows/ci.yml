@@ -138,7 +138,7 @@ jobs:
             | jq -e '.result.isError == false'
           curl -fsS http://127.0.0.1:8080/api/environments | jq -e '.canvas == "home"'
           bash -n scripts/session-start.sh
-          jq -e '.mcpServers.gensymbiosis.url == "http://127.0.0.1:8080/mcp"' .mcp.json
+          jq -e '.mcpServers["gensymbiosis-local"].url == "http://127.0.0.1:8080/mcp"' .mcp.json
           # Drive the UI in headless Chrome: type, define, call, watch the log.
           BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN npm run e2e
           # Screenshots to look at without a browser (kept as the "screenshots"
