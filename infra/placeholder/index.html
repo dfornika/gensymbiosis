@@ -11,32 +11,42 @@
     color-scheme: light dark;
     --ink: #1d2030;
     --muted: #5c6178;
-    --paper: #fbfbfd;
-    --accent: #3b5bdb;
-    --line: #dfe2ec;
+    --paper: #f5f5f7;
+    --panel: #ffffff;
+    --dish: #fbfbfd;
+    --accent: #3d5afe;
+    --accent-soft: rgba(61, 90, 254, .1);
+    --on-accent: #fff;
+    --ok: #1b873f;
+    --bad: #c62828;
+    --line: #e3e3e8;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --ink: #e6e8f2;
       --muted: #a2a7bd;
-      --paper: #14161f;
-      --accent: #8ea6ff;
-      --line: #2b2f40;
+      --paper: #121215;
+      --panel: #1b1b20;
+      --dish: #16161b;
+      --accent: #8c9eff;
+      --accent-soft: rgba(140, 158, 255, .14);
+      --on-accent: #101223;
+      --ok: #66bb6a;
+      --bad: #ef5350;
+      --line: #2e2e35;
     }
   }
   * { box-sizing: border-box; }
-  html, body { height: 100%; }
   body {
     margin: 0;
-    display: grid;
-    place-items: center;
-    padding: 2rem 1.25rem;
+    padding: 3rem 1.25rem 2rem;
     background: var(--paper);
     color: var(--ink);
-    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
-  main { max-width: 34rem; }
-  .motes { display: flex; gap: .5rem; margin-bottom: 1.75rem; }
+  main { max-width: 52rem; margin: 0 auto; }
+  .intro { max-width: 36rem; }
+  .motes { display: flex; gap: .5rem; margin-bottom: 1.5rem; }
   .motes span {
     width: .7rem; height: .7rem; border-radius: 50%;
     background: var(--accent);
@@ -53,27 +63,520 @@
   p { margin: 0 0 1rem; }
   .muted { color: var(--muted); }
   a { color: var(--accent); text-underline-offset: .15em; }
+
+  /* The pocket world */
+  .game {
+    margin-top: 2rem;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 1rem;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
+  }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .75rem; }
+  .bar .title { font-weight: 650; margin-right: auto; }
+  .tools { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--line); border-radius: 10px; }
+  button {
+    font: inherit; font-size: .85rem; font-weight: 560;
+    padding: .35rem .75rem;
+    border: 1px solid transparent; border-radius: 8px;
+    background: transparent; color: var(--ink);
+    cursor: pointer;
+  }
+  button:hover { background: var(--accent-soft); }
+  button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  button.plain { border-color: var(--line); }
+  button:focus-visible, canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  kbd { font: 11px ui-monospace, monospace; opacity: .6; margin-left: .25rem; }
+  .stage { position: relative; }
+  #dish {
+    display: block; width: 100%; aspect-ratio: 5 / 3;
+    border-radius: 12px; background: var(--dish);
+    border: 1px solid var(--line);
+    cursor: crosshair; touch-action: manipulation;
+  }
+  .toast {
+    position: absolute; left: 50%; top: .75rem; transform: translateX(-50%);
+    padding: .3rem .8rem; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--line);
+    font-size: .85rem; white-space: nowrap;
+    opacity: 0; transition: opacity .3s; pointer-events: none;
+  }
+  .toast.on { opacity: 1; }
+  .below { display: grid; grid-template-columns: 1fr 17rem; gap: 1rem; margin-top: .9rem; }
+  .stats { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; font-size: .88rem; align-items: center; }
+  .stats b { font-variant-numeric: tabular-nums; }
+  .dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin-right: .3rem; vertical-align: .05rem; }
+  .spark { display: block; width: 100%; height: 56px; margin-top: .6rem; }
+  .look {
+    font-size: .85rem; border: 1px solid var(--line); border-radius: 10px; padding: .6rem .75rem;
+    min-height: 7rem;
+  }
+  .look h3 { margin: 0 0 .3rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  .genome { display: flex; flex-wrap: wrap; gap: 3px; margin: .4rem 0; }
+  .genome span {
+    font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: .05rem .3rem; border-radius: 4px; background: var(--accent-soft);
+  }
+  .traits { display: grid; grid-template-columns: auto 1fr; gap: 0 .6rem; color: var(--muted); }
+  .traits dd { margin: 0; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .help { font-size: .85rem; margin: .75rem 0 0; }
   footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--line); font-size: .9rem; }
+  @media (max-width: 640px) {
+    body { padding-top: 2rem; }
+    .below { grid-template-columns: 1fr; }
+    kbd { display: none; }
+  }
 </style>
 </head>
 <body>
 <main>
-  <div class="motes" aria-hidden="true"><span></span><span></span><span></span></div>
-  <h1>gensymbiosis is resting</h1>
-  <p>
-    gensymbiosis is a world of robots and computer viruses that evolves on a
-    server while you watch: genomes of bytes, viruses that splice themselves
-    in, and a public health centre for looking after it all.
-  </p>
-  <p class="muted">
-    The server isn't running right now. It's switched on from time to time,
-    and this page will give way to the live world when it is. Try again later.
-  </p>
+  <div class="intro">
+    <div class="motes" aria-hidden="true"><span></span><span></span><span></span></div>
+    <h1>gensymbiosis is resting</h1>
+    <p>
+      gensymbiosis is a world of robots and computer viruses that evolves on a
+      server while you watch: genomes of bytes, viruses that splice themselves
+      in, and a public health centre for looking after it all.
+    </p>
+    <p class="muted">
+      The server isn't running right now. It's switched on from time to time,
+      and this page will give way to the live world when it is. Until then,
+      here's a pocket-sized world that runs in your browser. It's much simpler
+      than the real thing, but it's alive.
+    </p>
+  </div>
+
+  <section class="game" aria-label="A small world to play with">
+    <div class="bar">
+      <span class="title">Pocket world</span>
+      <span class="tools" role="group" aria-label="What a click does">
+        <button data-tool="food" aria-pressed="true">Feed<kbd>1</kbd></button>
+        <button data-tool="virus" aria-pressed="false">Infect<kbd>2</kbd></button>
+        <button data-tool="vaccine" aria-pressed="false">Vaccinate<kbd>3</kbd></button>
+        <button data-tool="look" aria-pressed="false">Look<kbd>4</kbd></button>
+      </span>
+      <button class="plain" id="pause">Pause</button>
+      <button class="plain" id="reset">Start over</button>
+    </div>
+    <div class="stage">
+      <canvas id="dish" tabindex="0" aria-label="A dish of robots, food and viruses. Click to use the selected tool."></canvas>
+      <div class="toast" id="toast" role="status"></div>
+    </div>
+    <div class="below">
+      <div>
+        <div class="stats" id="stats"></div>
+        <canvas class="spark" id="spark" aria-hidden="true"></canvas>
+      </div>
+      <div class="look" id="look" aria-live="polite"></div>
+    </div>
+    <p class="help muted">
+      Robots eat the food, split when they're full, and pass a mutated copy of
+      their eight-byte genome to their young. A virus gets in only if its coat
+      fits a robot's receptor. Robots that get better are immune to that coat.
+      See what spreads and what evolves.
+    </p>
+  </section>
+
   <footer class="muted">
     The code and docs are on
     <a href="https://github.com/dfornika/gensymbiosis">GitHub</a>, and you can
     run your own copy.
   </footer>
 </main>
+
+<script>
+(() => {
+  'use strict';
+  const W = 800, H = 480;                // world units; the canvas scales them
+  const CAP = 160, FOOD_MAX = 180;
+  const COATS = ['A', 'B', 'C', 'D'];
+  const COAT_HUE = [205, 330, 45, 150];
+
+  const $ = (id) => document.getElementById(id);
+  const dish = $('dish'), ctx = dish.getContext('2d');
+  const spark = $('spark'), sctx = spark.getContext('2d');
+  const rand = Math.random;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  // --- Genomes: eight bytes, each read as one trait -------------------------
+  const TRAITS = [
+    ['speed', (b) => 0.5 + b / 255 * 1.5],
+    ['sight', (b) => 25 + b / 255 * 95],
+    ['receptor', (b) => b % 4],
+    ['hue', (b) => b / 255 * 360],
+    ['thrift', (b) => b / 255],
+    ['split at', (b) => 55 + b / 255 * 70],
+    ['antivirus', (b) => b / 255 * 0.6],
+    ['wander', (b) => 0.05 + b / 255 * 0.35],
+  ];
+  const read = (g) => Object.fromEntries(TRAITS.map(([k, f], i) => [k, f(g[i])]));
+  const randomGenome = () => Uint8Array.from({ length: 8 }, () => (rand() * 256) | 0);
+  function mutate(g) {
+    const c = Uint8Array.from(g);
+    for (let i = 0; i < c.length; i++) {
+      if (rand() < 0.12) c[i] = clamp(c[i] + ((rand() * 61) | 0) - 30, 0, 255);
+      if (rand() < 0.01) c[i] = (rand() * 256) | 0;   // a big jump, now and then
+    }
+    return c;
+  }
+  const hex = (g) => Array.from(g, (b) => b.toString(16).padStart(2, '0'));
+
+  // --- The world ------------------------------------------------------------
+  let robots, viruses, food, effects, history, tick, nextId, selected, paused = false;
+  let topGen = 0, seen = new Set();
+
+  function robot(x, y, g, gen, e) {
+    return { id: nextId++, x, y, a: rand() * Math.PI * 2, g, t: read(g), gen,
+             e: e ?? 40, state: 'S', immune: new Set(), coat: -1, sick: 0, shed: 0, age: 0 };
+  }
+  function reset() {
+    robots = []; viruses = []; food = []; effects = []; history = [];
+    tick = 0; nextId = 1; selected = null; topGen = 0; seen = new Set();
+    const founder = randomGenome();
+    for (let i = 0; i < 18; i++) {
+      robots.push(robot(100 + rand() * (W - 200), 80 + rand() * (H - 160), mutate(founder), 0, 40 + rand() * 20));
+    }
+    for (let i = 0; i < 120; i++) food.push({ x: rand() * W, y: rand() * H });
+    toast('A fresh dish. Feed it, infect it, or just watch.');
+  }
+
+  function step() {
+    tick++;
+    // Food grows in a few drifting patches, so there's something to find.
+    if (food.length < FOOD_MAX) {
+      for (let k = 0; k < 2; k++) {
+        const px = W / 2 + Math.cos(tick / 900 + k * 3) * W * 0.32;
+        const py = H / 2 + Math.sin(tick / 700 + k * 2) * H * 0.3;
+        if (rand() < 0.36) food.push({ x: clamp(px + (rand() - .5) * 160, 4, W - 4), y: clamp(py + (rand() - .5) * 120, 4, H - 4) });
+      }
+    }
+
+    const born = [];
+    for (const r of robots) {
+      const t = r.t;
+      r.age++;
+      // Look for the nearest food in sight.
+      let best = null, bd = t.sight * t.sight;
+      for (const f of food) {
+        const dx = f.x - r.x, dy = f.y - r.y, d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = f; }
+      }
+      if (best) {
+        const want = Math.atan2(best.y - r.y, best.x - r.x);
+        let da = ((want - r.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        r.a += clamp(da, -0.25, 0.25);
+      } else {
+        r.a += (rand() - .5) * t.wander * 2;
+      }
+      const sp = t.speed * (r.state === 'I' ? 0.6 : 1);
+      r.x += Math.cos(r.a) * sp; r.y += Math.sin(r.a) * sp;
+      if (r.x < 6 || r.x > W - 6) { r.a = Math.PI - r.a; r.x = clamp(r.x, 6, W - 6); }
+      if (r.y < 6 || r.y > H - 6) { r.a = -r.a; r.y = clamp(r.y, 6, H - 6); }
+
+      if (best && bd < 49) { r.e += 9; food.splice(food.indexOf(best), 1); }
+
+      // Living costs: moving fast and seeing far cost more; thrift saves some.
+      r.e -= (0.02 + sp * sp * 0.014 + t.sight * 0.0002 + t.antivirus * 0.012) * (1.2 - t.thrift * 0.4);
+
+      if (r.state === 'I') {
+        r.e -= 0.035; r.sick--; r.shed--;
+        if (r.shed <= 0) {
+          r.shed = 18 + (rand() * 14) | 0;
+          let coat = r.coat;
+          if (rand() < 0.04) coat = (coat + (rand() < .5 ? 1 : 3)) % 4;   // a copying error
+          viruses.push({ x: r.x, y: r.y, vx: (rand() - .5) * 1.6, vy: (rand() - .5) * 1.6, coat, life: 520 });
+        }
+        if (r.sick <= 0) {
+          if (rand() < 0.75) { r.state = 'R'; r.immune.add(r.coat); }
+          else r.e = 0;
+        }
+      }
+
+      if (r.e > t['split at'] && robots.length + born.length < CAP) {
+        r.e /= 2;
+        const child = robot(r.x, r.y, mutate(r.g), r.gen + 1, r.e);
+        child.a = r.a + Math.PI;
+        born.push(child);
+        if (child.gen > topGen) topGen = child.gen;
+      }
+    }
+
+    // Viruses drift, and get in where the coat fits the receptor.
+    for (const v of viruses) {
+      v.vx = (v.vx + (rand() - .5) * .3) * .97; v.vy = (v.vy + (rand() - .5) * .3) * .97;
+      v.x = clamp(v.x + v.vx, 2, W - 2); v.y = clamp(v.y + v.vy, 2, H - 2);
+      v.life--;
+      for (const r of robots) {
+        if (r.state === 'I' || r.e <= 0 || r.t.receptor !== v.coat) continue;
+        const dx = r.x - v.x, dy = r.y - v.y;
+        if (dx * dx + dy * dy < 64) {
+          v.life = 0;
+          if (r.immune.has(v.coat) || rand() < r.t.antivirus) break;   // kept out
+          r.state = 'I'; r.coat = v.coat; r.sick = 260 + (rand() * 160) | 0; r.shed = 10;
+          if (!seen.has(v.coat)) { seen.add(v.coat); toast(`Strain ${COATS[v.coat]} found a host.`); }
+          break;
+        }
+      }
+    }
+    viruses = viruses.filter((v) => v.life > 0);
+
+    // The dead leave a little food behind.
+    const before = robots.length;
+    robots = robots.filter((r) => {
+      if (r.e > 0) return true;
+      for (let i = 0; i < 2; i++) food.push({ x: clamp(r.x + (rand() - .5) * 12, 2, W - 2), y: clamp(r.y + (rand() - .5) * 12, 2, H - 2) });
+      effects.push({ x: r.x, y: r.y, r: 4, life: 20, kind: 'death' });
+      if (selected === r) selected = null;
+      return false;
+    });
+    robots.push(...born);
+    if (before > 0 && robots.length === 0) toast('Every robot has died. Start over for a new dish.');
+
+    if (tick % 10 === 0) {
+      const c = counts();
+      history.push(c);
+      if (history.length > 300) history.shift();
+    }
+    for (const fx of effects) fx.life--;
+    effects = effects.filter((fx) => fx.life > 0);
+  }
+
+  function counts() {
+    const c = { S: 0, I: 0, R: 0 };
+    for (const r of robots) c[r.state]++;
+    return c;
+  }
+
+  // --- Tools ----------------------------------------------------------------
+  let tool = 'food';
+  function useTool(x, y) {
+    if (tool === 'food') {
+      for (let i = 0; i < 14; i++) {
+        const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * 34;
+        if (food.length < FOOD_MAX + 60) food.push({ x: clamp(x + Math.cos(a) * d, 3, W - 3), y: clamp(y + Math.sin(a) * d, 3, H - 3) });
+      }
+      effects.push({ x, y, r: 10, life: 18, kind: 'food' });
+    } else if (tool === 'virus') {
+      // The coat that fits the most robots near here, so a release usually takes.
+      const near = robots.filter((r) => Math.hypot(r.x - x, r.y - y) < 120);
+      const tally = [0, 0, 0, 0];
+      for (const r of (near.length ? near : robots)) tally[r.t.receptor]++;
+      const coat = rand() < 0.7 ? tally.indexOf(Math.max(...tally)) : (rand() * 4) | 0;
+      for (let i = 0; i < 10; i++) {
+        viruses.push({ x, y, vx: (rand() - .5) * 3, vy: (rand() - .5) * 3, coat, life: 520 });
+      }
+      effects.push({ x, y, r: 10, life: 18, kind: 'virus', coat });
+      toast(`Released strain ${COATS[coat]}: it fits receptor ${coat}.`);
+    } else {
+      let n = 0;
+      const going = new Set(viruses.map((v) => v.coat));
+      for (const r of robots) {
+        if (Math.hypot(r.x - x, r.y - y) < 60 && r.state !== 'I') {
+          for (const c of going) r.immune.add(c);
+          if (going.size) { r.state = 'R'; n++; }
+        }
+      }
+      effects.push({ x, y, r: 60, life: 24, kind: 'vaccine' });
+      toast(going.size ? (n ? `Vaccinated ${n} robot${n === 1 ? '' : 's'} against what's going round.` : 'Nobody here to vaccinate.')
+                       : 'No viruses about right now, so nothing to vaccinate against.');
+    }
+  }
+
+  function setTool(t) {
+    tool = t;
+    for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === t));
+  }
+
+  function worldPoint(ev) {
+    const r = dish.getBoundingClientRect();
+    return [(ev.clientX - r.left) / r.width * W, (ev.clientY - r.top) / r.height * H];
+  }
+
+  dish.addEventListener('click', (ev) => {
+    const [x, y] = worldPoint(ev);
+    let hit = null, hd = 16 * 16;
+    for (const r of robots) {
+      const d = (r.x - x) ** 2 + (r.y - y) ** 2;
+      if (d < hd) { hd = d; hit = r; }
+    }
+    if (tool === 'look') { selected = hit === selected ? null : hit; renderLook(); return; }
+    useTool(x, y);
+  });
+  for (const b of document.querySelectorAll('[data-tool]')) b.addEventListener('click', () => setTool(b.dataset.tool));
+  $('pause').addEventListener('click', () => setPaused(!paused));
+  $('reset').addEventListener('click', reset);
+  document.addEventListener('keydown', (ev) => {
+    if (ev.target.closest && ev.target.closest('button') && (ev.key === ' ' || ev.key === 'Enter')) return;
+    if (ev.key === '1') setTool('food');
+    else if (ev.key === '2') setTool('virus');
+    else if (ev.key === '3') setTool('vaccine');
+    else if (ev.key === '4') setTool('look');
+    else if (ev.key === ' ' && document.activeElement === dish) { ev.preventDefault(); setPaused(!paused); }
+  });
+  function setPaused(p) { paused = p; $('pause').textContent = p ? 'Play' : 'Pause'; }
+
+  let toastTimer;
+  function toast(text) {
+    const el = $('toast');
+    el.textContent = text; el.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('on'), 2600);
+  }
+
+  // --- Drawing --------------------------------------------------------------
+  let colors = {};
+  function readColors() {
+    colors = { ink: css('--ink'), muted: css('--muted'), accent: css('--accent'), ok: css('--ok'),
+               bad: css('--bad'), line: css('--line'), dish: css('--dish') };
+    colors.dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  readColors();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readColors);
+
+  function fit(c, cx) {
+    const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    return [w, h];
+  }
+
+  function draw() {
+    const [cw, ch] = fit(dish, ctx);
+    ctx.setTransform(cw / W, 0, 0, ch / H, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    // Food
+    ctx.fillStyle = colors.dark ? 'rgba(170,220,120,.75)' : 'rgba(90,150,40,.7)';
+    for (const f of food) { ctx.beginPath(); ctx.arc(f.x, f.y, 1.8, 0, Math.PI * 2); ctx.fill(); }
+
+    // Viruses: little spiky coats, coloured by strain
+    for (const v of viruses) {
+      const hue = COAT_HUE[v.coat], fade = Math.min(1, v.life / 60);
+      ctx.strokeStyle = `hsla(${hue},80%,${colors.dark ? 65 : 45}%,${fade})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = k * Math.PI / 3 + tick * 0.05;
+        ctx.moveTo(v.x + Math.cos(a) * 1.5, v.y + Math.sin(a) * 1.5);
+        ctx.lineTo(v.x + Math.cos(a) * 3.6, v.y + Math.sin(a) * 3.6);
+      }
+      ctx.stroke();
+    }
+
+    // Robots: a round body in their genome's colour, eyes where they're going
+    for (const r of robots) {
+      const size = 4.2 + Math.min(r.e, 120) / 40;
+      ctx.fillStyle = `hsl(${r.t.hue},${colors.dark ? 60 : 55}%,${colors.dark ? 62 : 52}%)`;
+      ctx.beginPath(); ctx.arc(r.x, r.y, size, 0, Math.PI * 2); ctx.fill();
+      if (r.state !== 'S') {
+        ctx.strokeStyle = r.state === 'I' ? colors.bad : colors.ok;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash(r.state === 'I' ? [2, 2] : []);
+        ctx.beginPath(); ctx.arc(r.x, r.y, size + 2.4, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.fillStyle = colors.dark ? '#111' : '#fff';
+      for (const s of [-0.5, 0.5]) {
+        ctx.beginPath();
+        ctx.arc(r.x + Math.cos(r.a + s) * size * 0.55, r.y + Math.sin(r.a + s) * size * 0.55, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (r === selected) {
+        ctx.strokeStyle = colors.accent; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(r.x, r.y, size + 6, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = .25;
+        ctx.beginPath(); ctx.arc(r.x, r.y, r.t.sight, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // Effects: a ring where something happened
+    for (const fx of effects) {
+      const k = fx.life / (fx.kind === 'vaccine' ? 24 : 18);
+      ctx.globalAlpha = k * 0.6;
+      ctx.strokeStyle = fx.kind === 'vaccine' ? colors.ok : fx.kind === 'virus' ? `hsl(${COAT_HUE[fx.coat]},80%,50%)`
+                      : fx.kind === 'death' ? colors.muted : colors.accent;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(fx.x, fx.y, fx.kind === 'vaccine' ? fx.r : fx.r + (1 - k) * 22, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    if (paused) {
+      ctx.fillStyle = colors.muted; ctx.font = '600 15px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('Paused', W / 2, H - 16);
+    }
+  }
+
+  function drawSpark() {
+    const [w, h] = fit(spark, sctx);
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.clearRect(0, 0, w, h);
+    if (history.length < 2) return;
+    const max = Math.max(10, ...history.map((c) => c.S + c.I + c.R));
+    const dpr = window.devicePixelRatio || 1;
+    for (const [k, col] of [['S', colors.accent], ['R', colors.ok], ['I', colors.bad]]) {
+      sctx.strokeStyle = col; sctx.lineWidth = 1.5 * dpr; sctx.beginPath();
+      history.forEach((c, i) => {
+        const x = i / 299 * w, y = h - 2 * dpr - c[k] / max * (h - 4 * dpr);
+        i ? sctx.lineTo(x, y) : sctx.moveTo(x, y);
+      });
+      sctx.stroke();
+    }
+  }
+
+  function renderStats() {
+    const c = counts();
+    const strains = [...new Set(viruses.map((v) => v.coat))].sort().map((i) => COATS[i]).join(', ') || 'none';
+    $('stats').innerHTML =
+      `<span><span class="dot" style="background:${colors.accent}"></span>Healthy <b>${c.S}</b></span>` +
+      `<span><span class="dot" style="background:${colors.bad}"></span>Infected <b>${c.I}</b></span>` +
+      `<span><span class="dot" style="background:${colors.ok}"></span>Immune <b>${c.R}</b></span>` +
+      `<span class="muted">Generation <b>${topGen}</b></span>` +
+      `<span class="muted">Strains about: <b>${strains}</b></span>`;
+  }
+
+  function renderLook() {
+    const el = $('look');
+    if (!selected) {
+      el.innerHTML = '<h3>Look closer</h3><span class="muted">Choose Look, then click a robot to read its genome.</span>';
+      return;
+    }
+    const r = selected, t = r.t;
+    const state = r.state === 'I' ? `infected with strain ${COATS[r.coat]}` : r.state === 'R'
+      ? `immune to ${[...r.immune].sort().map((i) => COATS[i]).join(', ')}` : 'healthy';
+    el.innerHTML =
+      `<h3>Robot #${r.id}, generation ${r.gen}</h3>` +
+      `<div class="genome">${hex(r.g).map((b) => `<span>${b}</span>`).join('')}</div>` +
+      `<dl class="traits">` +
+      `<dt>state</dt><dd>${state}</dd>` +
+      `<dt>energy</dt><dd>${r.e.toFixed(0)} of ${t['split at'].toFixed(0)} to split</dd>` +
+      `<dt>speed, sight</dt><dd>${t.speed.toFixed(2)}, ${t.sight.toFixed(0)}</dd>` +
+      `<dt>receptor</dt><dd>${t.receptor} (strain ${COATS[t.receptor]} fits)</dd>` +
+      `<dt>antivirus</dt><dd>${Math.round(t.antivirus * 100)}%</dd>` +
+      `</dl>`;
+  }
+
+  // --- The loop -------------------------------------------------------------
+  let last = 0, acc = 0, frames = 0;
+  function frame(now) {
+    const dt = Math.min(100, now - (last || now)); last = now;
+    if (!paused) {
+      acc += dt;
+      while (acc >= 1000 / 60) { step(); acc -= 1000 / 60; }
+    }
+    draw();
+    if (frames++ % 10 === 0) { renderStats(); renderLook(); drawSpark(); }
+    requestAnimationFrame(frame);
+  }
+
+  reset();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) setPaused(true);
+  requestAnimationFrame(frame);
+})();
+</script>
 </body>
 </html>

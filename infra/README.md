@@ -44,6 +44,9 @@ alias record is the secondary half of the failover pair, so Route 53 sends
 people to the app while it's healthy and to the placeholder when it isn't:
 while it's stopped, being deployed or destroyed. Nothing switches by hand.
 Any path other than `/` gets the page with a 503, so `/health` never looks up.
+The page is one self-contained file: besides saying the server is off, it
+runs a small browser-only version of the game (robots, food, viruses with
+coats and receptors, eight-byte genomes) with no server and no other files.
 It always lives in us-east-1, whatever region the app is in, because
 CloudFront only takes certificates from there; bootstrap that region too.
 It costs cents a month (CloudFront's free tier covers light traffic).
