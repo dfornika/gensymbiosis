@@ -4,6 +4,8 @@
             [clojure.test :refer [deftest is testing]]
             [gensymbiosis.config :as config]
             [gensymbiosis.http.router :as router]
+            [gensymbiosis.page :as page]
+            [gensymbiosis.page.cells :as cells]
             [gensymbiosis.system :as system]
             [muuntaja.core :as m])
   (:import [java.io InputStream]))
@@ -16,6 +18,7 @@
                 :http {:host "127.0.0.1" :port 0}
                 :store {}
                 :nrepl {:port 7888}
+                :db {:url "jdbc:postgresql://localhost:1/nowhere"}
                 :evolve {:enabled? true :token token :guard? true :timeout-ms 1000}}))
 
 (defn- request
@@ -54,7 +57,12 @@
       (testing "the config is hardened whatever it said"
         (is (false? (get-in sys [:config :evolve :enabled?])))
         (is (nil? (get-in sys [:config :evolve :token])))
-        (is (nil? (get-in sys [:config :nrepl :port]))))
+        (is (nil? (get-in sys [:config :nrepl :port])))
+        (is (nil? (get-in sys [:config :db :url])))
+        (is (nil? (:journal sys)) "no saved state comes back"))
+      (testing "it starts from the known-good program"
+        (is (= cells/known-good (:cells (page/program (:page sys)))))
+        (is (zero? (:version (page/program (:page sys))))))
       (testing "with the token, none of them answer"
         (doseq [[method uri body] code-runners]
           (is (#{404 405} (:status (request sys method uri body)))
@@ -71,7 +79,9 @@
       (finally (system/stop sys)))))
 
 (deftest local-mode-keeps-them
-  (let [sys (test-system false)]
+  (let [sys (system/init {:http {:host "127.0.0.1" :port 0}
+                          :store {}
+                          :evolve {:enabled? true :token token :guard? true :timeout-ms 1000}})]
     (try
       (is (= {:public false} (:body (request sys :get "/api/mode"))))
       (is (= 200 (:status (request sys :post "/api/eval" {:code "(+ 1 2)"}))))
@@ -89,6 +99,6 @@
                               ["/e" {:public? false :get {:handler :g}}]]))))
 
 (deftest harden-leaves-local-config-alone
-  (let [c {:evolve {:enabled? true :token "t"} :nrepl {:port 7888}}]
+  (let [c {:evolve {:enabled? true :token "t"} :nrepl {:port 7888} :db {:url "jdbc:x"}}]
     (is (= c (config/harden c)))
     (is (= (assoc c :public? false) (config/harden (assoc c :public? false))))))

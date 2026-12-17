@@ -180,6 +180,7 @@ jobs:
           echo $! > /tmp/public.pid
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8092/health && break; sleep 1; done
           curl -fsS http://127.0.0.1:8092/api/mode | jq -e '.public == true'
+          curl -fsS http://127.0.0.1:8092/api/page | jq -e '.version == 0'
           curl -fsS http://127.0.0.1:8092/ui/ | grep -q '/ui/js/main.js'
           curl -fsS http://127.0.0.1:8092/api/environments | jq -e '.environments | length > 0'
           code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }

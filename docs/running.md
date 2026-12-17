@@ -114,7 +114,10 @@ rewriting the controller, the habitat's writes and `POST /state`. Evolution
 and the token are off whatever else the config says, so the token-only game
 actions are refused too. Pages still run their own canvas code, in their own
 browser. The UI asks `GET /api/mode` and hides the Workbench, the token box
-and the Server tab. Off by default, so local work is unchanged.
+and the Server tab. It also starts fresh every time: the XTDB journal is
+off, so the page starts from the known-good program, each environment from
+its starter, and every open page takes on the known-good program when the
+server restarts. Off by default, so local work is unchanged.
 
 ## The web UI
 
