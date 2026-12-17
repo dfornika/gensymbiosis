@@ -4,7 +4,9 @@
   and find their way between them (A*); the canvas draws the walls.
 
   Positions outside this namespace run from 0 to 1 across the world, as
-  everywhere on the canvas; tiles are [column row].")
+  everywhere on the canvas; tiles are [column row]."
+  (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
+  (:require [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]))
 
 (def cols 48)
 (def rows 32)

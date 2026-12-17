@@ -38,10 +38,12 @@
 
   With fog on, the pages see the environments only through these
   estimates (see `through-fog`)."
+  (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
   (:require [clojure.string :as str]
             [clojure.tools.logging :as log]
             [gensymbiosis.environments :as envs]
             [gensymbiosis.life.dna :as dna]
+            [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]
             [gensymbiosis.world :as world]))
 
 ;; ---------------------------------------------------------------------------

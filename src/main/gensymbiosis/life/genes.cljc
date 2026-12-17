@@ -32,7 +32,9 @@
   work on numbers let tokens pass by.
 
   Expression has a budget: every item crossing from one gene to the next
-  costs a step, and when the steps run out the batch stops there.")
+  costs a step, and when the steps run out the batch stops there."
+  (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
+  (:require [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]))
 
 ;; ---------------------------------------------------------------------------
 ;; The vocabulary

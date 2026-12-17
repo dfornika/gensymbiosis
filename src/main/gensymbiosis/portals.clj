@@ -26,9 +26,11 @@
   A mote that carries an :organism (a host or a virus) is different: the
   portal is a door to the server's world (gensymbiosis.world), and the
   organism goes there rather than through the portal's function."
+  (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
   (:require [clojure.core.async :as a]
             [clojure.tools.logging :as log]
             [gensymbiosis.evolve :as evolve]
+            [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]
             [gensymbiosis.page :as page])
   (:import [java.time Instant]
            [java.util.concurrent TimeUnit TimeoutException]))

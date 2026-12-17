@@ -133,6 +133,11 @@ drives the UI in headless Chrome against a running server with evolution on
 and the code view; CI keeps them as the `screenshots` artifact of each run,
 for a look without a browser.
 
+The simulation draws its luck from `gensymbiosis.life.rng`. The game stays
+random, but tests that tick worlds wrap themselves in
+`(use-fixtures :each (partial rng/with-seed 42))`, so they see the same
+luck every run.
+
 Then start the server (`(go)` in the REPL or `clojure -M:run`) and open
 http://127.0.0.1:8080/ui/. The build writes to
 `resources/public/ui/js/`, which git ignores; without it,
