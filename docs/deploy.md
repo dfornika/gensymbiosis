@@ -41,6 +41,9 @@ Leave `GENSYMBIOSIS_DB_URL`, `GENSYMBIOSIS_EVOLVE`, `GENSYMBIOSIS_TOKEN` and
 
 ## What the hosting has to provide
 
+[`infra/`](https://github.com/dfornika/gensymbiosis/tree/main/infra) is an AWS CDK app that provides all of this on
+Fargate behind a load balancer, in your own AWS account.
+
 - **One container at a time.** The world lives in the server's memory and
   every page shares it, so two copies would be two different worlds.
 - **Port 8080**, HTTP, behind something that ends TLS (a load balancer with a
