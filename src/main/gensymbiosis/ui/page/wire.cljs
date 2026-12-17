@@ -40,15 +40,20 @@
                                         :auto?   (get m "auto")
                                         :kinds   (read-edn (get m "kinds"))})
         "emerge"  (engine/emerge! (get m "portal") (read-edn (get m "motes")))
-        "battle"  (battlefield/receive! m)
+        ;; Only the battlefield this page looks at: after a switch, one
+        ;; from the old world may still be on its way.
+        "battle"  (let [env (get m "env") want @engine/!looking]
+                    (when (or (nil? want) (nil? env) (= env want))
+                      (battlefield/receive! m)))
         "census"  (engine/set-census! {:census  (read-edn (get m "census"))
                                        :history (read-edn (get m "history"))})
         "environments" (let [old @engine/!environments
                              new (read-edn (get m "view"))]
-                         (when (and old (not= (:canvas old) (:canvas new)))
+                         (when (and old (not= (:canvas old) (:canvas new)) (nil? @engine/!looking))
                            (battlefield/reset-field!))
                          (engine/set-environments! new)
                          (sound/play! (cues/cues old new)))
+        "view"    nil
         "reset"   (engine/reset-here!)
         "auth"    (swap! !wire assoc :authed? (true? (get m "ok")) :message (get m "error"))
         "error"   (js/console.warn "server:" (get m "message"))
@@ -69,7 +74,10 @@
                 (reset! !socket ws)
                 (set! (.-onopen ws) (fn []
                                       (swap! !wire assoc :connected? true)
-                                      (authenticate!)))
+                                      (authenticate!)
+                                      ;; A world this page picked before.
+                                      (when-let [id @engine/!looking]
+                                        (send-json! {:type "view" :env id}))))
                 (set! (.-onmessage ws) on-message)
                 (set! (.-onclose ws) (fn []
                                        (swap! !wire assoc :connected? false :authed? false)
@@ -95,6 +103,11 @@
   [id x y drop?]
   (send-json! {:type "carry" :id id :x x :y y :drop (boolean drop?)}))
 
+(defn- look!
+  "Look at environment `id`'s battlefield (nil: the canvas's)."
+  [id]
+  (send-json! {:type "view" :env id}))
+
 (defn update-portal!
   "Move portal `id` on the server: {:x :y :ox :oy} (token only)."
   [id changes]
@@ -110,4 +123,5 @@
 (defn install!
   "Let the engine reach the server through this socket."
   []
-  (reset! engine/!link {:through through! :portal-update update-portal! :carry carry!}))
+  (reset! engine/!link {:through through! :portal-update update-portal! :carry carry!
+                        :view look!}))
