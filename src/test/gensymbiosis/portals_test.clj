@@ -1,8 +1,11 @@
 (ns gensymbiosis.portals-test
   (:require [clojure.core.async :as a]
-            [clojure.test :refer [deftest is testing]]
+            [clojure.test :refer [deftest is testing use-fixtures]]
+            [gensymbiosis.life.rng :as rng]
             [gensymbiosis.page :as page]
             [gensymbiosis.portals :as portals]))
+
+(use-fixtures :each (partial rng/with-seed 42))
 
 (defn- fresh []
   (let [pg (page/create)]

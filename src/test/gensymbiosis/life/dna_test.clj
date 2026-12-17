@@ -1,12 +1,15 @@
 (ns gensymbiosis.life.dna-test
   "Byte genomes: the opcode table, the ribosome, macros, the assembler and
   disassembler, mutation and recombination."
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [gensymbiosis.life.cpu :as cpu]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.genes :as genes]
             [gensymbiosis.life.modules :as modules]
+            [gensymbiosis.life.rng :as rng]
             [gensymbiosis.life.schema :as schema]))
+
+(use-fixtures :each (partial rng/with-seed 42))
 
 (defn- rand-genome [n] (vec (repeatedly n #(rand-int 256))))
 

@@ -54,6 +54,7 @@
   traced. The numbers that shape all this are `params`, which can be
   changed while it runs. The macro table the ribosome uses is the world's
   own (:macros), so it can grow."
+  (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
   (:require [clojure.core.async :as a]
             [clojure.tools.logging :as log]
             [gensymbiosis.life.bloom :as bloom]
@@ -64,6 +65,7 @@
             [gensymbiosis.life.lab :as lab]
             [gensymbiosis.life.names :as names]
             [gensymbiosis.life.modules :as modules]
+            [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]
             [gensymbiosis.life.schema :as schema]))
 
 ;; ---------------------------------------------------------------------------

@@ -40,7 +40,9 @@
 
   Also here: an assembler and a disassembler (mnemonics to bytes and back),
   mutation and recombination on bytes, and distances between genomes."
+  (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
   (:require [clojure.string :as str]
+            [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]
             #?(:clj [clojure.edn] :cljs [cljs.reader])))
 
 ;; ---------------------------------------------------------------------------

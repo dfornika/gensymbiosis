@@ -22,11 +22,13 @@
   from A to B with rate r moves one organism (a host, or a free virus)
   with chance r every half second, so lineages, and epidemics, spread
   between places that select for different genomes."
+  (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
   (:require [clojure.core.async :as a]
             [clojure.string :as str]
             [clojure.tools.logging :as log]
             [gensymbiosis.life.bloom :as bloom]
             [gensymbiosis.life.dna :as dna]
+            [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]
             [gensymbiosis.world :as world])
   (:import [clojure.lang LineNumberingPushbackReader]
            [java.io StringReader]

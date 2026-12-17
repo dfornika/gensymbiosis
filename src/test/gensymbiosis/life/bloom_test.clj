@@ -1,7 +1,10 @@
 (ns gensymbiosis.life.bloom-test
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [gensymbiosis.life.bloom :as bloom]
+            [gensymbiosis.life.rng :as rng]
             [gensymbiosis.world :as world]))
+
+(use-fixtures :each (partial rng/with-seed 42))
 
 (deftest a-bloom-grows-and-can-be-grazed
   (let [f (bloom/seed)]

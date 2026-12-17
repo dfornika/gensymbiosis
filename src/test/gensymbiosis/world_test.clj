@@ -1,12 +1,15 @@
 (ns gensymbiosis.world-test
   "The world of hosts and viruses that lives on the server."
   (:require [clojure.string :as str]
-            [clojure.test :refer [deftest is testing]]
+            [clojure.test :refer [deftest is testing use-fixtures]]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.lab :as lab]
             [gensymbiosis.life.modules :as modules]
+            [gensymbiosis.life.rng :as rng]
             [gensymbiosis.life.schema :as schema]
             [gensymbiosis.world :as world]))
+
+(use-fixtures :each (partial rng/with-seed 42))
 
 (defn- run [w n] (dotimes [_ n] (world/tick! w)) (world/census w))
 
@@ -19,6 +22,14 @@
     (is (every? schema/organism? (map world/public (vals (:hosts (world/state w))))))
     (is (every? schema/organism? (map world/public (vals (:viruses (world/state w))))))
     (is (seq (:lineage (world/state w))) "and it remembers who came from whom")))
+
+(deftest the-same-seed-gives-the-same-world
+  (let [once #(rng/with-seed 7 (fn [] (let [w (world/create)] (run w 150) (world/state w))))
+        a (once)
+        b (once)]
+    (is (= (:hosts a) (:hosts b)))
+    (is (= (:viruses a) (:viruses b)))
+    (is (= (world/census-of a) (world/census-of b)))))
 
 (deftest it-runs-on-its-own
   (let [w (world/create)

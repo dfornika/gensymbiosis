@@ -31,7 +31,9 @@
     (end)                  stop this program
 
   Writing to a sensor does nothing. What the motors mean is up to the world
-  (gensymbiosis.world).")
+  (gensymbiosis.world)."
+  (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
+  (:require [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]))
 
 (def sensors '[energy food age infected viruses clock crowd random])
 (def motors '[eat move divide shed rest])

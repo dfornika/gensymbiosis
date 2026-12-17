@@ -1,9 +1,12 @@
 (ns gensymbiosis.environments-test
   "Several worlds side by side, each defined by a namespace, with links."
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [gensymbiosis.environments :as envs]
             [gensymbiosis.life.dna :as dna]
+            [gensymbiosis.life.rng :as rng]
             [gensymbiosis.world :as world]))
+
+(use-fixtures :each (partial rng/with-seed 42))
 
 (defn- fresh []
   (doto (envs/create (world/create))

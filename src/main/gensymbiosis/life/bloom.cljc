@@ -4,7 +4,9 @@
   function of a ring-weighted average of its neighbours, then clipped to
   0-1 (Chan's Lenia). With these settings, on a 32 by 32 torus, a few
   random patches grow into a drifting pattern of spots and worms that
-  covers about a fifth of the field. Robots graze it, and it grows back.")
+  covers about a fifth of the field. Robots graze it, and it grows back."
+  (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
+  (:require [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]))
 
 (def size "Cells along each side." 32)
 (def radius "How far a cell's ring of neighbours reaches." 5)
