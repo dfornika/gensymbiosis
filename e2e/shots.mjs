@@ -55,6 +55,21 @@ try {
   await shot('01-canvas-home', 'the canvas on home, with the Environments panel');
   await page.screenshot({ path: `${dir}/01b-canvas-home-close.png`, clip: { x: 240, y: 160, width: 480, height: 300 } });
   console.log('shot - 01b-canvas-home-close: a close look at the home station');
+  // Zoomed in on the fighting, then out to the dots.
+  try {
+    const sb = await page.getByTestId('stage').boundingBox();
+    await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await page.mouse.wheel(0, -700);
+    await page.waitForTimeout(1200);
+    await shot('01c-battle-zoomed-in', 'zoomed in on the station: robots, lasers, wrecks');
+    await page.mouse.wheel(0, 1400);
+    await page.waitForTimeout(1200);
+    await shot('01d-battle-zoomed-out', 'zoomed out: robots as dots in their factions\' colours');
+    await page.getByTestId('stage').dblclick();
+    await page.waitForTimeout(300);
+  } catch (e) {
+    console.log(`zoom shots failed: ${e.message.split('\n')[0]}`);
+  }
 
   // Click a robot on the canvas: its profile card. Robots move, so read
   // where one is and click straight away, a few times if need be.

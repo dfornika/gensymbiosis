@@ -386,7 +386,8 @@
   and the genome (for the shapes of its parts)."
   [h]
   {:id (:id h) :name (:name h) :faction (faction-index (:faction h)) :hue (long (:hue h 0))
-   :parts (get-in h [:traits :parts]) :genome (:genome h)})
+   :parts (get-in h [:traits :parts]) :genome (:genome h)
+   :parent (:parent h) :age (:age h 0) :energy (Math/round (double (:energy h 0)))})
 
 (defn looks-to-send
   "Robots whose looks go with this snapshot, given `known` (id -> parts,

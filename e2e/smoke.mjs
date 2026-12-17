@@ -57,7 +57,18 @@ try {
   await worldIn(page, knownGood, 'the known-good program draws its two portals and about 90 motes');
   check((await page.getByRole('slider', { name: 'Motes' }).inputValue()) === '90', 'its sliders come from the program');
 
-  await page.locator('[data-testid=stage] canvas').click({ position: { x: 200, y: 200 } });
+  {
+    // Somewhere with no robot under it (a click on a robot opens its profile).
+    const box = await page.locator('[data-testid=stage] canvas').boundingBox();
+    const spot = await page.evaluate(() => {
+      const rs = gensymbiosis.ui.page.stage.debug().screen.robots;
+      for (let y = 0.2; y < 0.9; y += 0.1)
+        for (let x = 0.2; x < 0.9; x += 0.1)
+          if (rs.every(([rx, ry]) => Math.hypot(rx - x, ry - y) > 0.12)) return [x, y];
+      return [0.25, 0.25];
+    });
+    await page.locator('[data-testid=stage] canvas').click({ position: { x: spot[0] * box.width, y: spot[1] * box.height } });
+  }
   await worldIn(page, (w) => w.motes > 96, 'a click on the canvas throws a burst of motes');
 
   await page.getByRole('button', { name: 'Code', exact: true }).click();

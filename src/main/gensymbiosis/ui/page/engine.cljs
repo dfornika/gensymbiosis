@@ -18,6 +18,7 @@
   (:require [cljs.reader]
             [clojure.string :as str]
             [datascript.core :as d]
+            [gensymbiosis.ui.page.battlefield :as battlefield]
             [gensymbiosis.life.station :as station]
             [gensymbiosis.page.cells :as cells]
             [gensymbiosis.ui.page.console :as console]
@@ -356,10 +357,13 @@
      {:motes   (count (d/q '[:find ?e :where [?e :mote/x]] @conn))
       :organisms (count (d/q '[:find ?e :where [?e :mote/organism]] @conn))
       :portals (count (d/q '[:find ?e :where [?e :portal/id]] @conn))
-      :robots  (vec (for [[x y o] (d/q '[:find ?x ?y ?o :where [?e :mote/organism ?o]
-                                         [?e :mote/x ?x] [?e :mote/y ?y]] @conn)
-                          :when (= :host (keyword (:kind o)))]
-                      [x y]))
+      ;; The server's robots (gensymbiosis.ui.page.battlefield), and any
+      ;; the canvas program has of its own.
+      :robots  (into (mapv (fn [[_ x y]] [x y]) (battlefield/positions))
+                     (for [[x y o] (d/q '[:find ?x ?y ?o :where [?e :mote/organism ?o]
+                                          [?e :mote/x ?x] [?e :mote/y ?y]] @conn)
+                           :when (= :host (keyword (:kind o)))]
+                       [x y]))
       :where   (into {} (for [[id x y] (d/q '[:find ?id ?x ?y :where [?e :portal/id ?id]
                                               [?e :portal/x ?x] [?e :portal/y ?y]] @conn)]
                           [id [x y]]))}
@@ -427,6 +431,15 @@
 ;; A robot being carried: {:eid :from [x y] :moved? bool}.
 (defonce !carry (atom nil))
 
+(defn pick-robot!
+  "Open the profile of the server's robot at x, y (see
+  gensymbiosis.ui.page.battlefield), if there is one. Returns true when a
+  robot was picked."
+  [at]
+  (when-let [id (battlefield/pick at pick-radius)]
+    (reset! !picked {:eid id})
+    true))
+
 (defn pick!
   "Open the profile of the robot at x, y, if there is one, and take hold
   of it, so dragging carries it. Returns true when a robot was picked."
@@ -465,8 +478,10 @@
   "The picked robot's organism map as the world has it now, or nil once it
   has gone (fallen through a portal, crowded out)."
   [eid]
-  (when-let [conn (:conn @!run)]
-    (:mote/organism (d/pull @conn [:mote/organism] eid))))
+  (if (string? eid)
+    (battlefield/organism eid)
+    (when-let [conn (:conn @!run)]
+      (:mote/organism (d/pull @conn [:mote/organism] eid)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Dragging portals

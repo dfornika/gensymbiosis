@@ -10,6 +10,7 @@
   Portals: anyone may drop motes into one (through!); adding, removing,
   linking, moving and rewriting portals needs the token."
   (:require [cljs.reader]
+            [gensymbiosis.ui.page.battlefield :as battlefield]
             [gensymbiosis.ui.page.console :as console]
             [gensymbiosis.ui.page.cues :as cues]
             [gensymbiosis.ui.page.engine :as engine]
@@ -78,6 +79,9 @@
                     (console/add! :error (str "couldn't read the server's portals: " (ex-message e)))))
       "emerge"  (try
                   (engine/emerge! (get m "portal") (cljs.reader/read-string (get m "motes")))
+                  (catch :default _ nil))
+      "battle"  (try
+                  (battlefield/receive! m)
                   (catch :default _ nil))
       "census"  (try
                   (engine/set-census! {:census  (cljs.reader/read-string (get m "census"))
