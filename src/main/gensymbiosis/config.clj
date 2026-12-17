@@ -19,17 +19,22 @@
 (defn harden
   "In public mode, turn off whatever would run code sent from outside,
   whatever the rest of the config says: evolution (and with it the token,
-  which every code-running endpoint asks for) and nREPL. Anything else
-  comes back as it was."
+  which every code-running endpoint asks for) and nREPL. And start fresh
+  every time: no XTDB journal, so no saved definitions, canvas program or
+  world come back; the page starts from the known-good program and the
+  environments from their starters. Anything else comes back as it was."
   [config]
   (if-not (public? config)
     config
     (do (when (or (get-in config [:evolve :enabled?]) (get-in config [:nrepl :port]))
           (log/warn "Public mode: evolution, the token and nREPL are off, whatever the config says."))
+        (when (get-in config [:db :url])
+          (log/warn "Public mode: starting fresh, so the XTDB journal is off."))
         (-> config
             (assoc-in [:evolve :enabled?] false)
             (assoc-in [:evolve :token] nil)
-            (assoc-in [:nrepl :port] nil)))))
+            (assoc-in [:nrepl :port] nil)
+            (assoc-in [:db :url] nil)))))
 
 (defn validate!
   "Throw if the config would start something unsafe or broken."
