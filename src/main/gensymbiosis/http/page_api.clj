@@ -103,6 +103,11 @@
     ;; ClojureScript, like the hidden fields it marks its own types with.
     :census  {:type "census" :census (pr-str (:census msg)) :history (pr-str (:history msg))}
     :environments {:type "environments" :view (pr-str (:view msg))}
+    ;; The robots as numbers (gensymbiosis.battle/snapshot), five times a
+    ;; second: plain arrays, the rest as EDN.
+    :battle  {:type "battle" :frame (:frame msg) :robots (:robots msg)
+              :shots (:shots msg) :sparks (:sparks msg) :wrecks (:wrecks msg)
+              :looks (pr-str (:looks msg)) :gates (pr-str (:gates msg))}
     nil))
 
 (defn- over-rate? [rate]
