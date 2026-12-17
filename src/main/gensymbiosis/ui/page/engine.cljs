@@ -83,7 +83,42 @@
   [v]
   (reset! !environments v))
 
-(defn- canvas-env [] (or (:canvas @!environments) "home"))
+(defn canvas-env
+  "The environment the server's canvas shows (the one the portals lead
+  into)."
+  []
+  (or (:canvas @!environments) "home"))
+
+(def looking-key "gensymbiosis-looking-at")
+
+;; The environment whose battlefield this page shows, if the player picked
+;; one; nil follows the canvas.
+(defonce !looking (atom (when (exists? js/localStorage)
+                           (let [v (.getItem js/localStorage looking-key)] (when (seq v) v)))))
+
+(defn shown-env
+  "The environment whose battlefield this page shows."
+  []
+  (or @!looking (canvas-env)))
+
+(defn station?
+  "Is this page showing the home station?"
+  []
+  (= "home" (shown-env)))
+
+(defn look-at!
+  "Show environment `id`'s battlefield on this page (nil: whatever the
+  canvas shows), and tell the server."
+  [id]
+  (let [id (when (and id (not= id (canvas-env))) id)]
+    (when (not= id @!looking)
+      (when (exists? js/localStorage)
+        (if id
+          (.setItem js/localStorage looking-key id)
+          (.removeItem js/localStorage looking-key)))
+      (reset! !looking id)
+      (battlefield/reset-field!))
+    (link! :view id)))
 
 ;; ---------------------------------------------------------------------------
 ;; Motes
@@ -103,7 +138,7 @@
 (defn- new-mote
   "A plain mote somewhere: on the station, somewhere on its floor."
   []
-  (if (= "home" (canvas-env))
+  (if (station?)
     (let [[x y] (station/random-spot)] (angle-mote x y))
     (angle-mote (rand) (rand))))
 
@@ -268,7 +303,7 @@
   (let [t        (+ (:t @!run) dt)
         [came back-notes] (take-emerged! t)
         ps       (:portals @!portals)
-        station? (= "home" (canvas-env))
+        station? (station?)
         notes    (volatile! back-notes)
         thrown   (volatile! [])
         moved    (reduce (fn [acc m]
@@ -310,7 +345,7 @@
 (defn- draw-floor
   "The environment's floor (in pixel mode) and its food bloom, if any."
   [width height pixel]
-  (let [env  (canvas-env)
+  (let [env  (shown-env)
         pic  (some #(when (= env (:id %)) (:bloom %)) (:envs @!environments))]
     (cond-> []
       (> pixel 1)

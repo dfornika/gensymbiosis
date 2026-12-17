@@ -154,7 +154,7 @@
     (is (= s (battle/carry s "nobody" 0.5 0.5 false)) "an unknown robot changes nothing"))
   (testing "on the station it can't be held over a wall"
     (let [s {:faction "home" :frame 0 :params {}
-             :hosts {"h1" {:id "h1" :faction "home" :pos (station/centre [24 16]) :vel [0.0 0.0]}}}]
+             :hosts {"h1" {:id "h1" :faction "home" :pos (station/room-centre :command) :vel [0.0 0.0]}}}]
       (is (= (get-in s [:hosts "h1" :pos])
              (get-in (battle/carry s "h1" 0.01 0.01 false) [:hosts "h1" :pos]))))))
 
@@ -165,3 +165,20 @@
         s' (battle/carry s "h1" gx gy true)]
     (is (= "home" (get-in s' [:hosts "h1" :exit])))
     (is (= ["h1"] (map :id (:departures (battle/step s' (fn [s _ _] s))))) "and leaves")))
+
+(deftest the-station-is-bigger-than-a-planet
+  (is (= station/size (battle/size-of {:faction "home"})))
+  (is (= 1.0 (battle/size-of {:faction "marsh"})))
+  (testing "a lone robot sent to its gate covers less of the station than of a planet"
+    (let [s0     (world/seeded)
+          robot  (-> (with-parts s0 [:wheel] "home" (station/room-centre :command))
+                     (assoc :exit "marsh" :energy 30))
+          trip   (fn [faction pos]
+                   (let [s (-> s0 (assoc :faction faction :hosts {(:id robot) (assoc robot :faction faction :pos pos)}))
+                         [x0 y0] pos
+                         [x1 y1] (get-in (steps s 5) [:hosts (:id robot) :pos] pos)]
+                     (Math/hypot (- x1 x0) (- y1 y0))))
+          home   (trip "home" (station/room-centre :command))
+          planet (trip "marsh" [0.5 0.5])]
+      (is (pos? home))
+      (is (< home planet)))))

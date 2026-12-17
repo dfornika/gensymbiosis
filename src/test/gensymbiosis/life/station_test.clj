@@ -19,7 +19,7 @@
 
 (deftest from-a-wall-it-finds-the-floor
   (is (not (station/walkable? 0.01 0.01)))
-  (is (seq (station/path [0.01 0.01] (station/centre [24 16])))))
+  (is (seq (station/path [0.01 0.01] (station/room-centre :command)))))
 
 (deftest random-spots-are-in-rooms
   (dotimes [_ 50]

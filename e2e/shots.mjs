@@ -70,6 +70,18 @@ try {
   } catch (e) {
     console.log(`zoom shots failed: ${e.message.split('\n')[0]}`);
   }
+  // Watch another world from this page, with the switcher along the bottom.
+  try {
+    for (const env of ['marsh', 'dunes']) {
+      await page.locator(`[data-testid="look-at"][data-env="${env}"]`).click({ timeout: 5000 });
+      await page.waitForTimeout(3000);
+      await shot(`01e-watch-${env}`, `watching ${env}'s battlefield from the switcher, the canvas still on home`);
+    }
+    await page.locator('[data-testid="look-at"][data-env="home"]').click({ timeout: 5000 });
+    await page.waitForTimeout(1500);
+  } catch (e) {
+    console.log(`world switch shots failed: ${e.message.split('\n')[0]}`);
+  }
 
   // Click a robot on the canvas: its profile card. Robots move, so read
   // where one is and click straight away, a few times if need be.

@@ -14,6 +14,13 @@ one at dawn, a run of high notes when it learns a word in its dreams, and a
 low note when many robots fall ill at once. The motes no longer sing when
 they bounce.
 
+The buttons along the bottom of the canvas pick which world's battlefield
+this page watches, one per environment; the choice stays in the browser
+and is this page's alone. The portals still lead into the world the
+canvas shows. The home station is half as big again as a planet each way
+(`gensymbiosis.life.station/size`), with nine rooms; robots there move and
+fight at the same pace as anywhere, so it takes them longer to cross.
+
 The canvas used to run an editable program (SCI over DataScript, with a
 code view); that's gone from the page, so the canvas runs much faster. A
 render error anywhere on the page lands in an error boundary with a way
@@ -38,7 +45,7 @@ tab.
 
 The canvas page keeps a WebSocket to the server (`/api/page/ws`), with
 data as EDN text inside JSON. It brings the battlefield (about five
-snapshots a second), the portals and the motes coming out of them, and
+snapshots a second, of the world the page watches), the portals and the motes coming out of them, and
 the environments. With the token entered at the top, the toolbar says
 **linked** and you can drag portals and choose what the canvas shows;
 without it, **watching**.

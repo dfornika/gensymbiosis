@@ -168,12 +168,13 @@
   "The robot's genome as a strip of coloured genes (dim when switched
   off, hatched red where a virus wrote itself in), its weapons, and every
   gene in a list you can open."
-  [{:keys [id]}]
+  [{:keys [id gone]}]
   (let [c (use-gene-card id)]
     ($ :div {:class "profile-genes" :data-testid "profile-genes"}
        ($ :h3 "Genes")
        (if-not c
-         ($ :p {:class "muted-light"} "Reading its genome…")
+         ($ :p {:class "muted-light"}
+            (if gone "It left before its genome could be read." "Reading its genome…"))
          (let [n      (max 1 (:length c))
                pct    #(str (* 100 (/ % n)) "%")
                roles  (distinct (map :role (:genes c)))
@@ -238,7 +239,7 @@
               (for [{:keys [word why]} traits]
                 ($ :li {:key word :title why}
                    ($ :b word) ($ :span {:class "muted-light"} (str ": " why)))))
-           ($ genes {:id eid})
+           ($ genes {:id eid :gone (:gone o)})
            (when (seq (:genome o))
              ($ :button {:class "quiet small profile-study" :data-testid "profile-study"
                          :on-click #(lab/study! o)}

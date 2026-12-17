@@ -360,6 +360,17 @@
           (send-text ws {:type "through" :portal "p1" :motes (pr-str [{:r 1 :hue 0}])})
           (is (next-message q2 (fn [m] (and (= "emerge" (:type m)) (= "p1" (:portal m))
                                             (some #(= 60.0 (:hue %)) (read-string (:motes m))))))))
+        (testing "a page sees the canvas's battlefield, or one it picks"
+          (is (= "home" (:env (next-message q #(= "battle" (:type %))))))
+          (send-text ws {:type "view" :env "marsh"})
+          (is (= "marsh" (:env (next-message q #(= "view" (:type %))))))
+          (is (= "marsh" (:env (next-message q #(and (= "battle" (:type %)) (= "marsh" (:env %)))))))
+          (is (= "home" (:env (next-message q2 #(= "battle" (:type %))))) "the other page still sees home")
+          (send-text ws {:type "view" :env "nowhere"})
+          (is (next-message q #(= "error" (:type %))))
+          (send-text ws {:type "view" :env nil})
+          (next-message q #(and (= "view" (:type %)) (nil? (:env %))))
+          (is (next-message q #(and (= "battle" (:type %)) (= "home" (:env %))))))
         (testing "changing portals needs the token"
           (send-text ws {:type "portal-add" :kind "grow"})
           (is (next-message q #(= "error" (:type %)))))

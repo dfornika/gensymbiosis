@@ -118,3 +118,16 @@
     (is (= [[:carry "h7" 0.25 0.25 false] [:carry "h7" 0.25 0.25 true]] sent)
         "the server hears where it's held, then where it's put down")
     (is (not (engine/carrying?)))))
+
+(deftest a-page-can-look-at-another-world
+  (engine/set-environments! {:canvas "home" :envs [{:id "home"} {:id "marsh"}]})
+  (engine/look-at! nil)
+  (is (= "home" (engine/shown-env)))
+  (is (engine/station?))
+  (engine/look-at! "marsh")
+  (is (= "marsh" (engine/shown-env)))
+  (is (not (engine/station?)))
+  (engine/look-at! "home")
+  (is (nil? @engine/!looking) "looking at the canvas's world follows the canvas again")
+  (engine/set-environments! {:canvas "marsh" :envs [{:id "home"} {:id "marsh"}]})
+  (is (= "marsh" (engine/shown-env))))
