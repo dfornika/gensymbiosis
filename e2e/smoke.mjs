@@ -43,7 +43,7 @@ try {
   await page.getByText('● live').waitFor({ timeout: 45000 });
   check(true, 'page loads and the change feed is live');
 
-  // The canvas page: the known-good program runs, draws, and can be rewritten.
+  // The canvas page: motes, portals and the server's robots, in compiled code.
   const drawn = () => page.evaluate(() => gensymbiosis.ui.page.stage.debug().shapes);
   const waitDrawn = (pred, what) =>
     page.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug().shapes)`, null, { timeout: 15000 })
@@ -54,8 +54,7 @@ try {
       .then(() => check(true, what));
   const knownGood = (w) => w.portals === 2 && (w.motes - w.organisms) >= 80 && (w.motes - w.organisms) <= 100 && w.shapes > 150;
   await page.locator('[data-testid=stage] canvas').waitFor({ timeout: 15000 });
-  await worldIn(page, knownGood, 'the known-good program draws its two portals and about 90 motes');
-  check((await page.getByRole('slider', { name: 'Motes' }).inputValue()) === '90', 'its sliders come from the program');
+  await worldIn(page, knownGood, 'the canvas draws its two portals and about 90 motes');
 
   {
     // Somewhere with no robot under it (a click on a robot opens its profile).
@@ -70,26 +69,6 @@ try {
     await page.locator('[data-testid=stage] canvas').click({ position: { x: spot[0] * box.width, y: spot[1] * box.height } });
   }
   await worldIn(page, (w) => w.motes > 96, 'a click on the canvas throws a burst of motes');
-
-  await page.getByRole('button', { name: 'Code', exact: true }).click();
-  await page.getByRole('tab', { name: 'draw', exact: true }).click();
-  const code = page.locator('.cm-content');
-  await code.click();
-  await page.keyboard.press('ControlOrMeta+A');
-  await page.keyboard.type('(defn draw [db {:keys [width height]}] [{:shape :rect :x 0 :y 0 :w width :h height :color 0x224466}])');
-  await page.keyboard.press('ControlOrMeta+Enter');
-  await waitDrawn((n) => n === 1, 'new code in the code view runs at once');
-
-  await code.click();
-  await page.keyboard.press('ControlOrMeta+A');
-  await page.keyboard.type('(defn draw [db frame] (throw (ex-info "boom" {})))');
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await page.getByRole('alert').getByText(/boom/).waitFor({ timeout: 15000 });
-  await waitDrawn((n) => n === 1, 'code that throws shows its error and the last good code keeps running');
-
-  await page.getByRole('button', { name: 'Reset', exact: true }).click();
-  await worldIn(page, knownGood, 'Reset goes back to the known-good program');
-  check((await page.getByRole('alert').count()) === 0, 'and clears the error');
 
   await page.getByRole('tab', { name: 'Workbench' }).click();
 
@@ -210,75 +189,12 @@ try {
   check((await envMap(page).count()) === 0, 'the Environments button hides the panel');
   await page.getByRole('button', { name: 'Environments', exact: true }).click();
   await envMap(page).waitFor({ timeout: 5000 });
-  const slider = (p, label) => p.getByRole('slider', { name: label });
-  const sliderIs = async (p, label, pred, what) => {
-    for (let i = 0; i < 60; i++) {
-      if (pred(await slider(p, label).inputValue())) return check(true, what);
-      await p.waitForTimeout(250);
-    }
-    check(false, `${what} (${label} is ${await slider(p, label).inputValue()})`);
-  };
-
-  await page.getByRole('tab', { name: 'server', exact: true }).click();
-  const serverCode = page.locator('.server-pane .cm-content');
-  const console_ = page.getByRole('log', { name: 'Console' });
-  await serverCode.click();
-  await page.keyboard.press('ControlOrMeta+A');
-  await page.keyboard.type('(+ 1 2)');
-  await page.keyboard.press('ControlOrMeta+Enter');
-  await console_.locator('.entry.value pre', { hasText: /^3$/ }).waitFor({ timeout: 15000 });
-  check(true, 'code typed in the server tab runs on the server');
-
-  // One form at a time, as CIDER does.
-  await serverCode.click();
-  await page.keyboard.press('ControlOrMeta+A');
-  await page.keyboard.type('(+ 1 4)\n(* 6 7)\n(inc 99)');
-  await page.keyboard.press('ControlOrMeta+Enter');
-  await console_.locator('.entry.value pre', { hasText: /^100$/ }).waitFor({ timeout: 15000 });
-  check(true, 'Ctrl/Cmd-Enter sends the form at the cursor');
-  await page.keyboard.press('ControlOrMeta+Home');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ControlOrMeta+Enter');
-  await console_.locator('.entry.value pre', { hasText: /^5$/ }).waitFor({ timeout: 15000 });
-  check(true, 'and only that form, wherever the cursor is in it');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('End');
-  await page.keyboard.press('Control+c');
-  await page.keyboard.press('Control+e');
-  await console_.locator('.entry.value pre', { hasText: /^42$/ }).waitFor({ timeout: 15000 });
-  check(true, 'C-c C-e sends the form before the cursor');
-
-  await page.getByRole('button', { name: 'Help', exact: true }).click();
-  await console_.locator('.entry', { hasText: 'census' }).first().waitFor({ timeout: 15000 });
-  check(true, 'Help lists the server helpers');
-  const helpLines = (await console_.locator('.entry.value pre', { hasText: 'census' }).last().innerText()).split('\n').length;
-  check(helpLines > 20, `and pretty-prints them, one to a line (${helpLines} lines)`);
-
-  await serverCode.click();
-  await page.keyboard.press('ControlOrMeta+A');
-  await page.keyboard.type('(page-eval! "(page/set-setting! :hue 330)")');
-  await page.getByRole('button', { name: 'Send to server' }).click();
-  await sliderIs(page, 'Hue', (v) => v === '330', 'the server sends code back, and this page runs it');
-  await sliderIs(watcher, 'Hue', (v) => v === '330', 'and so does every other open page');
-
-  await page.getByLabel('Examples').selectOption({ label: 'Echo: a feedback loop' });
-  await page.getByRole('button', { name: 'Send to server' }).click();
-  await sliderIs(page, 'Motes', (v) => v !== '90', 'the echo loop goes round: the page reports, the server answers');
-
-  await page.getByRole('tab', { name: 'draw', exact: true }).click();
-  await code.click();
-  await page.keyboard.press('ControlOrMeta+A');
-  await page.keyboard.type('(defn draw [db {:keys [width height]}] [{:shape :rect :x 0 :y 0 :w width :h height :color 0x442266}])');
-  await page.keyboard.press('ControlOrMeta+Enter');
-  await shapesIn(page, (n) => n === 1, 'an edit with the token runs here');
-  await shapesIn(watcher, (n) => n === 1, 'and reaches the other page');
-
   // Portals. Motes that drift into a ring go to the server and come back out.
   await worldIn(page, (w) => w.thrown > 0, 'motes fall into portals on their own', 45000);
   await worldIn(page, (w) => w.emerged > 0, 'and come back out of them, through the server', 30000);
   await worldIn(watcher, (w) => w.emerged > 0, 'in every open page');
-  // Hosts and viruses from the server's world come out of portals too.
-  await worldIn(page, (w) => w.organisms > 0, "hosts and viruses come out of portals from the server's world", 45000);
+  // Viruses from the server's world come out of portals too.
+  await worldIn(page, (w) => w.organisms > 0, "viruses come out of portals from the server's world", 45000);
   await worldIn(watcher, (w) => w.census, "and the server's census reaches the pages, for the chart");
   // Clicking a robot opens its profile card, with a name from its genome.
   await worldIn(page, (w) => w.robots.length > 0, 'robots are on the canvas', 60000);
@@ -313,28 +229,6 @@ try {
     await card.waitFor({ state: 'hidden', timeout: 5000 });
     check(true, 'Escape closes the profile');
   }
-  await page.waitForTimeout(3000);
-  for (const [name, p] of [['this page', page], ['the other page', watcher]]) {
-    const cellErrors = await p.evaluate(() => Array.from(gensymbiosis.ui.page.stage.debug().errors));
-    check(cellErrors.length === 0, `and run there without errors on ${name}${cellErrors.length ? ': ' + cellErrors.join(' | ') : ''}`);
-  }
-
-  await page.getByRole('tab', { name: 'portal list', exact: true }).click();
-  await page.getByLabel('Portal kind').selectOption('split');
-  await page.getByRole('button', { name: 'Add portal' }).click();
-  await worldIn(page, (w) => w.portals === 3, 'Add portal puts a new portal on the canvas');
-  await worldIn(watcher, (w) => w.portals === 3, 'and on the other page');
-  await page.getByLabel('p1 leads to').selectOption('p3');
-  let linked = false;
-  for (let i = 0; i < 30 && !linked; i++) {
-    const { portals } = await (await fetch(`${base}/api/portals`, { headers: { accept: 'application/json' } })).json();
-    linked = portals.includes(':to "p3"') && (await page.getByLabel('p1 leads to').inputValue()) === 'p3';
-    if (!linked) await page.waitForTimeout(500);
-  }
-  check(linked, 'one portal can lead into another');
-  await page.getByRole('button', { name: 'Remove p3' }).click();
-  await worldIn(watcher, (w) => w.portals === 2, 'and portals can be removed');
-
   // Drag p1's ring across the canvas; the other page sees it move.
   const canvas = page.locator('[data-testid=stage] canvas');
   const box = await canvas.boundingBox();
@@ -354,12 +248,6 @@ try {
   await page.mouse.up();
   await worldIn(watcher, (w) => Math.abs(w.where.p1[0] - 0.5) < 0.05, 'dragging a portal moves it in every page');
 
-  await page.getByRole('button', { name: 'Reset', exact: true }).click();
-  await worldIn(page, knownGood, 'Reset puts this page back');
-  await worldIn(watcher, (w) => w.portals === 2 && w.shapes > 150 && Math.abs(w.where.p1[0] - 0.22) < 0.01, 'and the other page, portals too');
-  await sliderIs(watcher, 'Motes', (v) => v === '90', 'and the echo loop has stopped');
-  await page.waitForTimeout(2500);
-  await sliderIs(page, 'Motes', (v) => v === '90', 'and stays stopped');
 
   // The lab: pull organisms, put one on the bench, run the sandbox.
   await page.getByRole('tab', { name: 'Lab' }).click();
