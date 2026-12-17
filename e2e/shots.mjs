@@ -79,8 +79,7 @@ try {
   try {
     await page.getByTestId('build-open').click();
     await page.getByTestId('build-energy').waitFor({ timeout: 3000 });
-    // Tap the middle of the canvas with the turret picked, then a wall
-    // beside it.
+    // Tap open ground with the turret picked, then a wall beside it.
     const tap = async (fx, fy) => page.evaluate(([fx, fy]) => {
       const canvas = document.querySelector('[data-testid="stage"] canvas');
       const r = canvas.getBoundingClientRect();
@@ -89,11 +88,18 @@ try {
       canvas.dispatchEvent(ev('pointerdown', 1));
       canvas.dispatchEvent(ev('pointerup', 0));
     }, [fx, fy]);
-    await tap(0.45, 0.5);
+    // Open ground on the floor, away from the gates and robots.
+    const floor = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().screen.floor);
+    const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.12;
+    const spot = floor.find((p) => floor.some((q) => q !== p && Math.abs(q[1] - p[1]) < 0.01 && q[0] > p[0] && near(p, q))) || floor[0] || [0.3, 0.6];
+    const beside = floor.find((q) => q !== spot && Math.abs(q[1] - spot[1]) < 0.01 && q[0] > spot[0] && near(spot, q)) || [spot[0] + 0.05, spot[1]];
+    await tap(spot[0], spot[1]);
     await page.waitForTimeout(800);
+    console.log(`turret at ${spot}: ${await page.getByTestId('build-said').textContent().catch(() => '?')}`);
     await page.locator('[data-tool="wall"]').click();
-    await tap(0.52, 0.5);
+    await tap(beside[0], beside[1]);
     await page.waitForTimeout(1500);
+    console.log(`wall at ${beside}: ${await page.getByTestId('build-said').textContent().catch(() => '?')}`);
     await shot('01g-building', 'building a turret and a wall on your own world');
     await page.getByTestId('build-done').click();
   } catch (e) {
