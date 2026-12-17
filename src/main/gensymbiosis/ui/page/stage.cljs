@@ -109,6 +109,25 @@
           sy (/ (+ oy (* zoom y wh)) h)]
       (when (and (< 0.02 sx 0.98) (< 0.02 sy 0.98)) [sx sy]))))
 
+(declare ->world)
+
+(defn- open-floor
+  "For the browser tests: spots on screen (fractions of the canvas) where
+  the ground is open, on the floor and away from the gates and robots,
+  good for a tap that builds."
+  []
+  (when-let [[w h] (size)]
+    (let [robots (battlefield/positions)
+          gates  (vals (:gates @battlefield/!field))]
+      (vec (for [sy (range 0.15 0.9 0.05) sx (range 0.1 0.8 0.05)
+                 :let [{:keys [x y width height]} (->world [(* sx w) (* sy h)])
+                       fx (/ x width) fy (/ y height)]
+                 :when (and (< 0.05 fx 0.95) (< 0.05 fy 0.95)
+                            (or (not (engine/station?)) (station/walkable? fx fy))
+                            (every? (fn [[gx gy]] (> (js/Math.hypot (- gx fx) (- gy fy)) 0.1)) gates)
+                            (every? (fn [[_ rx ry]] (> (js/Math.hypot (- rx fx) (- ry fy)) 0.05)) robots))]
+             [sx sy])))))
+
 (defn ^:export debug
   "For the browser tests: what the last frame drew, and what's in the
   world. Positions in the world run from 0 to 1 across it; under :screen
@@ -121,7 +140,8 @@
                     ;; (nil when this page plays no side).
                     :fog (when-let [f (:fog @battlefield/!field)]
                            {:dark (count (filter #{"4"} f)) :cells (count f)})
-                    :screen {:robots (vec (keep on-screen (:robots c)))}))))
+                    :screen {:robots (vec (keep on-screen (:robots c)))
+                             :floor  (open-floor)}))))
 
 (def max-shapes 5000)
 

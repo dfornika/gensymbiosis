@@ -326,4 +326,5 @@ main.monitor { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
 .squad-bar button.quiet { background: rgba(10,10,20,.65); color: #dfe3ff; border-color: rgba(255,255,255,.18); min-height: 2.4rem; padding: .3rem .7rem; backdrop-filter: blur(4px); }
 .squad-bar button[aria-pressed="true"] { border-color: #fff6a0; color: #fff6a0; }
 .squad-bar .count { background: rgba(255,246,160,.15); color: #fff6a0; padding: .35rem .6rem; border-radius: .4rem; font-weight: 600; }
+.squad-bar .muted-light { color: #c8cce0; }
 .squad-bar .hint { font-size: .8rem; background: rgba(10,10,20,.45); padding: .15rem .4rem; border-radius: .3rem; }
