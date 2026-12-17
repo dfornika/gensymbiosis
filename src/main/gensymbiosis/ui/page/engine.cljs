@@ -238,6 +238,18 @@
 ;; ---------------------------------------------------------------------------
 ;; Drawing
 
+(defn floor-sprite
+  "Environment `env`'s floor as a sprite shape covering a world `width` by
+  `height` drawn at `pixel` CSS pixels a canvas pixel. The floor's picture
+  has a largest size (sprites/backdrop), so on a big world it is
+  stretched to cover it all: the station's walls have to land where the
+  server's are (gensymbiosis.life.station)."
+  [env width height pixel]
+  (let [sprite (art/backdrop-of env (js/Math.ceil (/ width pixel)) (js/Math.ceil (/ height pixel)))]
+    {:shape :sprite :layer :back :x 0 :y 0
+     :scale (/ width pixel (:w sprite)) :scale-y (/ height pixel (:h sprite))
+     :sprite sprite}))
+
 (defn- draw-floor
   "The environment's floor (in pixel mode) and its food bloom, if any."
   [width height pixel]
@@ -245,8 +257,7 @@
         pic  (some #(when (= env (:id %)) (:bloom %)) (:envs @!environments))]
     (cond-> []
       (> pixel 1)
-      (conj {:shape :sprite :layer :back :x 0 :y 0 :scale 1
-             :sprite (art/backdrop-of env (js/Math.ceil (/ width pixel)) (js/Math.ceil (/ height pixel)))})
+      (conj (floor-sprite env width height pixel))
       (string? pic)
       (conj {:shape :sprite :layer :back :x 0 :y 0 :alpha 0.35
              :scale (/ width 32 pixel) :sprite (art/bloom-of pic)}))))

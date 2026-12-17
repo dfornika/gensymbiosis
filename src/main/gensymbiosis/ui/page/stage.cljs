@@ -226,7 +226,7 @@
   [^js layer shapes px]
   (let [kids (.-children layer)
         seen (volatile! #{})]
-    (doseq [[i {:keys [sprite scale alpha glitch flip spring] x0 :x y0 :y}] (map-indexed vector shapes)]
+    (doseq [[i {:keys [sprite scale scale-y alpha glitch flip spring] x0 :x y0 :y}] (map-indexed vector shapes)]
       (let [^js s (or (aget kids i)
                       (let [s (pixi/Sprite.)] (.addChild layer s) s))
             scale (* px (max 0.25 (num scale 1)))
@@ -240,7 +240,7 @@
         (set! (.-visible s) true)
         (set! (.-x s) (+ jitter (snap (num x 0))))
         (set! (.-y s) (snap (num y 0)))
-        (.set (.-scale s) (if flip (- scale) scale) scale)
+        (.set (.-scale s) (if flip (- scale) scale) (if (number? scale-y) (* px scale-y) scale))
         (.set (.-anchor s) (if flip 1 0) 0)
         (set! (.-alpha s) (num alpha 1))
         (set! (.-tint s) (if (and (number? glitch) (< (rand) (* 0.5 glitch))) 0xff66ff 0xffffff))))
