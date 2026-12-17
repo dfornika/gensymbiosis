@@ -325,9 +325,16 @@
   (let [{:keys [defs events seen-at-load live?]} (use-genome)
         [token set-token!]       (use-token)
         [view set-view-state!]   (uix/use-state #(or (.getItem js/localStorage view-key) "canvas"))
-        set-view!                (fn [v]
-                                   (.setItem js/localStorage view-key v)
-                                   (set-view-state! v))]
+        set-view!                (uix/use-callback (fn [v]
+                                                     (.setItem js/localStorage view-key v)
+                                                     (set-view-state! v))
+                                                   [])]
+    (uix/use-effect
+     (fn []
+       ;; "Study in the Lab" on a robot's card opens the Lab.
+       (add-watch lab/!study ::study (fn [_ _ _ o] (when o (set-view! "lab"))))
+       #(remove-watch lab/!study ::study))
+     [set-view!])
     ($ :<>
        ($ header-bar {:live? live? :token token :set-token! set-token! :view view :set-view! set-view!})
        (case (if (and (mode/public?) (= view "workbench")) "canvas" view)

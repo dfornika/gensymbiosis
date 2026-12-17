@@ -94,6 +94,13 @@
                            :sick   (count (filter #(= :I (flag-state %)) (take-nth 4 (drop 3 flat))))})
     nil))
 
+;; Gene cards the server sent, by robot id (gensymbiosis.world/gene-card),
+;; for the profile card. A few at most: the last ones asked for.
+(defonce !cards (atom {}))
+
+(defn set-card! [id card]
+  (swap! !cards (fn [cs] (into {} (take-last 4 (assoc (dissoc cs id) id card))))))
+
 (defn reset-field!
   "Forget the robots (the canvas switched to another world)."
   []

@@ -918,6 +918,9 @@
                                  (assoc :genome (dna/splice g (:genome virus) at))
                                  (assoc :state :I
                                         :infection {:virus (:id virus) :genes (:genome virus)
+                                                    ;; Where its bytes went in, for the
+                                                    ;; robot's card (`gene-card`).
+                                                    :at at :len (count (:genome virus))
                                                     :macros (:macros virus)
                                                     :integrase? (get-in virus [:traits :integrase?])
                                                     :since (:tick s) :virus-hue (:hue virus)}))))))
@@ -1223,6 +1226,76 @@
     (when (zero? (mod (:frame s) events-every))
       (swap! state battle/clear-events))
     nil))
+
+(def part-roles
+  "What each body part is for, on a robot's card."
+  {:dish :weapon :arm :weapon :panel :armour :tank :armour
+   :wheel :moving :legs :moving :tread :moving :antenna :sensing})
+
+(defn- gene-role [proteins]
+  (let [parts (keep #(when (and (seq? %) (= 'part (first %))) (second %)) proteins)
+        ops   (set (keep #(when (seq? %) (first %)) proteins))]
+    (cond
+      (seq parts)                         (get part-roles (first parts) :body)
+      (ops 'program)                      :program
+      (some ops ['receptor 'coat])        :surface
+      (some ops ['signature 'fidelity])   :immune
+      (ops 'timed)                        :clock
+      :else                               :metabolism)))
+
+(defn- short-protein [p]
+  (if (seq? p)
+    (let [[op & args] p]
+      (case op
+        part      (name (first args))
+        program   (str "program of " (count args))
+        timed     "timed gene"
+        (str op)))
+    (str p)))
+
+(defn gene-card
+  "Robot `id` of world state `s`, gene by gene, for its card on the
+  canvas: each gene's place in the genome, what it makes and what that's
+  for, whether it's on (timed genes switch on and off), and whether a
+  virus has written itself into it; what weapons it has, and which a virus
+  took away. Nil if there's no such robot."
+  [s id]
+  (when-let [h (get-in s [:hosts id])]
+    (let [g      (vec (:genome h))
+          ms     (organism-macros s h)
+          read   (fn [bytes] (binding [dna/*code* (code s)] (dna/proteins bytes ms)))
+          {:keys [at len]} (when (= :I (:state h)) (:infection h))
+          inside (fn [[a b]] (and at (< a (+ at len)) (< at b)))
+          ;; Timed genes count in order, so this gene's switch is its place
+          ;; among them.
+          timers (volatile! -1)
+          genes  (vec (for [[a b :as span] (dna/orfs g ms)
+                            :let [ps     (read (subvec g a (min b (count g))))
+                                  timed? (some timed? ps)
+                                  t      (when timed? (vswap! timers inc))]]
+                        {:at a :to b
+                         :makes (vec (distinct (map short-protein (take 4 ps))))
+                         :role (gene-role (if timed? (mapcat #(if (timed? %) (drop 3 %) [%]) ps) ps))
+                         :on (if timed? (contains? (or (:expressing h) #{}) t) true)
+                         :virus (boolean (inside span))}))
+          parts  (frequencies (get-in h [:traits :parts]))
+          before (when (and at len (<= (+ at len) (count g)))
+                   (frequencies (:parts (dna/traits (read (into (subvec g 0 at) (subvec g (+ at len))))))))
+          lost   (when before
+                   (into {} (for [k [:dish :arm]
+                                  :let [n (- (get before k 0) (get parts k 0))]
+                                  :when (pos? n)]
+                              [k n])))]
+      {:id id :length (count g) :genes genes
+       :virus (when at {:at at :len len :hue (get-in h [:infection :virus-hue])})
+       :weapons {:lasers (get parts :dish 0) :claws (get parts :arm 0)}
+       :lost (or lost {})
+       :parts (get-in h [:traits :parts])})))
+
+(defn card
+  "The gene card of robot `id` in world `w` (see `gene-card`)."
+  [w id]
+  (gene-card (state w) id))
 
 (defn carry!
   "Robot `id` picked up on a page and held at x, y (0-1), or with

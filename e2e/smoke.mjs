@@ -213,7 +213,7 @@ try {
       console.log('robot click debug', JSON.stringify(d), JSON.stringify(box));
     }
     check(await card.isVisible(), 'clicking a robot opens its profile');
-    const name = await card.getByRole('heading').textContent();
+    const name = await card.getByRole('heading', { level: 2 }).textContent();
     check(/^[A-Z][a-z]+$/.test(name), `and it has a name (${name})`);
     await card.getByRole('button', { name: 'Rename' }).click();
     await card.getByLabel('New name').fill('Biscuit');
@@ -225,6 +225,13 @@ try {
     check(await card.locator('img.squish').count() === 1, 'poking the portrait squishes it');
     const thought = (await card.getByTestId('profile-thought').textContent()) || '';
     check(thought.length > 4 && !thought.includes('#'), `it says what it's thinking: ${thought}`);
+    // Its genes come from the server: a weapons line, unless it died first.
+    check(await card.getByTestId('profile-genes').isVisible(), 'the card has a genes section');
+    const weapons = card.getByTestId('profile-weapons');
+    const gone = card.getByText('It has left the canvas.');
+    await weapons.or(gone).first().waitFor({ timeout: 10000 }).catch(() => {});
+    check(await weapons.isVisible() || await gone.isVisible(),
+          `the server sends its gene card: ${await weapons.isVisible() ? await weapons.textContent() : 'it left first'}`);
     await page.keyboard.press('Escape');
     await card.waitFor({ state: 'hidden', timeout: 5000 });
     check(true, 'Escape closes the profile');
