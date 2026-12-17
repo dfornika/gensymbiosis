@@ -21,6 +21,13 @@ canvas shows. The home station is half as big again as a planet each way
 (`gensymbiosis.life.station/size`), with nine rooms; robots there move and
 fight at the same pace as anywhere, so it takes them longer to cross.
 
+Each player plays for one side: the faction of one world (the station or a
+planet), picked the first time the canvas opens and changed with the
+"You:" button in the toolbar (`gensymbiosis.sides`). Friends can share a
+side; the picker marks the one with the fewest players. Signed in, the
+side is kept with the account; on a server without sign-in, the browser
+keeps a made-up id and the server remembers its side until a restart.
+
 The canvas used to run an editable program (SCI over DataScript, with a
 code view); that's gone from the page, so the canvas runs much faster. A
 render error anywhere on the page lands in an error boundary with a way

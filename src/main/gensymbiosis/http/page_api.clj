@@ -31,6 +31,13 @@
     {\"type\": \"card\", \"id\": \"h12\"}
         asks for that robot's gene card (gensymbiosis.world/gene-card); the
         answer is {\"type\": \"card\", \"id\": \"h12\", \"card\": EDN, nil if it's gone}
+    {\"type\": \"hello\", \"player\": \"id\"}
+        who this page is, on a server without sign-in (signed in, the
+        account is the player)
+    {\"type\": \"side\", \"pick\": \"marsh\"}
+        play for that world's faction (gensymbiosis.sides); every page is
+        told {\"type\": \"side\", \"side\", \"can\", \"sides\": [{\"id\", \"players\"}], \"suggest\"}
+        on connect and whenever anyone changes side
   and, with the token first:
     {\"type\": \"auth\", \"token\": \"...\"}
     {\"type\": \"eval\", \"id\": n, \"code\": \"...\"}   Clojure for the server to eval
@@ -53,6 +60,7 @@
             [gensymbiosis.playground :as playground]
             [gensymbiosis.portals :as portals]
             [gensymbiosis.environments :as envs]
+            [gensymbiosis.sides :as sides]
             [gensymbiosis.surveillance :as surveillance]
             [gensymbiosis.world :as world]
             [muuntaja.core :as m]
@@ -124,10 +132,24 @@
                                   (if (= second now) (update r :n inc) {:second now :n 1})))]
     (> n max-messages-per-second)))
 
+(defn side-message
+  "Which side `player` is on, and how many players each side has."
+  [sd es player]
+  (let [offer (sides/choices (some-> es envs/ids))
+        n     (sides/counts sd)]
+    {:type    "side"
+     :side    (when player (sides/side-of sd player))
+     :can     (boolean player)
+     :sides   (mapv (fn [id] {:id id :players (get n id 0)}) offer)
+     :suggest (sides/suggest sd offer)}))
+
 (defn ws-listener
-  "A Ring WebSocket listener for one page."
-  [pg ps es {:keys [enabled? token]}]
+  "A Ring WebSocket listener for one page. `sub` is the signed-in
+  account's, if any."
+  [pg ps es sd sub {:keys [enabled? token]}]
   (let [authed?  (atom false)
+        player   (atom (when sd (sides/who sd {:sub sub})))
+        tell-side! (fn [socket] (when sd (send-json! socket (side-message sd es @player))))
         watching (atom nil)
         rate     (atom {:second 0 :n 0})
         warned   (atom 0)
@@ -142,6 +164,9 @@
          (send-json! socket (program-message (page/program pg)))
          (when ps (send-json! socket (portals-message ps)))
          (when es (send-json! socket (outgoing {:kind :environments :view (surveillance/through-fog es (envs/view es))})))
+         (when sd
+           (tell-side! socket)
+           (sides/watch! sd socket #(tell-side! socket)))
          (a/go-loop []
            (let [[msg port] (a/alts! [ch (a/timeout ping-ms)])]
              (if (= port ch)
@@ -244,6 +269,20 @@
                             c (when (and w (string? (:id msg))) (world/card w (:id msg)))]
                         (send-json! socket {:type "card" :id (:id msg) :card (pr-str c)}))))
 
+           "hello"
+           (limited (fn []
+                      (when (and sd (nil? @player))
+                        (when-let [p (sides/who sd {:guest (:player msg)})]
+                          (reset! player p)
+                          (tell-side! socket)))))
+
+           "side"
+           (limited (fn []
+                      (if-not sd
+                        (refuse "no sides on this server")
+                        (let [r (sides/pick! sd @player (:pick msg) (sides/choices (some-> es envs/ids)))]
+                          (when (:error r) (refuse (:error r)))))))
+
            "portal-add"
            (gated (fn []
                     (if (string? (:portal msg))
@@ -272,17 +311,18 @@
                       (refuse "no environments on this server")
                       (answer (envs/set-canvas! es (:env msg))))))
 
-           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, view, card, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
+           (refuse "expected a JSON object with type auth, eval, program, report, reset, through, carry, view, card, hello, side, portal-add, portal-remove, portal-update, portals-auto or canvas"))))
 
      :on-close
-     (fn [_ _ _]
-       (some->> @watching (page/unwatch! pg)))
+     (fn [socket _ _]
+       (some->> @watching (page/unwatch! pg))
+       (some-> sd (sides/unwatch! socket)))
 
      :on-error
      (fn [_ e]
        (log/debug e "page websocket error"))}))
 
-(defn routes [{:keys [config page portals environments] w :world}]
+(defn routes [{:keys [config page portals environments] w :world sd :sides}]
   (let [gate (evolve-api/wrap-writes (:evolve config))
         allowed-origins (mcp-api/parse-origins (get-in config [:http :allowed-origins]))]
     [["/api/page"
@@ -339,5 +379,7 @@
        :middleware [[mcp-api/wrap-local-origin allowed-origins]]
        :get {:handler (fn [request]
                         (if (ws/upgrade-request? request)
-                          {::ws/listener (ws-listener page portals environments (:evolve config))}
+                          {::ws/listener (ws-listener page portals environments sd
+                                                      (get-in request [:session :sub])
+                                                      (:evolve config))}
                           {:status 400 :body {:error "expected a WebSocket upgrade"}}))}}]]))

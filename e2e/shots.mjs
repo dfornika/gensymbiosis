@@ -43,6 +43,14 @@ try {
   const pick = (id) => envMap.locator(`[data-env="${id}"]`).click();
 
   await page.goto(`${base}/ui/`);
+  try {
+    await page.getByTestId('side-picker').waitFor({ timeout: 15000 });
+    await page.waitForTimeout(1500);
+    await shot('00-pick-a-side', 'a new player picks the world whose robots they command');
+    await page.getByTestId('side-picker').locator('[data-env="home"]').click();
+  } catch (e) {
+    console.log(`side picker shot failed: ${e.message.split('\n')[0]}`);
+  }
   await page.getByRole('tab', { name: 'Workbench' }).click();
   await page.getByLabel('Token', { exact: true }).fill(token);
   await page.getByRole('status', { name: 'Token status' }).getByText(/accepted/).waitFor({ timeout: 15000 });
@@ -349,8 +357,11 @@ try {
     };
     await phone.goto(`${base}/ui/`);
     await phone.locator('[data-testid=stage] canvas').waitFor({ timeout: 20000 });
+    await phone.getByTestId('side-picker').waitFor({ timeout: 15000 });
+    await snap('13a-phone-pick-side', 'a phone: picking a side');
+    await phone.getByTestId('side-picker').locator('[data-env="dunes"]').click();
     await phone.waitForTimeout(8000);
-    await snap('13-phone-canvas', 'a phone, 390 by 844: the canvas page as it opens');
+    await snap('13-phone-canvas', 'a phone, 390 by 844: on the Dunes side, watching the dunes');
     const box = await phone.locator('[data-testid=stage] canvas').boundingBox();
     const cdp = await ctx.newCDPSession(phone);
     const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
