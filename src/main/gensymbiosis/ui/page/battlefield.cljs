@@ -12,6 +12,7 @@
   (:require ["pixi.js" :as pixi]
             [cljs.reader]
             [gensymbiosis.life.sprites :as sprites]
+            [gensymbiosis.ui.page.sound :as sound]
             [gensymbiosis.ui.page.textures :as textures]))
 
 ;; {:robots {id {:x0 :y0 :x1 :y1 :flags}} :looks {id look} :at ms
@@ -84,6 +85,10 @@
                                                                               {:x (/ x 1000) :y (/ y 1000) :hue hue :fi fi
                                                                                :born t :seed (rand)})))
                                                                 (as-vec (get m "wrecks"))))))))))
+    (sound/battle-sounds! {:shots  (count (as-vec (get m "shots")))
+                           :wrecks (count (as-vec (get m "wrecks")))
+                           :robots (quot (count flat) 4)
+                           :sick   (count (filter #(= :I (flag-state %)) (take-nth 4 (drop 3 flat))))})
     nil))
 
 (defn reset-field!

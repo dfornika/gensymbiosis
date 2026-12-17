@@ -5,10 +5,14 @@ factions, lasers, sparks and wrecks, from `gensymbiosis.battle`), with the
 canvas's own motes and the server's portals around them. It's all compiled
 ClojureScript (`gensymbiosis.ui.page.engine` and
 `gensymbiosis.ui.page.battlefield`); PixiJS draws it, and Tone.js plays
-the notes once you press Sound on. The world the canvas shows makes a few
-sounds of its own too: a falling chord at nightfall, a rising one at dawn,
-a run of high notes when it learns a word in its dreams, and a low note
-when many robots fall ill at once.
+its sounds once you press Sound on: laser zaps, a thump and a hiss when a
+robot is wrecked, a chirp now and then, and a cough from a sick robot.
+Each kind has a budget a second (`gensymbiosis.ui.page.sound/budgets`), so
+a big battle stays a crackle rather than a roar. The world the canvas shows
+makes a few sounds of its own too: a falling chord at nightfall, a rising
+one at dawn, a run of high notes when it learns a word in its dreams, and a
+low note when many robots fall ill at once. The motes no longer sing when
+they bounce.
 
 The canvas used to run an editable program (SCI over DataScript, with a
 code view); that's gone from the page, so the canvas runs much faster. A
