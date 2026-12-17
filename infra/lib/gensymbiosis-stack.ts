@@ -190,10 +190,16 @@ export class GensymbiosisStack extends cdk.Stack {
       },
     });
 
+    // The PRIMARY half of a Route 53 failover pair. It counts as healthy only
+    // while the load balancer has a healthy task; otherwise Route 53 answers
+    // with the SECONDARY record, the placeholder page (placeholder-stack.ts),
+    // if it's deployed. On its own it works like a plain record.
     new route53.ARecord(this, 'AliasRecord', {
       zone,
       recordName: props.domainName,
-      target: route53.RecordTarget.fromAlias(new targets.LoadBalancerTarget(alb)),
+      target: route53.RecordTarget.fromAlias(new targets.LoadBalancerTarget(alb, { evaluateTargetHealth: true })),
+      failover: route53.Failover.PRIMARY,
+      setIdentifier: 'app',
     });
 
     new cdk.CfnOutput(this, 'Url', { value: `https://${props.domainName}` });

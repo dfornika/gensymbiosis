@@ -7,13 +7,17 @@ way of giving it that.
 
 ## What it makes
 
-One stack, `Gensymbiosis`:
+Two stacks: `Gensymbiosis`, the app, and `GensymbiosisPlaceholder`, a static
+page for the same domain while the app is down (see below).
+
+`Gensymbiosis`:
 
 - **VPC** with two public subnets and **no NAT gateway**. The task has a
   public IP for pulling the image and reaching Google, Secrets Manager and
   CloudWatch; its security group only lets the load balancer in.
 - **ACM certificate** for the domain, validated through your existing Route 53
-  hosted zone, and an **alias A record** to the load balancer.
+  hosted zone, and an **alias A record** to the load balancer: the primary
+  half of a failover pair, healthy while the load balancer has a healthy task.
 - **Application Load Balancer**: HTTPS on 443, HTTP on 80 redirects to it,
   idle timeout 5 minutes so quiet WebSockets stay open. Target group checks
   `GET /health` on port 8080.
@@ -31,7 +35,25 @@ One stack, `Gensymbiosis`:
 The image is built locally by `cdk deploy` (Docker must be running) and pushed
 to the CDK bootstrap ECR repository.
 
-Roughly $50 a month while it runs (ca-central-1 prices, light traffic): about
+### The placeholder
+
+`GensymbiosisPlaceholder` serves [`placeholder/index.html`](placeholder/index.html)
+from a private S3 bucket through CloudFront, with its own certificate. Its
+alias record is the secondary half of the failover pair, so Route 53 sends
+people to the app while it's healthy and to the placeholder when it isn't:
+while it's stopped, being deployed or destroyed. Nothing switches by hand.
+Any path other than `/` gets the page with a 503, so `/health` never looks up.
+It always lives in us-east-1, whatever region the app is in, because
+CloudFront only takes certificates from there; bootstrap that region too.
+It costs cents a month (CloudFront's free tier covers light traffic).
+
+The failover pair is A records only: neither the load balancer nor the
+distribution has IPv6, so IPv6 clients can't be sent to the placeholder while
+the app is up.
+
+### Cost
+
+The app is roughly $50 a month while it runs (ca-central-1 prices, light traffic): about
 $20 Fargate, $20 load balancer, $11 for three public IPv4 addresses, $1 for
 the rest.
 
@@ -75,9 +97,15 @@ The account and region come from your AWS CLI credentials and profile
 ```sh
 cd infra
 npm ci
-npx cdk diff
-npx cdk deploy
+npx cdk diff --all
+npx cdk deploy GensymbiosisPlaceholder   # once; leave it up
+npx cdk deploy Gensymbiosis              # whenever you want the app up
 ```
+
+A stack deployed from before the failover pair existed has a plain A record;
+CloudFormation replaces it with the failover one, and Route 53 refuses to
+create it while the plain one is there. Destroy the app stack and deploy it
+again rather than updating it in place.
 
 CloudFormation can't make an empty secret, so the first deploy fills both
 secrets with random values. The session secret's is usable as it is (48
@@ -102,10 +130,11 @@ aws ecs update-service --force-new-deployment \
 ## Taking it down
 
 ```sh
-npx cdk destroy
+npx cdk destroy Gensymbiosis
 ```
 
-This deletes everything except the EFS file system with the accounts file.
+The placeholder takes over within a minute or so. This deletes everything
+in the app stack except the EFS file system with the accounts file.
 Find and delete that by hand when you no longer want it:
 
 ```sh
@@ -115,4 +144,9 @@ aws efs delete-file-system --file-system-id <id>
 ```
 
 Images pushed to the CDK bootstrap ECR repository also stay; prune old ones
-there now and then.
+there now and then. So do the DNS validation records ACM's certificates add to
+the hosted zone; they're free, and a later deploy for the same domain uses them
+again.
+
+`npx cdk destroy GensymbiosisPlaceholder` takes the placeholder down too, and
+the domain stops answering while the app is down.
