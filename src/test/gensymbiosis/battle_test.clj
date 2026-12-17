@@ -139,3 +139,29 @@
                (assoc-in [:params :max-age] 100000))
         s' (nth (iterate world/step s) 30)]
     (is (<= (count (:hosts s')) 26) "the 24 starters, no more than spawned, can't divide past 10")))
+
+(deftest a-robot-can-be-carried
+  (let [s  {:faction "marsh" :frame 5 :params {}
+            :hosts {"h1" {:id "h1" :faction "marsh" :pos [0.2 0.2] :vel [0.1 0.0] :hp 20}}}
+        s' (battle/carry s "h1" 0.6 0.7 false)]
+    (is (= [0.6 0.7] (get-in s' [:hosts "h1" :pos])) "it's where it's held")
+    (is (= [0.6 0.7] (get-in (battle/step s' (fn [s _ _] s)) [:hosts "h1" :pos]))
+        "and stays there while held")
+    (let [put (battle/carry s' "h1" 0.6 0.7 true)]
+      (is (not= [0.6 0.7] (get-in (battle/step (assoc-in put [:hosts "h1" :vel] [0.1 0.0]) (fn [s _ _] s))
+                                  [:hosts "h1" :pos]))
+          "put down, it walks again"))
+    (is (= s (battle/carry s "nobody" 0.5 0.5 false)) "an unknown robot changes nothing"))
+  (testing "on the station it can't be held over a wall"
+    (let [s {:faction "home" :frame 0 :params {}
+             :hosts {"h1" {:id "h1" :faction "home" :pos (station/centre [24 16]) :vel [0.0 0.0]}}}]
+      (is (= (get-in s [:hosts "h1" :pos])
+             (get-in (battle/carry s "h1" 0.01 0.01 false) [:hosts "h1" :pos]))))))
+
+(deftest a-robot-put-down-on-a-gate-goes-through
+  (let [s  {:faction "marsh" :frame 5 :params {} :gates ["home"]
+            :hosts {"h1" {:id "h1" :faction "marsh" :pos [0.5 0.5] :vel [0.0 0.0] :hp 20}}}
+        [gx gy] (battle/gate s "home")
+        s' (battle/carry s "h1" gx gy true)]
+    (is (= "home" (get-in s' [:hosts "h1" :exit])))
+    (is (= ["h1"] (map :id (:departures (battle/step s' (fn [s _ _] s))))) "and leaves")))

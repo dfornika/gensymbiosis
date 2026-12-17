@@ -282,6 +282,9 @@
       (engine/dragging?)
       (some-> (->world sp) engine/drag!)
 
+      (engine/carrying?)
+      (some-> (->world sp) engine/carry!)
+
       (and @!pinch (= 2 (count @!pointers)))
       (let [{:keys [dist mid]} (two-fingers @!pointers)
             {:keys [zoom]} @!view
@@ -301,6 +304,7 @@
   (swap! !pointers dissoc (.-pointerId e))
   (when (< (count @!pointers) 2) (reset! !pinch nil))
   (engine/drop!)
+  (engine/put-down!)
   (when-let [{:keys [from moved?]} @!press]
     (reset! !press nil)
     (when-not moved?

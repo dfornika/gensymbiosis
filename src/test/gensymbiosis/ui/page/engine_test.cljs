@@ -1,6 +1,7 @@
 (ns gensymbiosis.ui.page.engine-test
   "The canvas's own world: motes, portals, the floor, viruses passing through."
   (:require [cljs.test :refer [deftest is testing]]
+            [gensymbiosis.ui.page.battlefield :as battlefield]
             [gensymbiosis.ui.page.engine :as engine]))
 
 (def size {:width 800 :height 600 :dt 0.016})
@@ -9,7 +10,8 @@
   (let [sent (atom [])
         old  @engine/!link]
     (reset! engine/!link {:through       (fn [p ms] (swap! sent conj [:through p ms]) true)
-                          :portal-update (fn [id ch] (swap! sent conj [:update id ch]) true)})
+                          :portal-update (fn [id ch] (swap! sent conj [:update id ch]) true)
+                          :carry         (fn [id x y d] (swap! sent conj [:carry id x y d]))})
     (try (f) (finally (reset! engine/!link old)))
     @sent))
 
@@ -101,3 +103,18 @@
     (engine/set-environments! {:canvas "home" :envs [{:id "home"}]})
     (is (not-any? :layer (:shapes (engine/frame! size)))))
   (engine/set-environments! nil))
+
+(deftest a-robot-is-carried-and-put-down
+  (fresh!)
+  (battlefield/reset-field!)
+  (battlefield/receive! {"robots" [7 500 500 0] "looks" (pr-str [{:id "h7" :hue 10 :genome []}])
+                         "gates" "{}" "shots" [] "sparks" [] "wrecks" []})
+  (let [sent (with-link
+               (fn []
+                 (is (engine/pick-robot! {:x 400 :y 300 :width 800 :height 600}) "picked")
+                 (engine/carry! {:x 200 :y 150 :width 800 :height 600})
+                 (is (= [0.25 0.25] (battlefield/position "h7")) "it's drawn under the pointer")
+                 (engine/put-down!)))]
+    (is (= [[:carry "h7" 0.25 0.25 false] [:carry "h7" 0.25 0.25 true]] sent)
+        "the server hears where it's held, then where it's put down")
+    (is (not (engine/carrying?)))))

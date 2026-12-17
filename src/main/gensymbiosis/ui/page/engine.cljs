@@ -14,7 +14,8 @@
 
 ;; How the engine reaches the server; gensymbiosis.ui.page.wire fills it in:
 ;; {:through (fn [portal motes]) -> true if sent
-;;  :portal-update (fn [id changes]) -> true if sent}
+;;  :portal-update (fn [id changes]) -> true if sent
+;;  :carry (fn [id x y drop?])}
 (defonce !link (atom {}))
 
 (defn- link! [k & args]
@@ -428,13 +429,49 @@
   "How close to a robot's middle a click picks it, in pixels."
   24)
 
+;; A robot being carried: {:id :sent-at ms :moved? bool}.
+(defonce !carry (atom nil))
+
 (defn pick-robot!
-  "Open the profile of the server's robot at x, y, if there is one.
-  Returns true when a robot was picked."
+  "Open the profile of the server's robot at x, y, if there is one, and
+  take hold of it, so dragging carries it. Returns true when a robot was
+  picked."
   [at]
   (when-let [id (battlefield/pick at pick-radius)]
     (reset! !picked {:eid id})
+    (reset! !carry {:id id :sent-at 0 :moved? false})
     true))
+
+(defn carrying? [] (some? @!carry))
+
+(def carry-every-ms
+  "How often a carried robot's place goes to the server."
+  100)
+
+(defn carry!
+  "Pointer moved to x, y (world pixels) while holding a robot: it comes
+  along, here at once and on the server every carry-every-ms."
+  [{:keys [x y width height]}]
+  (when-let [{:keys [id sent-at]} @!carry]
+    (let [fx (max 0.02 (min 0.98 (/ x width)))
+          fy (max 0.02 (min 0.98 (/ y height)))
+          now (js/Date.now)]
+      (battlefield/hold! id fx fy)
+      (swap! !carry assoc :moved? true :at [fx fy])
+      (when (>= (- now sent-at) carry-every-ms)
+        (swap! !carry assoc :sent-at now)
+        (link! :carry id fx fy false)))))
+
+(defn put-down!
+  "Let go of a carried robot, where it is. (On the station the server
+  keeps it off the walls.)"
+  []
+  (when-let [{:keys [id moved? at]} @!carry]
+    (reset! !carry nil)
+    (battlefield/hold! nil 0 0)
+    (when (and moved? at)
+      (link! :carry id (first at) (second at) true))
+    moved?))
 
 (defn picked-organism
   "The picked robot's organism map as the server last sent it, or nil once

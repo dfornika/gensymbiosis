@@ -98,11 +98,31 @@
   (let [k (min 1 (max 0 (/ (- t at) every)))]
     [(+ x0 (* k (- x1 x0))) (+ y0 (* k (- y1 y0)))]))
 
+;; A robot held under the pointer here: {:id :x :y}, drawn there, not
+;; where the server last had it.
+(defonce !held (atom nil))
+
+(defn hold!
+  "Draw robot `id` at x, y (0-1) until let go (nil id)."
+  [id x y]
+  (reset! !held (when id {:id id :x x :y y})))
+
+(defn- where-now [id r f t]
+  (let [h @!held]
+    (if (and h (= id (:id h))) [(:x h) (:y h)] (where r f t))))
+
+(defn position
+  "Where robot `id` is now, 0-1 each way, or nil."
+  [id]
+  (let [f @!field]
+    (when-let [r (get-in f [:robots id])]
+      (where-now id r f (now)))))
+
 (defn positions
   "Every robot's position now, 0-1 each way: [[id x y] ...]."
   []
   (let [f @!field t (now)]
-    (for [[id r] (:robots f)] (into [id] (where r f t)))))
+    (for [[id r] (:robots f)] (into [id] (where-now id r f t)))))
 
 (defn count-robots [] (count (:robots @!field)))
 
@@ -124,7 +144,7 @@
     (->> (:robots f)
          (keep (fn [[id r]]
                  (when (get-in f [:looks id])
-                  (let [[rx ry] (where r f t)
+                  (let [[rx ry] (where-now id r f t)
                        d (js/Math.hypot (- x (* width rx)) (- y (* height ry)))]
                    (when (< d radius) [d id])))))
          (sort-by first)
@@ -234,7 +254,7 @@
     (doseq [w (:wrecks fx)]
       (draw-wreck! under w t ww wh px))
     (doseq [[id r] (:robots f)]
-      (let [[x y] (where r f t)
+      (let [[x y] (where-now id r f t)
             flags (:flags r)
             fi    (flag-faction flags)
             c     (faction-colour fi)

@@ -4,8 +4,8 @@
 
   Watching needs no token: the page gets the server's portals, the motes
   that come out of them, the battlefield and the environments. Anyone may
-  drop motes into a portal (through!); moving portals and choosing what
-  the canvas shows need the token."
+  drop motes into a portal (through!) and carry robots; moving portals
+  and choosing what the canvas shows need the token."
   (:require [cljs.reader]
             [gensymbiosis.ui.page.battlefield :as battlefield]
             [gensymbiosis.ui.page.cues :as cues]
@@ -90,6 +90,11 @@
   [portal motes]
   (send-json! {:type "through" :portal portal :motes (pr-str motes)}))
 
+(defn- carry!
+  "A robot held at x, y (0-1) here, or put down there."
+  [id x y drop?]
+  (send-json! {:type "carry" :id id :x x :y y :drop (boolean drop?)}))
+
 (defn update-portal!
   "Move portal `id` on the server: {:x :y :ox :oy} (token only)."
   [id changes]
@@ -105,4 +110,4 @@
 (defn install!
   "Let the engine reach the server through this socket."
   []
-  (reset! engine/!link {:through through! :portal-update update-portal!}))
+  (reset! engine/!link {:through through! :portal-update update-portal! :carry carry!}))

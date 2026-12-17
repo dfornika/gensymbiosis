@@ -261,7 +261,7 @@
            (or (nil? enemy) (>= enemy-d sense)))
       (add (scale (towards p (home-spot s (:faction s "home"))) 0.4)))))
 
-(defn- move
+(defn- move-free
   "`h` a step on, dt seconds, steering towards what it wants."
   [s h kit seen dt]
   (let [speed   (* (:speed kit) (if (= :I (:state h)) 0.7 1.0))
@@ -278,6 +278,19 @@
       (ok? nx y)  (assoc h :pos [nx y] :vel [vx (- vy)])
       (ok? x ny)  (assoc h :pos [x ny] :vel [(- vx) vy])
       :else       (assoc h :vel (scale vel -1.0)))))
+
+(defn- held?
+  "Is `h` being held by someone on a page (see `carry`)?"
+  [s h]
+  (< (:frame s 0) (:held h 0)))
+
+(defn- move
+  "`h` a step on, dt seconds, steering towards what it wants. A robot
+  someone is holding stays where it's held."
+  [s h kit seen dt]
+  (if (held? s h)
+    (assoc h :vel [0.0 0.0])
+    (move-free s h kit seen dt)))
 
 ;; ---------------------------------------------------------------------------
 ;; Fighting
@@ -428,5 +441,28 @@
      :sparks (mapv #(mapv q %) (get-in s [:events :sparks]))
      :wrecks (mapv (fn [[x y hue f]] [(q x) (q y) hue f]) (get-in s [:events :wrecks]))
      :gates  (into {} (for [k (:gates s)] [k (mapv q (gate s k))]))}))
+
+(def hold-steps
+  "How long a robot stays held after the last word from the page holding
+  it, in battle steps."
+  20)
+
+(defn carry
+  "Robot `id` of world `s`, picked up on a page and held at x, y (0-1);
+  with `drop?`, put down there. Held robots don't walk, but can still be
+  shot. On the station a robot can't be held over a wall: it stays at the
+  last spot on the floor. Put down on a gate, it goes through."
+  [s id x y drop?]
+  (if-let [h (get-in s [:hosts id])]
+    (let [x    (max 0.02 (min 0.98 (double x)))
+          y    (max 0.02 (min 0.98 (double y)))
+          ok?  (or (not (station? s)) (station/walkable? x y))
+          h    (cond-> (assoc h :vel [0.0 0.0])
+                 ok?   (assoc :pos [x y])
+                 true  (assoc :held (if drop? 0 (+ (:frame s 0) hold-steps))))
+          gate (when drop?
+                 (some #(when (< (dist (:pos h) (gate s %)) (* 2 gate-radius)) %) (:gates s)))]
+      (assoc-in s [:hosts id] (cond-> h gate (assoc :exit gate))))
+    s))
 
 (defn clear-events [s] (dissoc s :events))
