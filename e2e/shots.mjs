@@ -113,7 +113,8 @@ try {
       const canvas = document.querySelector('[data-testid="stage"] canvas');
       const r = canvas.getBoundingClientRect();
       const x = r.left + r.width * fx, y = r.top + r.height * fy;
-      const ev = (type, buttons) => new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, pointerId: 7, buttons });
+      const ev = (type, buttons) => new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true,
+        composed: true, pointerId: 7, pointerType: 'mouse', isPrimary: true, button: 0, buttons });
       canvas.dispatchEvent(ev('pointerdown', 1));
       canvas.dispatchEvent(ev('pointerup', 0));
     }, [fx, fy]);
@@ -129,6 +130,7 @@ try {
     await tap(beside[0], beside[1]);
     await page.waitForTimeout(1500);
     console.log(`wall at ${beside}: ${await page.getByTestId('build-said').textContent().catch(() => '?')}`);
+    console.log(`builds and gates on the page: ${await page.evaluate(() => { const d = gensymbiosis.ui.page.stage.debug(); return [d.builds, d.gates]; })}`);
     await shot('01g-building', 'building a turret and a wall on your own world');
     await page.getByTestId('build-done').click();
   } catch (e) {
