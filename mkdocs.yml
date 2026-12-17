@@ -56,6 +56,7 @@ nav:
       - The habitat: habitat.md
   - The service:
       - Running it: running.md
+      - Deploying it: deploy.md
       - Logs, traces and metrics: observability.md
       - HTTP endpoints: api.md
       - Driving it from Claude Code (MCP): mcp.md

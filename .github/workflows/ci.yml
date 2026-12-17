@@ -334,6 +334,14 @@ jobs:
           curl -fsS -X PUT http://127.0.0.1:8080/api/defs/hello \
             -H 'Authorization: Bearer ci-token' -H 'Content-Type: application/json' \
             -d '{"source": "(fn [_] \"still here\")"}' | jq .
+      - name: The image runs as its own user and reports healthy
+        run: |
+          id=$(docker compose ps -q app)
+          [ "$(docker inspect --format '{{.Config.User}}' "$id")" = 10001 ]
+          for i in $(seq 1 45); do
+            [ "$(docker inspect --format '{{.State.Health.Status}}' "$id")" = healthy ] && exit 0; sleep 2
+          done
+          docker inspect --format '{{json .State.Health}}' "$id"; exit 1
       - name: The definition survives restarting the app
         env:
           GENSYMBIOSIS_TOKEN: ci-token
