@@ -24,6 +24,11 @@ export interface GensymbiosisStackProps extends cdk.StackProps {
   readonly adminEmails: string;
   /** GENSYMBIOSIS_ALLOWED_EMAILS, optional. */
   readonly allowedEmails?: string;
+  /**
+   * An EFS file system kept from an earlier deploy (fs-...), to use for /data
+   * instead of making a new one. Optional.
+   */
+  readonly dataFileSystemId?: string;
 }
 
 /** The uid the image runs as (see the Dockerfile). */
@@ -71,21 +76,50 @@ export class GensymbiosisStack extends cdk.Stack {
     // Storage at /data for the accounts file, owned by the app's uid through
     // an access point. Kept if the stack is deleted, so the list of who has
     // been let in survives; delete it by hand when you no longer want it.
-    const fileSystem = new efs.FileSystem(this, 'Data', {
-      vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
-      encrypted: true,
-      // Only IAM-authorized clients (the task role) can mount it.
-      allowAnonymousAccess: false,
-      performanceMode: efs.PerformanceMode.GENERAL_PURPOSE,
-      throughputMode: efs.ThroughputMode.BURSTING,
-      removalPolicy: cdk.RemovalPolicy.RETAIN,
-    });
-    const accessPoint = fileSystem.addAccessPoint('AppData', {
+    //
+    // With dataFileSystemId set, the stack uses that kept file system instead
+    // of making one: it adds mount targets in this VPC, a security group and
+    // an access point (all deleted with the stack), and leaves the file
+    // system itself alone.
+    const accessPointOptions: efs.AccessPointOptions = {
       path: '/gensymbiosis',
       posixUser: { uid: APP_UID, gid: APP_UID },
       createAcl: { ownerUid: APP_UID, ownerGid: APP_UID, permissions: '750' },
-    });
+    };
+    let fileSystem: efs.IFileSystem;
+    let accessPoint: efs.IAccessPoint;
+    const mountTargets: Construct[] = [];
+    if (props.dataFileSystemId) {
+      const securityGroup = new ec2.SecurityGroup(this, 'DataSecurityGroup', {
+        vpc,
+        description: 'NFS to the kept gensymbiosis file system',
+      });
+      fileSystem = efs.FileSystem.fromFileSystemAttributes(this, 'ExistingData', {
+        fileSystemId: props.dataFileSystemId,
+        securityGroup,
+      });
+      vpc.selectSubnets({ subnetType: ec2.SubnetType.PUBLIC }).subnets.forEach((subnet, i) => {
+        mountTargets.push(new efs.CfnMountTarget(this, `DataMountTarget${i + 1}`, {
+          fileSystemId: props.dataFileSystemId!,
+          subnetId: subnet.subnetId,
+          securityGroups: [securityGroup.securityGroupId],
+        }));
+      });
+      accessPoint = new efs.AccessPoint(this, 'DataAccessPoint', { fileSystem, ...accessPointOptions });
+    } else {
+      const created = new efs.FileSystem(this, 'Data', {
+        vpc,
+        vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
+        encrypted: true,
+        // Only IAM-authorized clients (the task role) can mount it.
+        allowAnonymousAccess: false,
+        performanceMode: efs.PerformanceMode.GENERAL_PURPOSE,
+        throughputMode: efs.ThroughputMode.BURSTING,
+        removalPolicy: cdk.RemovalPolicy.RETAIN,
+      });
+      fileSystem = created;
+      accessPoint = created.addAccessPoint('AppData', accessPointOptions);
+    }
 
     // The service.
     const cluster = new ecs.Cluster(this, 'Cluster', { vpc });
@@ -159,6 +193,8 @@ export class GensymbiosisStack extends cdk.Stack {
       enableExecuteCommand: false,
     });
     fileSystem.connections.allowDefaultPortFrom(service);
+    // The task can only mount the kept file system once its mount targets exist.
+    mountTargets.forEach((mt) => service.node.addDependency(mt));
 
     // Load balancer: HTTPS, HTTP redirects to it. WebSockets pass through an
     // ALB without extra settings; the idle timeout keeps quiet ones open.
@@ -205,6 +241,10 @@ export class GensymbiosisStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'Url', { value: `https://${props.domainName}` });
     new cdk.CfnOutput(this, 'GoogleClientSecretName', { value: googleClientSecret.secretName });
     new cdk.CfnOutput(this, 'SessionSecretName', { value: sessionSecret.secretName });
+    new cdk.CfnOutput(this, 'DataFileSystemId', {
+      value: fileSystem.fileSystemId,
+      description: 'Set dataFileSystemId to this to keep using it after a destroy',
+    });
     new cdk.CfnOutput(this, 'ClusterName', { value: cluster.clusterName });
     new cdk.CfnOutput(this, 'ServiceName', { value: service.serviceName });
   }
