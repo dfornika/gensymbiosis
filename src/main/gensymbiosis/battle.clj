@@ -33,19 +33,23 @@
   the same distances and speeds cover less of it (`*size*`)."
   (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
   (:require [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]
+            [gensymbiosis.life.places :as places]
             [gensymbiosis.life.station :as station]))
 
 (def aspect 1.5)
 
 (def factions
-  "Factions with a colour of their own on the page, by index."
-  ["home" "marsh" "highlands" "rebels"])
+  "Factions with a colour of their own on the page, by index (see
+  gensymbiosis.life.places)."
+  places/ids)
 
 (defn faction-index
-  "A faction's number on the page: its place in `factions`, or 4-7."
+  "A faction's number on the page: its place in `factions`, or one of the
+  numbers after them, up to 7."
   [f]
-  (let [i (.indexOf ^java.util.List factions (str f))]
-    (if (neg? i) (+ 4 (mod (hash (str f)) 4)) i)))
+  (let [i (.indexOf ^java.util.List factions (str f))
+        n (count factions)]
+    (if (neg? i) (+ n (mod (hash (str f)) (- 8 n))) i)))
 
 (def kit
   "What a robot with these parts can do."
@@ -93,8 +97,8 @@
   "Where the gate to world `to` is in this world."
   [s to]
   (let [spots (if (station? s) station-gates open-gates)
-        order {"marsh" 0 "highlands" 1 "rebels" 5}]
-    (nth spots (get order to (mod (hash (str to)) 4)))))
+        spot  (get-in places/by-id [(str to) :gate])]
+    (nth spots (or spot (mod (hash (str to)) 4)))))
 
 (defn home-spot
   "Where robots of `faction` come into being here: the middle of the

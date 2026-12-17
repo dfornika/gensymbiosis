@@ -5,6 +5,7 @@
   gensymbiosis.environments/view); the canvas itself shows one of them,
   home unless someone with the token points it at another."
   (:require [clojure.string :as str]
+            [gensymbiosis.life.places :as places]
             [gensymbiosis.ui.api :as api]
             [gensymbiosis.ui.mode :as mode]
             [gensymbiosis.ui.page.hooks :as hooks]
@@ -306,7 +307,8 @@
                    cv?  (= id canvas)]]
          ($ :g {:key id :class (str "env-node" (when sel? " selected") (when night " night"))
                 :role "button" :tab-index 0 :aria-pressed sel?
-                :aria-label (str id ": " (if fog
+                :data-env id
+                :aria-label (str (places/name-of id) ": " (if fog
                                             (if estimate (str "about " (pct estimate) " infected, by samples") "not sampled yet")
                                             (str (:hosts census) " hosts, " (:I census) " infected"))
                                  (when night ", night")
@@ -322,7 +324,7 @@
                         :stroke (if sel? "#fff" "rgba(255,255,255,.35)") :stroke-width (if sel? 2.5 1)})
             ($ :text {:x x :y (+ y 4) :text-anchor "middle" :class "env-count"}
                (if fog (if estimate (pct estimate) "?") (:hosts census)))
-            ($ :text {:x x :y (+ y r (if cv? 19 13)) :text-anchor "middle" :class "env-name"} id))))))
+            ($ :text {:x x :y (+ y r (if cv? 19 13)) :text-anchor "middle" :class "env-name"} (places/name-of id)))))))
 
 (defui env-detail [{:keys [env view authed?]}]
   (let [{:keys [id about census history strains top params food code code-doc bored rewards running estimate sampled lag estimates seen
@@ -334,13 +336,13 @@
         ins    (filter #(= id (:to %)) (:links view))]
     ($ :div {:class "env-detail" :data-testid "environment-detail"}
        ($ :div {:class "env-head"}
-          ($ :strong id)
+          ($ :strong (places/name-of id))
           (when-not running ($ :span {:class "env-tag"} "paused"))
           (when night ($ :span {:class "env-tag night" :data-testid "night"} "night"))
           (if (= id canvas)
             ($ :span {:class "env-tag" :data-testid "on-canvas"} "on the canvas")
             ($ :button {:class "quiet small" :disabled (not authed?)
-                        :title (cond authed? (str "Show " id " on every canvas")
+                        :title (cond authed? (str "Show " (places/name-of id) " on every canvas")
                                      (mode/public?) "This server picks what the canvas shows"
                                      :else "Enter the token at the top to change what the canvas shows")
                         :on-click #(wire/show-on-canvas! id)}
@@ -418,7 +420,7 @@
          ($ :div {:class "env-links"}
             (for [{:keys [from to rate moved]} (concat outs ins)]
               ($ :div {:key (str from ">" to)}
-                 (str from " → " to ": " (pct rate) " a round, " moved " moved"))))))))
+                 (str (places/name-of from) " → " (places/name-of to) ": " (pct rate) " a round, " moved " moved"))))))))
 
 (defui panel []
   (let [view    (hooks/use-atom engine/!environments)
@@ -431,8 +433,8 @@
        ($ :div {:class "env-title"}
           ($ :span "Environments")
           (when view
-            ($ :span {:class "muted-light" :data-testid "canvas-env"}
-               (str "the canvas shows " (:canvas view)))))
+            ($ :span {:class "muted-light" :data-testid "canvas-env" :data-env (:canvas view)}
+               (str "the canvas shows " (places/name-of (:canvas view))))))
        (if-not view
          ($ :p {:class "muted-light"} "Waiting for the server…")
          ($ :<>
