@@ -168,8 +168,25 @@
 (def build-buttons
   [[:turret "Turret" "Shoots enemy robots that come near"]
    [:wall "Wall" "Stops robots and lasers"]
-   [:power "Power" "Tap one of your gates to keep it open: they use up power, and close when it runs out"]
+   [:power "Charge gate" "Tap one of your gates to charge it: a gate uses up its charge (a full one lasts about 20 minutes) and closes when it runs out"]
    [:remove "Remove" "Tap one of your builds to take it down"]])
+
+(def energy-tip
+  "Energy is the food your robots here have eaten, plus 6 for each enemy they destroy. Building takes it from your best-fed robots first, leaving each 2. More well-fed robots here means more to spend.")
+
+(def full-charge-minutes
+  "How long a full gate charge lasts on a world with players
+  (gensymbiosis.battle/gate-drain)."
+  20)
+
+(defn charge-left
+  "How long your gates here stay open on their charge, in words: \"Marsh
+  14 min, Dunes 20 min\", or nil."
+  [gates]
+  (when (seq gates)
+    (str/join ", " (for [[to [power _ open?]] (sort-by first gates)]
+                     (str (places/name-of to) " "
+                          (if open? (str (max 1 (js/Math.round (* full-charge-minutes (/ power 100)))) " min") "closed"))))))
 
 (defui build-bar
   "Building on your own world: pick a turret or a wall, then tap the
@@ -177,10 +194,13 @@
   []
   (let [{:keys [tool error ok at]} (hooks/use-atom engine/!build)
         _ (hooks/use-atom battlefield/!field)
+        [tip? set-tip!] (uix/use-state false)
         energy (or (battlefield/energy-here (engine/side-index)) 0)
         recent? (and at (< (- (js/Date.now) at) 4000))]
     ($ :<>
-       ($ :span {:class "count" :data-testid "build-energy" :title "What your robots here can spend on building"}
+       ($ :button {:class "count quiet" :data-testid "build-energy" :aria-pressed tip?
+                   :title "What your robots here can spend on building. Tap for how energy works."
+                   :on-click #(set-tip! not)}
           (str "⚡ " energy))
        (for [[k label why] build-buttons
              :let [cost (engine/build-costs k)]]
@@ -193,9 +213,12 @@
                    :on-click #(swap! engine/!build assoc :tool nil :error nil)}
           "✓")
        ($ :span {:class "muted-light hint" :data-testid "build-said"}
-          (cond (and recent? (not ok) error) error
+          (cond tip? energy-tip
+                (and recent? (not ok) error) error
                 (= :remove tool) "tap a build to take it down"
-                (= :power tool) "tap a gate to fill it"
+                (= :power tool) (if-let [left (charge-left (battlefield/own-gates (engine/side-index)))]
+                                  (str "tap a gate to charge it. Open for: " left)
+                                  "tap one of your gates to charge it")
                 tool "tap the ground to build"
                 :else "pick what to build")))))
 

@@ -115,15 +115,23 @@
           marsh (environments/world-of es "marsh")
           h    (first (vals (:hosts (world/state home))))]
       (is (= "home" (:faction h)))
-      (is (= "marsh" (:faction (first (vals (:hosts (world/state marsh)))))))
-      ;; A robot that reached home's gate to marsh goes through on the next round.
-      (swap! (:state home) (fn [s] (-> s (update :hosts dissoc (:id h)) (assoc :departures [(assoc h :exit "marsh")]))))
-      (with-redefs [rng/rand (constantly 0.99)]
-        (environments/migrate-once! es))
-      (let [there (get-in (world/state marsh) [:hosts (:id h)])]
-        (is (some? there))
-        (is (= "home" (:faction there)) "an invader keeps its faction")
-        (is (= "home" (:entry there)) "and comes in by the gate from home"))
+      (let [m (first (vals (:hosts (world/state marsh))))]
+        (is (= "marsh" (:faction m)))
+        ;; A marsh robot that reached its gate to the station goes through
+        ;; on the next round.
+        (swap! (:state marsh) (fn [s] (-> s (update :hosts dissoc (:id m)) (assoc :departures [(assoc m :exit "home")]))))
+        (with-redefs [rng/rand (constantly 0.99)]
+          (environments/migrate-once! es))
+        (let [there (get-in (world/state home) [:hosts (:id m)])]
+          (is (some? there))
+          (is (= "marsh" (:faction there)) "an invader keeps its faction")
+          (is (= "marsh" (:entry there)) "and comes in by its side's gate from marsh")))
+      (testing "a robot of a side with no gate there is turned back"
+        (swap! (:state home) (fn [s] (-> s (update :hosts dissoc (:id h)) (assoc :departures [(assoc h :exit "marsh")]))))
+        (with-redefs [rng/rand (constantly 0.99)]
+          (environments/migrate-once! es))
+        (is (nil? (get-in (world/state marsh) [:hosts (:id h)])))
+        (is (= "home" (get-in (world/state home) [:hosts (:id h) :faction])) "it's back on the station"))
       (is (= #{"marsh"} (:gates (world/state home)))))))
 
 (deftest rebels-come-in-while-supplies-last
@@ -272,7 +280,7 @@
       (let [[s _] (battle/build s "marsh" :wall [0.5 0.5])
             snap  (battle/snapshot s [])]
         (is (= [[1 500 500 1 1 3]] (:builds snap)))
-        (is (= {1 39} (:energy snap)))))))
+        (is (= {1 36} (:energy snap)))))))
 
 (deftest gates-need-power-to-stay-open
   (let [s0  (assoc (world/seeded) :faction "marsh" :hosts {} :gates (sorted-set "dunes"))
@@ -283,7 +291,9 @@
       (is (= :gate (get-in s1 [:builds "g-dunes" :kind])))
       (is (= "marsh" (get-in s1 [:builds "g-dunes" :faction])))
       (is (battle/gate-open? s1 "dunes"))
-      (is (= {"dunes" [100 100 true]} (:gate-state (battle/snapshot s1 [])))))
+      (is (= {"g-dunes" [100 100 true 1 "dunes"] "f-dunes" [nil 100 true 4 "dunes"]}
+             (:gate-state (battle/snapshot s1 [])))
+          "the page gets both ends: marsh's own and the far end of dunes' gate"))
     (testing "unclaimed, it stays full; claimed, it drains and closes"
       (is (= 100.0 (get-in (battle/step s1 bury) [:builds "g-dunes" :power])))
       (let [low (-> s1 (assoc :claimed true) (assoc-in [:builds "g-dunes" :power] 0.005))
@@ -409,3 +419,102 @@
                    30)]
     (is (= #{"dunes"} (set (keys (sides never)))) "born on the marsh, but dunes like their parents")
     (is (pos? (get (sides often) "marsh" 0)) "with antennae and defection on, some take the marsh's side")))
+
+(deftest a-sides-gate-is-its-own
+  (let [s0   (assoc (world/seeded) :faction "marsh" :hosts {} :gates (sorted-set "dunes" "home"))
+        bot  (fn [id f pos] (assoc (with-parts (world/seeded) [:wheel] f pos) :id id :energy 20.0))
+        s    (battle/step s0 bury)
+        ends (fn [s] (into {} (for [b (vals (:builds s)) :when (= :gate (:kind b))] [(:id b) (:faction b)])))]
+    (testing "a planet has its own gate to each world it links to, and the far end of each linked planet's gate"
+      (is (= {"g-dunes" "marsh" "g-home" "marsh" "f-dunes" "dunes"} (ends s)))
+      (is (< 0.05 (let [[ax ay] (get-in s [:builds "g-dunes" :pos]) [bx by] (get-in s [:builds "f-dunes" :pos])]
+                    (Math/hypot (- ax bx) (- ay by))))
+          "the two ends stand apart"))
+    (testing "the station has no gates of its own, only the far ends of the planets'"
+      (let [st (battle/step (assoc (world/seeded) :hosts {} :gates (sorted-set "dunes" "marsh")) bury)]
+        (is (= {"f-dunes" "dunes" "f-marsh" "marsh"} (ends st)))
+        (is (every? (fn [b] (let [[x y] (:pos b)] (station/walkable? x y)))
+                    (filter #(= :gate (:kind %)) (vals (:builds st)))))))
+    (testing "only the gate's own side goes through: out from home, and back home from abroad"
+      (let [s (-> s
+                  (assoc-in [:hosts "m1"] (bot "m1" "marsh" [0.5 0.5]))
+                  (assoc-in [:hosts "d1"] (bot "d1" "dunes" [0.4 0.5]))
+                  (assoc-in [:hosts "x1"] (bot "x1" "highlands" [0.6 0.5])))
+            many   (fn [to] (set (for [_ (range 40)]
+                                       (some (fn [h] (when (= to (:exit h)) (:id h)))
+                                             (vals (:hosts (battle/send-to-gate s to)))))))]
+        (is (= #{"m1" "d1"} (many "dunes")) "marsh's robots and dunes' own")
+        (is (= #{"m1"} (many "home")) "dunes' robots can't use marsh's gate to the station")
+        (is (battle/end-open? s "dunes" "dunes"))
+        (is (not (battle/end-open? s "home" "dunes")))
+        (is (not (battle/end-open? s "dunes" "highlands")))))
+    (testing "a robot leaving walks to its side's end"
+      (is (= (battle/end-spot s "dunes" "dunes") (get-in s [:builds "f-dunes" :pos])))
+      (is (= (battle/end-spot s "dunes" "marsh") (get-in s [:builds "g-dunes" :pos]))))
+    (testing "the world's side shoots an enemy's far end shut; it opens again a minute later at half health"
+      (let [[fx fy] (get-in s [:builds "f-dunes" :pos])
+            them (assoc (with-parts (world/seeded) [:dish :dish :wheel] "marsh" [(+ fx 0.06) fy]) :id "m9" :energy 30.0)
+            s    (-> s (assoc-in [:hosts "m9"] them) (assoc-in [:builds "f-dunes" :hp] 8.0))
+            end  (steps s 80)]
+        (is (some? (get-in end [:builds "f-dunes"])) "it doesn't vanish")
+        (is (not (battle/end-open? end "dunes" "dunes")) "shut")
+        (is (nil? (:power (get-in end [:builds "f-dunes"]))) "and it has no charge to fill")
+        (let [until (get-in end [:builds "f-dunes" :shut-until])
+              calm  (update end :hosts dissoc "m9")]
+          (is (<= battle/far-shut-steps (- until (:frame s)) (+ battle/far-shut-steps 80)) "for a minute")
+          (is (not (battle/end-open? (battle/step (assoc calm :frame (- until 5)) bury) "dunes" "dunes")))
+          (let [again (battle/step (assoc calm :frame until) bury)]
+            (is (battle/end-open? again "dunes" "dunes"))
+            (is (= 100.0 (get-in again [:builds "f-dunes" :hp])))))))
+    (testing "the page is told whose each end is"
+      (let [gs (:gate-state (battle/snapshot s []))]
+        (is (= [nil 100 true (battle/faction-index "dunes") "dunes"] (gs "f-dunes")))
+        (is (= (battle/faction-index "marsh") (nth (gs "g-home") 3)))))))
+
+(deftest a-shut-far-end-turns-robots-back
+  (let [es (environments/create (world/create))]
+    (environments/define! es environments/home environments/home-source)
+    (environments/define! es "marsh" "(def params {})")
+    (environments/define! es "dunes" "(def params {})")
+    (environments/link! es "marsh" "dunes" 1.0)
+    (let [marsh (environments/world-of es "marsh")
+          dunes (environments/world-of es "dunes")
+          _     (with-redefs [rng/rand (constantly 0.99)] (environments/migrate-once! es))
+          m     (first (vals (:hosts (world/state marsh))))]
+      (swap! (:state dunes) #(battle/step % bury))
+      (swap! (:state dunes) assoc-in [:builds "f-marsh" :shut] true)
+      (swap! (:state marsh) (fn [s] (-> s (update :hosts dissoc (:id m)) (assoc :departures [(assoc m :exit "dunes")]))))
+      (with-redefs [rng/rand (constantly 0.99)] (environments/migrate-once! es))
+      (is (nil? (get-in (world/state dunes) [:hosts (:id m)])) "it can't come out of a shut end")
+      (is (= "dunes" (get-in (world/state marsh) [:hosts (:id m) :entry])) "so it goes back home"))))
+
+(deftest walls-slow-a-few-but-not-a-swarm
+  ;; Eight walls, just touching, round the far end of dunes' gate on
+  ;; marsh. Robots that come through have to break a wall to get out.
+  (let [s0    (-> (assoc (world/seeded) :faction "marsh" :hosts {} :gates (sorted-set "dunes"))
+                  (battle/step bury))
+        [cx cy] (get-in s0 [:builds "f-dunes" :pos])
+        ring  (for [i (range 8) :let [a (* i (/ Math/PI 4))]]
+                [(+ cx (/ (* 0.065 (Math/cos a)) battle/aspect places/planet-size))
+                 (+ cy (/ (* 0.065 (Math/sin a)) places/planet-size))])
+        walls (reduce (fn [s [i p]]
+                        (assoc-in s [:builds (str "w" i)]
+                                  {:id (str "w" i) :kind :wall :pos p :faction "marsh"
+                                   :hp (:hp (battle/build-kinds :wall)) :cool 0}))
+                      s0 (map-indexed vector ring))
+        bots  (fn [n] (reduce (fn [s i]
+                                (assoc-in s [:hosts (str "d" i)]
+                                          (-> (with-parts (world/seeded) [:dish :wheel] "dunes"
+                                                [(+ cx (* 0.004 (- (mod i 5) 2))) (+ cy (* 0.004 (- (quot i 5) 2)))])
+                                              (assoc :id (str "d" i) :energy 30.0))))
+                              walls (range n)))
+        out?  (fn [s] (some (fn [h] (let [[x y] (:pos h)]
+                                      (> (Math/hypot (* battle/aspect places/planet-size (- x cx)) (* places/planet-size (- y cy)))
+                                         0.11)))
+                            (vals (:hosts s))))
+        first-out (fn [s n] (loop [s s i 0] (cond (out? s) i (>= i n) nil :else (recur (battle/step s bury) (inc i)))))
+        few   (first-out (bots 3) 600)
+        swarm (first-out (bots 25) 600)]
+    (is (nil? few) "three robots are still walled in after a minute")
+    (is (some? swarm) "twenty-five break out within a minute")
+    (when swarm (is (< swarm 400)))))

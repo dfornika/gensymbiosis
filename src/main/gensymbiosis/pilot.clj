@@ -321,10 +321,11 @@
                                                           (filter :pos (vals (:hosts s)))))
                 hs    (filter :pos (vals (:hosts s)))
                 gates (for [b (vals (:builds s)) :when (= :gate (:kind b))]
-                        {:to (:to b) :x (r3 (first (:pos b))) :y (r3 (second (:pos b)))
-                         :power (Math/round (* 100.0 (/ (:power b 0) (:full battle/gate-power))))
-                         :health (Math/round (* 100.0 (/ (:hp b 0) (:hp (battle/build-kinds :gate)))))
-                         :open (battle/gate-open? s (:to b))})
+                        (cond-> {:to (:to b) :side (:faction b) :x (r3 (first (:pos b))) :y (r3 (second (:pos b)))
+                                 :health (Math/round (* 100.0 (/ (max 0.0 (:hp b 0)) (:hp (battle/build-kinds :gate)))))
+                                 :open (battle/end-open? s (:to b) (:faction b))
+                                 :yours (= side (:faction b))}
+                          (not (:far b)) (assoc :power (Math/round (* 100.0 (/ (:power b 0) (:full battle/gate-power)))))))
                 build (fn [b] {:id (:id b) :kind (name (:kind b)) :faction (:faction b)
                                :x (r3 (first (:pos b))) :y (r3 (second (:pos b)))
                                :distance (r3 (dist p (:pos b)))})
