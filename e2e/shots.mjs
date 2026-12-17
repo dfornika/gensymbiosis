@@ -81,7 +81,8 @@ try {
       await page.waitForTimeout(pressed ? 150 : 1000);
     }
     await card.waitFor({ timeout: 2000 });
-    await page.waitForTimeout(600);
+    await card.getByTestId('profile-weapons').waitFor({ timeout: 6000 }).catch(() => {});
+    await page.waitForTimeout(300);
     await card.screenshot({ path: `${dir}/12a-robot-profile.png` });
     console.log('shot - 12a-robot-profile: a robot clicked on the canvas, its profile card');
     await card.getByRole('button', { name: 'Rename' }).click();
@@ -93,6 +94,14 @@ try {
     await page.waitForTimeout(900);
     await card.screenshot({ path: `${dir}/12c-robot-poked.png` });
     console.log('shot - 12c-robot-poked: poked, it plays its genome with a playhead along its bytes');
+    try {
+      await card.locator('details summary').click({ timeout: 3000 });
+      await page.waitForTimeout(200);
+      await card.screenshot({ path: `${dir}/12d-robot-genes.png` });
+      console.log('shot - 12d-robot-genes: its genes listed, on or off, and any a virus broke');
+    } catch (e) {
+      console.log(`gene list shot failed: ${e.message.split('\n')[0]}`);
+    }
     await page.keyboard.press('Escape');
     await card.waitFor({ state: 'hidden', timeout: 5000 });
   } catch (e) {
