@@ -24,6 +24,13 @@
         ;; and the uberjar use) fails on any, the UIx hook linter's included.
         :release {:compiler-options {:warnings-as-errors true}}}
 
+  ;; npx shadow-cljs compile bench && node out/bench.js 50 200 500
+  ;; (see gensymbiosis.ui.bench)
+  :bench {:target :node-script
+          :output-to "out/bench.js"
+          :main gensymbiosis.ui.bench/main
+          :compiler-options {:optimizations :simple}}
+
   ;; npx shadow-cljs compile test && node out/test.js
   :test {:target :node-test
          :output-to "out/test.js"
