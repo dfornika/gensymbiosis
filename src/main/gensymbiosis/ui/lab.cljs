@@ -434,7 +434,9 @@
            (reset! !study nil)
            (pick! (merge {:kind :host} (or (some #(when (= (:id o) (:id %)) %) sample) o)))))
        js/undefined)
-     [sample])
+     ;; pick! is new each render; with the robot taken off !study the
+     ;; first time, running again does nothing.
+     [pick! sample])
     (uix/use-effect
      (fn []
        ;; A new or edited genome puts the ribosome back off the map.
