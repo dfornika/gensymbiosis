@@ -38,7 +38,7 @@ viruses are small flickering packets. A shape can be a `:sprite` (see the
 about cell), and the program sees `life/sprite` and `life/backdrop`.
 
 **Reset** goes back to the known-good program in
-`shared/gensymbiosis/page/known_good.sci` and starts the world over.
+`src/main/gensymbiosis/page/known_good.sci` and starts the world over.
 
 The workbench (definitions, starters, the habitat, the log) is the other
 tab.

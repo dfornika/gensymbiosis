@@ -66,7 +66,7 @@ too, as `(page/environments)`.
 
 Marsh grows its food in a Lenia bloom: a small continuous cellular
 automaton (Chan's Lenia) on a 32 by 32 torus, in
-`shared/gensymbiosis/life/bloom.cljc`. Each tick every cell moves towards
+`src/main/gensymbiosis/life/bloom.cljc`. Each tick every cell moves towards
 or away from life by a bell-shaped function of a ring-weighted average of
 its neighbours, and a few patches of noise grow into drifting spots and
 worms that cover about a fifth of the field. The world makes `bloom` (1.4

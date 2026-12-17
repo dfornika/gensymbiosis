@@ -1,5 +1,6 @@
-{;; ../shared holds the page program code the browser and the server both use
- :source-paths ["src" "test" "../shared"]
+{;; The browser's half of the project: .cljs and the shared .cljc in src/main,
+ ;; tests in src/test. The server's .clj files sit beside them and are ignored.
+ :source-paths ["src/main" "src/test"]
 
  ;; shadow-cljs's own server (port 9630, hot reload) is a JVM too. Plain IPv4
  ;; lets WSL2 forward it to a Windows browser, as with the API.
@@ -14,9 +15,9 @@
 
  :builds
  {:app {:target :browser
-        ;; Straight into the API's classpath, so the server serves it at /ui
+        ;; Straight into the server's resources, so it serves it at /ui
         ;; (same origin, so no CORS) and the uberjar ships it.
-        :output-dir "../gensymbiosis-api/resources/public/ui/js"
+        :output-dir "resources/public/ui/js"
         :asset-path "/ui/js"
         :modules {:main {:init-fn gensymbiosis.ui.core/init}}
         ;; `watch` shows warnings and keeps going; a release build (what CI

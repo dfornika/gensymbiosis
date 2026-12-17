@@ -91,7 +91,7 @@ simulation, nothing more.
 ### Names and profiles
 
 Every robot is named at birth from its genome
-(`shared/gensymbiosis/life/names.cljc`): two syllables and an ending, each
+(`src/main/gensymbiosis/life/names.cljc`): two syllables and an ending, each
 picked by one third of its bytes, so a mutation changes at most one part
 and relatives sound alike (Tavo, Tavek, Tamek). A virus written in later
 doesn't rename it, and the name travels with it through portals. The API

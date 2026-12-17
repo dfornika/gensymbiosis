@@ -77,7 +77,7 @@
                  {:data {:coercion malli/coercion
                          :muuntaja m/instance
                          :middleware (into (vec extra-middleware) base-middleware)}})
-    ;; The ClojureScript UI (see gensymbiosis-ui/), built into resources/public/ui.
+    ;; The ClojureScript UI (src/main/gensymbiosis/ui), built into resources/public/ui.
     (ring/routes
      (wrap-revalidate (ring/create-resource-handler {:path "/ui" :root "public/ui"}))
      (ring/create-default-handler)))))

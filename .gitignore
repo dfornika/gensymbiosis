@@ -1,2 +1,29 @@
 *~
 site/
+
+# Clojure and editors
+/log/
+/target/
+/classes/
+/checkouts/
+.cpcache/
+.nrepl-port
+/.prepl-port
+pom.xml
+pom.xml.asc
+*.jar
+*.class
+.idea/
+*.iml
+.vscode
+.lsp/*
+.clj-kondo/*
+.calva/*
+
+# ClojureScript (shadow-cljs) and npm
+/.shadow-cljs/
+node_modules/
+/out/
+
+# Built by shadow-cljs into the server's resources
+/resources/public/ui/js/
