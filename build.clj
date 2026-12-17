@@ -16,11 +16,14 @@
 (defn uber [_]
   (clean nil)
   (println (str "Copying sources to " class-dir "..."))
-  (b/copy-dir {:src-dirs ["src" "resources" "../shared"]
-               :target-dir class-dir})
+  ;; The browser's .cljs sources aren't needed in the jar: its built JS is
+  ;; already under resources/public/ui/js.
+  (b/copy-dir {:src-dirs ["src/main" "resources"]
+               :target-dir class-dir
+               :ignores [".*~$" "^#.*#$" "^\\.#.*" "^.DS_Store$" ".*\\.cljs$"]})
   (println (str "Compiling " lib " " version "..."))
   (b/compile-clj {:basis @basis
-                  :src-dirs ["src"]
+                  :src-dirs ["src/main"]
                   :class-dir class-dir
                   :ns-compile ['gensymbiosis.main]})
   (println (str "Building uberjar: " uber-file "..."))

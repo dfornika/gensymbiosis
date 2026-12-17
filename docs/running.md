@@ -1,7 +1,8 @@
 # Running it
 
+Everything runs from the repository root.
+
 ```sh
-cd gensymbiosis-api
 clojure -M:test                 # tests
 clojure -M:run                  # serve on 127.0.0.1:8080
 clojure -T:build uber           # target/gensymbiosis.jar
@@ -26,8 +27,8 @@ GENSYMBIOSIS_NREPL_PORT=7888 clojure -M:nrepl:run
 ```
 
 The server then runs nREPL with the cider-nrepl middleware and writes
-`.nrepl-port` in `gensymbiosis-api/`, so `M-x cider-connect-clj` from a file
-in that folder offers it (or give `localhost` and `7888`). nREPL only ever
+`.nrepl-port` in the repository root, so `M-x cider-connect-clj` from a file
+in the repository offers it (or give `localhost` and `7888`). nREPL only ever
 listens on 127.0.0.1, whatever `GENSYMBIOSIS_HOST` says, because whoever
 connects can run any code at all. It's off unless the port is set, and
 without the `:nrepl` alias the server just logs a warning. Under WSL2,
@@ -119,7 +120,6 @@ text. The page is served by the API itself, so it is same-origin and only
 reachable where the server is.
 
 ```sh
-cd gensymbiosis-ui
 npm install
 npx shadow-cljs watch app       # dev build with hot reload
 # or: npx shadow-cljs release app   (optimized; what CI puts in the jar)
@@ -135,7 +135,7 @@ for a look without a browser.
 
 Then start the server (`(go)` in the REPL or `clojure -M:run`) and open
 http://127.0.0.1:8080/ui/. The build writes to
-`gensymbiosis-api/resources/public/ui/js/`, which git ignores; without it,
+`resources/public/ui/js/`, which git ignores; without it,
 `/ui/` shows a note saying how to build. The UI build is optional for running
 and testing the API locally. CI builds it before the uberjar, so the jar
 always carries it.

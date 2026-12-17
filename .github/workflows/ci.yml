@@ -27,9 +27,6 @@ jobs:
     # Adding any other label doesn't start a run.
     if: github.event.action != 'labeled' || github.event.label.name == 'screenshots'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: gensymbiosis-api
     env:
       XTDB_URL: jdbc:postgresql://127.0.0.1:5432/xtdb?user=xtdb&password=xtdb
     steps:
@@ -39,7 +36,6 @@ jobs:
       # never turns healthy on the runner, and Actions waits on it. The test
       # and the app wait for XTDB to answer instead.
       - name: Start XTDB
-        working-directory: .
         run: docker run -d --name xtdb -p 5432:5432 ghcr.io/xtdb/xtdb
       - uses: actions/setup-java@v6
         with:
@@ -54,14 +50,13 @@ jobs:
           path: |
             ~/.m2/repository
             ~/.gitlibs
-          key: clj-${{ hashFiles('gensymbiosis-api/deps.edn', 'gensymbiosis-ui/shadow-cljs.edn') }}
+          key: clj-${{ hashFiles('deps.edn', 'shadow-cljs.edn') }}
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: gensymbiosis-ui/package-lock.json
+          cache-dependency-path: package-lock.json
       - name: Build the UI (ClojureScript, shadow-cljs)
-        working-directory: gensymbiosis-ui
         run: |
           npm ci
           npm test
@@ -141,15 +136,15 @@ jobs:
           mcp '{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"remove_environment","arguments":{"id":"reef"}}}' \
             | jq -e '.result.isError == false'
           curl -fsS http://127.0.0.1:8080/api/environments | jq -e '.canvas == "home"'
-          bash -n ../scripts/session-start.sh
-          jq -e '.mcpServers.gensymbiosis.url == "http://127.0.0.1:8080/mcp"' ../.mcp.json
+          bash -n scripts/session-start.sh
+          jq -e '.mcpServers.gensymbiosis.url == "http://127.0.0.1:8080/mcp"' .mcp.json
           # Drive the UI in headless Chrome: type, define, call, watch the log.
-          (cd ../gensymbiosis-ui && BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN npm run e2e)
+          BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN npm run e2e
           # Screenshots to look at without a browser (kept as the "screenshots"
           # artifact). Not a check: a failure here doesn't fail the build.
           # Opt-in: see SHOTS_WANTED at the top.
           if [ "$SHOTS_WANTED" = true ]; then
-            (cd ../gensymbiosis-ui && BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN SHOTS=/tmp/shots node e2e/shots.mjs) \
+            (BASE_URL=http://127.0.0.1:8080 TOKEN=$GENSYMBIOSIS_TOKEN SHOTS=/tmp/shots node e2e/shots.mjs) \
               || echo "::warning::the screenshots didn't all get taken"
             # The same screenshots as text in this log, for tools that can read the
             # log but can't download artifacts (artifacts live on another host).
@@ -223,8 +218,8 @@ jobs:
           OTEL_METRIC_EXPORT_INTERVAL: "5000"
         run: |
           docker run -d --name lgtm -p 3000:3000 -p 4318:4318 \
-            -v "$PWD/../observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/gensymbiosis.yaml:ro" \
-            -v "$PWD/../observability/grafana/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/custom:ro" \
+            -v "$PWD/observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/gensymbiosis.yaml:ro" \
+            -v "$PWD/observability/grafana/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/custom:ro" \
             grafana/otel-lgtm:0.43.0
           for i in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:3000/api/health && break; sleep 2; done
           # The collector inside takes a little longer than Grafana
@@ -275,7 +270,7 @@ jobs:
           # A screenshot of it, as text in the log like the others. Not a check.
           if [ "$SHOTS_WANTED" = true ]; then
             sleep 10
-            (cd ../gensymbiosis-ui && GRAFANA_URL=http://127.0.0.1:3000 SHOTS=/tmp/shots-otel node e2e/grafana.mjs) \
+            (GRAFANA_URL=http://127.0.0.1:3000 SHOTS=/tmp/shots-otel node e2e/grafana.mjs) \
               || echo "::warning::the Grafana screenshot wasn't taken"
             if ls /tmp/shots-otel/*.png > /dev/null 2>&1; then
               echo "::group::Grafana screenshot as base64"

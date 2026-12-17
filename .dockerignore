@@ -4,5 +4,5 @@
 **/.cpcache
 **/.shadow-cljs
 **/.nrepl-port
-gensymbiosis-ui/out
-gensymbiosis-api/resources/public/ui/js
+out
+resources/public/ui/js

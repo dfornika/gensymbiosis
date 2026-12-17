@@ -13,8 +13,8 @@ Underneath, it's an experiment in a Clojure service that can be changed
 while it runs: from a REPL, over HTTP, or by an agent.
 
 ```sh
-cd gensymbiosis-ui && npm install && npx shadow-cljs release app
-cd ../gensymbiosis-api && clojure -M:run    # then open http://127.0.0.1:8080/ui/
+npm install && npx shadow-cljs release app
+clojure -M:run    # then open http://127.0.0.1:8080/ui/
 ```
 
 **Docs** are in [`docs/`](docs/index.md): [running it](docs/running.md),

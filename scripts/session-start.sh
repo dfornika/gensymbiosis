@@ -25,7 +25,7 @@ if ! command -v clojure >/dev/null 2>&1; then
   exit 0
 fi
 
-cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/..}/gensymbiosis-api" || exit 0
+cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/..}" || exit 0
 GENSYMBIOSIS_EVOLVE=true \
 GENSYMBIOSIS_TOKEN="${GENSYMBIOSIS_TOKEN:-dev-token}" \
 PORT="$port" \
