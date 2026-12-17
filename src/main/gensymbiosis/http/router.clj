@@ -1,6 +1,7 @@
 (ns gensymbiosis.http.router
   "Assembles the Ring handler: routes, coercion, content negotiation, OpenAPI."
   (:require [gensymbiosis.config :as config]
+            [gensymbiosis.http.auth-api :as auth-api]
             [gensymbiosis.http.evolve-api :as evolve-api]
             [gensymbiosis.telemetry :as telemetry]
             [gensymbiosis.http.habitat-api :as habitat-api]
@@ -53,8 +54,15 @@
             :handler (openapi/create-openapi-handler)}}]
     ["/" {:get {:no-doc true :handler handlers/root}}]
     ["/health" {:get {:summary "Liveness and uptime" :handler handlers/health}}]
-    ["/api/mode" {:get {:summary "Is this a public server? {public}"
-                        :handler (fn [_] {:status 200 :body {:public (config/public? config)}})}}]
+    ["/api/mode" {:get {:summary "Is this a public server, and who's signed in? {public, user}"
+                        :handler (fn [request]
+                                   (let [a (::auth-api/account request)]
+                                     {:status 200
+                                      :body (cond-> {:public (config/public? config)}
+                                              a (assoc :user {:email (:email a)
+                                                              :name  (:name a)
+                                                              :admin (boolean (:admin? a))
+                                                              :csrf  (get-in request [:session :csrf])}))}))}}]
     ["/echo" {:get {:summary "Echo the request" :handler handlers/echo}}]
     ["/greet" {:post {:summary "Say hello"
                       :parameters {:body [:maybe [:map [:name {:optional true} :string]]]}
@@ -62,7 +70,8 @@
     ["/state" {:get {:summary "The whole application state" :handler (handlers/get-state store)}
                :post {:summary "Replace the whole application state" :public? false
                       :handler (handlers/set-state store)}}]]
-   (concat (evolve-api/routes system)
+   (concat (auth-api/routes system)
+           (evolve-api/routes system)
            (habitat-api/routes system)
            (page-api/routes system)
            (lab-api/routes system)
@@ -104,12 +113,14 @@
   responses."
   ([system] (app system []))
   ([system extra-middleware]
-   (ring/ring-handler
-    (ring/router (routes system)
-                 {:data {:coercion malli/coercion
-                         :muuntaja m/instance
-                         :middleware (into (vec extra-middleware) base-middleware)}})
-    ;; The ClojureScript UI (src/main/gensymbiosis/ui), built into resources/public/ui.
-    (ring/routes
-     (wrap-revalidate (ring/create-resource-handler {:path "/ui" :root "public/ui"}))
-     (ring/create-default-handler)))))
+   (cond-> (ring/ring-handler
+            (ring/router (routes system)
+                         {:data {:coercion malli/coercion
+                                 :muuntaja m/instance
+                                 :middleware (into (vec extra-middleware) base-middleware)}})
+            ;; The ClojureScript UI (src/main/gensymbiosis/ui), built into resources/public/ui.
+            (ring/routes
+             (wrap-revalidate (ring/create-resource-handler {:path "/ui" :root "public/ui"}))
+             (ring/create-default-handler)))
+     ;; Sign-in: a gate in front of everything, the UI's files included.
+     (:accounts system) (auth-api/wrap system))))

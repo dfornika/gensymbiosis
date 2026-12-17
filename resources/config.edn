@@ -30,6 +30,26 @@
              :requests #env GENSYMBIOSIS_LOG_REQUESTS
              :otel #env GENSYMBIOSIS_OTEL}
 
+ ;; Sign-in with Google, and an admin who lets people in. Always on in public
+ ;; mode; GENSYMBIOSIS_AUTH_GOOGLE=true turns it on locally too. See "Signing in"
+ ;; in docs/running.md for setting up the Google OAuth client.
+ :auth {:google? #boolean #or [#env GENSYMBIOSIS_AUTH_GOOGLE false]
+        ;; The address people reach the server at, e.g.
+        ;; https://gensymbiosis.dfornika.net. Google sends them back to
+        ;; <base-url>/auth/callback.
+        :base-url #env GENSYMBIOSIS_BASE_URL
+        :client-id #env GOOGLE_CLIENT_ID
+        :client-secret #env GOOGLE_CLIENT_SECRET
+        ;; Encrypts and signs the session cookie. At least 32 characters;
+        ;; changing it signs everyone out.
+        :session-secret #env GENSYMBIOSIS_SESSION_SECRET
+        ;; Comma-separated emails. Admins are always let in and can let
+        ;; others in; the allow list is let in on first sign-in.
+        :admins #or [#env GENSYMBIOSIS_ADMIN_EMAILS ""]
+        :allow #or [#env GENSYMBIOSIS_ALLOWED_EMAILS ""]
+        ;; Where accounts are kept (EDN). Unset = memory only, gone on restart.
+        :accounts-file #or [#env GENSYMBIOSIS_ACCOUNTS_FILE "accounts.edn"]}
+
  ;; nil path = state lives in memory only
  :store {:path #env GENSYMBIOSIS_STATE_FILE}
 

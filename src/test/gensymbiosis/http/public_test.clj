@@ -2,24 +2,40 @@
   "Public mode: nothing that runs code sent from outside is left."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
+            [gensymbiosis.accounts :as accounts]
             [gensymbiosis.config :as config]
             [gensymbiosis.http.router :as router]
             [gensymbiosis.page :as page]
             [gensymbiosis.page.cells :as cells]
             [gensymbiosis.system :as system]
-            [muuntaja.core :as m])
+            [muuntaja.core :as m]
+            [ring.middleware.session.store :as session-store]
+            [ring.util.codec :as codec])
   (:import [java.io InputStream]))
 
 (def token "test-token")
 
+(def auth
+  {:base-url "https://game.example.org" :client-id "c" :client-secret "s"
+   :session-secret "0123456789abcdef0123456789abcdef" :admins "boss@example.org"})
+
 (defn- test-system [public?]
   ;; Evolution on and a token set, as in local dev: public mode has to win.
   (system/init {:public? public?
+                :auth auth
                 :http {:host "127.0.0.1" :port 0}
                 :store {}
                 :nrepl {:port 7888}
                 :db {:url "jdbc:postgresql://localhost:1/nowhere"}
                 :evolve {:enabled? true :token token :guard? true :timeout-ms 1000}}))
+
+(defn- cookie
+  "A session cookie for the admin, signed in and so let in."
+  [sys]
+  (when-let [accts (:accounts sys)]
+    (accounts/sign-in! accts {:sub "sub-boss" :email "boss@example.org" :name "Boss"})
+    (str "gensymbiosis="
+         (codec/form-encode (session-store/write-session (:session-store sys) nil {:sub "sub-boss"})))))
 
 (defn- request
   ([sys method uri] (request sys method uri nil))
@@ -29,8 +45,9 @@
                    (cond-> {:request-method method
                             :uri path
                             :query-string query
-                            :headers {"accept" "application/json"
-                                      "authorization" (str "Bearer " token)}}
+                            :headers (cond-> {"accept" "application/json"
+                                              "authorization" (str "Bearer " token)}
+                                       (cookie sys) (assoc "cookie" (cookie sys)))}
                      body (-> (assoc :body (m/encode "application/json" body))
                               (assoc-in [:headers "content-type"] "application/json"))))]
      (update response :body #(if (instance? InputStream %) (m/decode "application/json" %) %)))))
@@ -69,8 +86,8 @@
               (str (name method) " " uri))))
       (testing "token-only actions are refused too"
         (is (= 403 (:status (request sys :post "/api/watch/intervene" {:do "lockdown" :env "home"})))))
-      (testing "watching still works"
-        (is (= {:public true} (:body (request sys :get "/api/mode"))))
+      (testing "watching still works, signed in"
+        (is (true? (:public (:body (request sys :get "/api/mode")))))
         (is (= "up" (-> (request sys :get "/health") :body :status)))
         (is (= 200 (:status (request sys :get "/api/environments"))))
         (is (= 200 (:status (request sys :get "/api/page"))))

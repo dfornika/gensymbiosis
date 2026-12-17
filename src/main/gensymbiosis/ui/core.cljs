@@ -131,6 +131,18 @@
        ($ :span {:class (str "token-status " cls) :role "status" :aria-label "Token status" :title title}
           (or label (when (= state :checking) "…"))))))
 
+(defui user-box
+  "Who's signed in, with sign out (a plain form, so the server's cookie
+  and CSRF check do the work) and, for admins, the page that lets people in."
+  [{:keys [user]}]
+  ($ :<>
+     ($ :span {:class "muted" :title (:email user)} (or (:name user) (:email user)))
+     (when (:admin user)
+       ($ :a {:href "/auth/admin" :class "button quiet"} "Admin"))
+     ($ :form {:method "post" :action "/auth/sign-out" :style {:margin 0 :display "inline"}}
+        ($ :input {:type "hidden" :name "csrf" :value (:csrf user)})
+        ($ :button {:type "submit" :class "quiet"} "Sign out"))))
+
 (defui header-bar [{:keys [live? token set-token! view set-view!]}]
   ($ :header
      ($ :h1 "gensymbiosis")
@@ -143,6 +155,8 @@
              label)))
      ($ :span {:class (if live? "ok" "bad")} (if live? "● live" "○ reconnecting"))
      ($ :span {:class "spacer"})
+     (when-let [user (mode/user)]
+       ($ user-box {:user user}))
      (when-not (mode/public?)
        ($ token-box {:token token :set-token! set-token!}))))
 

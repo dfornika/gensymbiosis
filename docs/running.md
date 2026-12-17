@@ -119,6 +119,34 @@ off, so the page starts from the known-good program, each environment from
 its starter, and every open page takes on the known-good program when the
 server restarts. Off by default, so local work is unchanged.
 
+## Signing in
+
+A public server lets people in only with a Google account, and only once an
+admin has let them in. Nobody's password reaches the server: Google checks
+it, and the server keeps each person's name, email and Google account id in
+`GENSYMBIOSIS_ACCOUNTS_FILE`. Someone signing in for the first time waits on
+a "you're on the list" page until an admin approves them at `/auth/admin`.
+Admins are let in straight away, and so is anyone in
+`GENSYMBIOSIS_ALLOWED_EMAILS`; a rejected account stays out even then.
+Public mode always needs sign-in. `GENSYMBIOSIS_AUTH_GOOGLE=true` turns it
+on for a local server too.
+
+| Setting | What it is |
+| --- | --- |
+| `GENSYMBIOSIS_BASE_URL` | Where people reach the server, e.g. `https://gensymbiosis.dfornika.net` (no trailing slash). Pages from there may open the WebSockets. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From the OAuth client (type "Web application") in the Google Cloud console. Secret. |
+| `GENSYMBIOSIS_SESSION_SECRET` | 32 characters or more, random, kept the same across restarts so people stay signed in. Secret. |
+| `GENSYMBIOSIS_ADMIN_EMAILS` | Comma-separated. These people can approve and reject. |
+| `GENSYMBIOSIS_ALLOWED_EMAILS` | Comma-separated, optional. Let in without waiting. |
+| `GENSYMBIOSIS_ACCOUNTS_FILE` | Where accounts are kept, on storage that outlives the server. Defaults to `accounts.edn` in the working directory. |
+
+The OAuth client's **Authorized redirect URI** is the base URL plus
+`/auth/callback`: `https://gensymbiosis.dfornika.net/auth/callback`, and for
+trying it locally, `http://localhost:8080/auth/callback` with
+`GENSYMBIOSIS_BASE_URL=http://localhost:8080`. The client needs the
+`openid`, `email` and `profile` scopes only. The session cookie is
+`HttpOnly`, `SameSite=Lax`, and `Secure` when the base URL is https.
+
 ## The web UI
 
 A small ClojureScript app at http://127.0.0.1:8080/ui/ for watching and

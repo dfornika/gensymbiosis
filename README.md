@@ -17,7 +17,7 @@ npm install && npx shadow-cljs release app
 clojure -M:run    # then open http://127.0.0.1:8080/ui/
 ```
 
-**Docs** are in [`docs/`](docs/index.md): [running it](docs/running.md),
+**Docs** are in [`docs/`](docs/index.md): [running it](docs/running.md) (including [public mode and Google sign-in](docs/running.md#signing-in)),
 [how the world works](docs/life.md), the [HTTP API](docs/api.md) and
 [MCP tools](docs/mcp.md), and [where the ideas come from](docs/background/index.md).
 To browse them as a site: `pip install -r docs/requirements.txt && mkdocs serve`.

@@ -174,21 +174,28 @@ jobs:
           GENSYMBIOSIS_PUBLIC: "true"
           GENSYMBIOSIS_EVOLVE: "true"
           GENSYMBIOSIS_TOKEN: ci-token
+          # Sign-in settings with made-up values: nobody signs in here, so
+          # this checks that strangers are sent to sign in and kept out.
+          GENSYMBIOSIS_BASE_URL: http://127.0.0.1:8092
+          GOOGLE_CLIENT_ID: ci.apps.googleusercontent.com
+          GOOGLE_CLIENT_SECRET: ci-secret
+          GENSYMBIOSIS_SESSION_SECRET: ci-session-secret-of-at-least-32-chars
+          GENSYMBIOSIS_ACCOUNTS_FILE: /tmp/accounts.edn
           PORT: "8092"
         run: |
           java -Djava.net.preferIPv4Stack=true -jar target/gensymbiosis.jar &
           echo $! > /tmp/public.pid
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8092/health && break; sleep 1; done
-          curl -fsS http://127.0.0.1:8092/api/mode | jq -e '.public == true'
-          curl -fsS http://127.0.0.1:8092/api/page | jq -e '.version == 0'
-          curl -fsS http://127.0.0.1:8092/ui/ | grep -q '/ui/js/main.js'
-          curl -fsS http://127.0.0.1:8092/api/environments | jq -e '.environments | length > 0'
           code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          where() { curl -s -o /dev/null -w '%{redirect_url}' "$@"; }
+          curl -fsS http://127.0.0.1:8092/auth | grep -q 'Sign in with Google'
+          [ "$(where http://127.0.0.1:8092/ui/)" = http://127.0.0.1:8092/auth ]
+          where http://127.0.0.1:8092/auth/sign-in | grep -q '^https://accounts.google.com/o/oauth2/v2/auth?'
+          [ "$(code http://127.0.0.1:8092/api/mode)" = 401 ]
+          [ "$(code http://127.0.0.1:8092/api/page)" = 401 ]
           auth=(-H "Authorization: Bearer $GENSYMBIOSIS_TOKEN" -H 'Content-Type: application/json')
-          [ "$(code -X POST http://127.0.0.1:8092/api/eval "${auth[@]}" -d '{"code": "(+ 1 2)"}')" = 404 ]
-          [ "$(code -X POST http://127.0.0.1:8092/mcp "${auth[@]}" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" = 404 ]
-          [ "$(code -X PUT http://127.0.0.1:8092/api/defs/triple "${auth[@]}" -d '{"source": "(fn [x] x)"}')" = 405 ]
-          [ "$(code -X PUT http://127.0.0.1:8092/api/page "${auth[@]}" -d '{"cells": "[]"}')" = 405 ]
+          [ "$(code -X POST http://127.0.0.1:8092/api/eval "${auth[@]}" -d '{"code": "(+ 1 2)"}')" = 401 ]
+          [ "$(code -X POST http://127.0.0.1:8092/mcp "${auth[@]}" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" = 401 ]
           kill $(cat /tmp/public.pid); wait $(cat /tmp/public.pid) || true
 
       - name: A restart against XTDB keeps the genome, the world, the page, the portals and life

@@ -3,6 +3,7 @@
   a file given on the command line replaces them."
   (:require [aero.core :as aero]
             [clojure.java.io :as io]
+            [clojure.string :as str]
             [clojure.tools.logging :as log]))
 
 (defn load-config
@@ -15,6 +16,12 @@
   "Is this a public server (see :public? in resources/config.edn)?"
   [config]
   (true? (:public? config)))
+
+(defn auth?
+  "Must people sign in (with Google, and be let in) to use this server?
+  Always in public mode."
+  [config]
+  (or (public? config) (true? (get-in config [:auth :google?]))))
 
 (defn harden
   "In public mode, turn off whatever would run code sent from outside,
@@ -36,10 +43,35 @@
             (assoc-in [:nrepl :port] nil)
             (assoc-in [:db :url] nil)))))
 
+(defn- origin-of [url]
+  (when-let [[_ o] (re-find #"^(https?://[^/]+)" (str url))] o))
+
+(defn with-base-origin
+  "Pages served from the server's own public address may open its
+  WebSockets: add that origin to the allowed ones."
+  [config]
+  (if-let [o (origin-of (get-in config [:auth :base-url]))]
+    (update-in config [:http :allowed-origins] #(str/join "," (remove str/blank? [% o])))
+    config))
+
 (defn validate!
   "Throw if the config would start something unsafe or broken."
   [{:keys [evolve] :as config}]
   (when (and (:enabled? evolve) (empty? (:token evolve)))
     (throw (ex-info "Evolution is enabled but no token is set. Set GENSYMBIOSIS_TOKEN or :evolve :token."
                     {:evolve (dissoc evolve :token)})))
+  (when (auth? config)
+    (let [{:keys [base-url client-id client-secret session-secret]} (:auth config)
+          missing (cond-> []
+                    (str/blank? base-url)      (conj "GENSYMBIOSIS_BASE_URL")
+                    (str/blank? client-id)     (conj "GOOGLE_CLIENT_ID")
+                    (str/blank? client-secret) (conj "GOOGLE_CLIENT_SECRET")
+                    (< (count (str session-secret)) 32) (conj "GENSYMBIOSIS_SESSION_SECRET (32 characters or more)"))]
+      (when (seq missing)
+        (throw (ex-info (str "Sign-in with Google is on" (when (public? config) " (public mode)")
+                             " but these aren't set: " (str/join ", " missing))
+                        {:missing missing})))
+      (when-not (origin-of base-url)
+        (throw (ex-info "GENSYMBIOSIS_BASE_URL should be an http(s) address, like https://gensymbiosis.dfornika.net"
+                        {:base-url base-url})))))
   config)

@@ -27,3 +27,4 @@ node_modules/
 
 # Built by shadow-cljs into the server's resources
 /resources/public/ui/js/
+accounts.edn
