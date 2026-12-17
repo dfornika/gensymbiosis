@@ -231,7 +231,7 @@
       (draw-sprites! back (filter #(= :back (:layer %)) sprites) px)
       (draw-sprites! front (remove #(= :back (:layer %)) sprites) px)
       (battlefield/draw! bf-under bf-layer bf-over {:ww ww :wh wh :px px :zoom (:zoom view)})
-      (reset! !drawn (+ (count shapes) (battlefield/count-robots))))
+      (reset! !drawn (count shapes)))
     (sound/play! notes)))
 
 (defn- screen-point [^js e]
