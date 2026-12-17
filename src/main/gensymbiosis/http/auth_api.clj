@@ -15,7 +15,10 @@
     GET  /auth/callback        back from Google
     POST /auth/sign-out
     GET  /auth/admin           admins: every account, with approve and reject
-    POST /auth/admin/decide    admins: sub, status (approved, rejected, pending)"
+    POST /auth/admin/decide    admins: sub, status (approved, rejected, pending)
+    GET  /auth/tokens          your access tokens, for AI agents on /mcp
+    POST /auth/tokens          make one (label); it's shown this once
+    POST /auth/tokens/revoke   id"
   (:require [clojure.string :as str]
             [clojure.tools.logging :as log]
             [gensymbiosis.accounts :as accounts]
@@ -59,7 +62,10 @@
                  "body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#1d2030}"
                  "a.button,button{display:inline-block;font:inherit;padding:.5rem 1rem;border:1px solid #3b5bdb;"
                  "border-radius:.4rem;background:#3b5bdb;color:#fff;text-decoration:none;cursor:pointer}"
-                 "button.quiet{background:#fff;color:#3b5bdb}table{border-collapse:collapse;width:100%}"
+                 "button.quiet,a.quiet{background:#fff;color:#3b5bdb}code,pre{font:14px/1.4 ui-monospace,monospace}"
+                 "pre{background:#f3f4f8;padding:.75rem;overflow-x:auto;white-space:pre-wrap;word-break:break-all}"
+                 "input[type=text]{font:inherit;padding:.4rem;border:1px solid #bbb;border-radius:.4rem}"
+                 "table{border-collapse:collapse;width:100%}"
                  "td,th{text-align:left;padding:.3rem .5rem;border-bottom:1px solid #ddd}form{display:inline}"
                  ".muted{color:#666}</style></head><body><h1>gensymbiosis</h1>"
                  (apply str body)
@@ -94,6 +100,7 @@
                   (= :approved (:status a))
                   ["<p>Signed in as " (esc (:email a)) ".</p>"
                    "<p><a class=\"button\" href=\"/ui/\">Play</a> "
+                   "<a class=\"button quiet\" href=\"/auth/tokens\">Connect an AI agent</a> "
                    (when (:admin? a) "<a class=\"button\" href=\"/auth/admin\">Let people in</a> ")
                    "</p>" (sign-out-form session)]
 
@@ -130,6 +137,79 @@
                         (apply str rows) "</table>")
                    "<p class=\"muted\">Nobody has signed in yet.</p>"))
            :session session)))
+
+;; ---------------------------------------------------------------------------
+;; Access tokens, for agents
+
+(defn- mcp-url [auth-config]
+  (str (str/replace (str (:base-url auth-config)) #"/+$" "") "/mcp"))
+
+(defn- tokens-page
+  "Your tokens, a form to make one, and, just after making one, the token
+  itself (`made`) with how to give it to an agent."
+  [accts auth-config request made]
+  (let [session (with-csrf (:session request))
+        a       (account-of accts request)
+        url     (mcp-url auth-config)
+        rows    (for [{:keys [id label created]} (accounts/tokens accts (:sub a))]
+                  (str "<tr><td>" (esc label) "</td><td class=\"muted\">"
+                       (esc (subs (str created) 0 (min 10 (count (str created))))) "</td><td>"
+                       "<form method=\"post\" action=\"/auth/tokens/revoke\">" (csrf-field session)
+                       "<input type=\"hidden\" name=\"id\" value=\"" (esc id) "\">"
+                       "<button class=\"quiet\" type=\"submit\">Revoke</button></form></td></tr>"))]
+    (assoc (html 200 "gensymbiosis: connect an AI agent"
+                 "<p><a href=\"/auth\">Back</a></p><h2>Connect an AI agent</h2>"
+                 (if made
+                   (str "<p><strong>Your new token, \"" (esc (:label made)) "\".</strong> Copy it now: it won't be"
+                        " shown again. Anyone who has it can act for you here, so keep it like a password.</p>"
+                        "<pre>" (esc (:token made)) "</pre>"
+                        "<p>For Claude Code:</p><pre>claude mcp add --transport http gensymbiosis " (esc url)
+                        " --header \"Authorization: Bearer " (esc (:token made)) "\"</pre>"
+                        "<p>For other MCP clients, a Streamable HTTP server at <code>" (esc url) "</code> with the"
+                        " header <code>Authorization: Bearer &lt;token&gt;</code>, for example:</p>"
+                        "<pre>{\"mcpServers\": {\"gensymbiosis\": {\"type\": \"http\", \"url\": \"" (esc url)
+                        "\",\n  \"headers\": {\"Authorization\": \"Bearer " (esc (:token made)) "\"}}}}</pre>")
+                   (str "<p>An agent (Claude, or any MCP client) can use this game as you: look at the worlds,"
+                        " read genomes and run experiments on copies, the things you can do here. It can't"
+                        " change the live worlds. Give it an access token; you can revoke one at any time.</p>"))
+                 "<h3>Your tokens</h3>"
+                 (if (seq rows)
+                   (str "<table><tr><th>Label</th><th>Made</th><th></th></tr>" (apply str rows) "</table>")
+                   "<p class=\"muted\">None yet.</p>")
+                 "<h3>Make one</h3><form method=\"post\" action=\"/auth/tokens\">" (csrf-field session)
+                 "<input type=\"text\" name=\"label\" maxlength=\"60\" placeholder=\"e.g. Claude on my laptop\"> "
+                 "<button type=\"submit\">Make a token</button></form>")
+           :session session)))
+
+(declare csrf-ok? redirect)
+
+(defn- approved-only [accts f]
+  (fn [request]
+    (let [a (account-of accts request)]
+      (if (= :approved (:status a))
+        (f request a)
+        (redirect "/auth")))))
+
+(defn- make-token [accts auth-config]
+  (approved-only accts
+                 (fn [request a]
+                   (if-not (csrf-ok? request)
+                     {:status 403 :body {:error "bad or missing CSRF token"}}
+                     (let [r (accounts/mint-token! accts (:sub a) (get-in request [:form-params "label"]))]
+                       (if (:error r)
+                         {:status 400 :body r}
+                         (do (log/info (:email a) "made access token" (:id r))
+                             (tokens-page accts auth-config request r))))))))
+
+(defn- revoke-token [accts]
+  (approved-only accts
+                 (fn [request a]
+                   (if-not (csrf-ok? request)
+                     {:status 403 :body {:error "bad or missing CSRF token"}}
+                     (let [id (get-in request [:form-params "id"])]
+                       (when (accounts/revoke-token! accts (:sub a) id)
+                         (log/info (:email a) "revoked access token" id))
+                       (redirect "/auth/tokens"))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Handlers
@@ -208,7 +288,10 @@
                                     (if (:admin? (account-of accounts request))
                                       (admin-page accounts request)
                                       (redirect "/auth")))}}]
-        ["/admin/decide" {:post {:handler (decide accounts)}}]]])))
+        ["/admin/decide" {:post {:handler (decide accounts)}}]
+        ["/tokens" {:get  {:handler (approved-only accounts (fn [request _] (tokens-page accounts auth-config request nil)))}
+                    :post {:handler (make-token accounts auth-config)}}]
+        ["/tokens/revoke" {:post {:handler (revoke-token accounts)}}]]])))
 
 ;; ---------------------------------------------------------------------------
 ;; The gate, around everything (the UI's files included)
@@ -224,16 +307,32 @@
        (or (= uri "/") (str/starts-with? uri "/ui"))
        (not= "websocket" (some-> (get headers "upgrade") str/lower-case))))
 
+(defn- bearer [request]
+  (some->> (get-in request [:headers "authorization"]) (re-matches #"(?i)Bearer\s+(\S+)") second))
+
+(defn token-account
+  "The approved account whose access token the request carries (with
+  :token-id), or nil."
+  [accts request]
+  (let [a (some->> (bearer request) (accounts/token-account accts))]
+    (when (= :approved (:status a)) a)))
+
 (defn wrap-gate
   "Let a request through only with an approved account (and put that
-  account on the request as ::account), or to an open path."
+  account on the request as ::account), or to an open path. On /mcp an
+  access token of an approved account will do instead of the session."
   [handler accts]
   (fn [request]
-    (let [a (account-of accts request)]
+    (let [t (when (= "/mcp" (:uri request)) (token-account accts request))
+          a (or t (account-of accts request))]
       (cond
+        t                            (handler (assoc request ::account t))
         (open-path? (:uri request))  (handler (cond-> request a (assoc ::account a)))
         (= :approved (:status a))    (handler (assoc request ::account a))
         (page-load? request)         (redirect "/auth")
+        (= "/mcp" (:uri request))
+        {:status 401 :headers {"Content-Type" "application/json" "WWW-Authenticate" "Bearer"}
+         :body "{\"error\":\"an access token is needed: sign in at /auth and choose Connect an AI agent\"}"}
         :else {:status 401 :headers {"Content-Type" "application/json"}
                :body "{\"error\":\"sign in first, at /auth\"}"}))))
 

@@ -10,13 +10,22 @@
 
   The accounts live in one EDN file, written whole on every change (a
   handful of people, so that's fine), and read back on start. With no file
-  they live in memory only and are gone on a restart."
+  they live in memory only and are gone on a restart.
+
+  An approved account can also make access tokens, for an AI agent (or any
+  MCP client) to act as that person on /mcp. Only a SHA-256 hash of each is
+  kept; the token itself is shown once, when it's made. A token counts only
+  while its account is approved, so rejecting someone shuts their agents
+  out too."
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.tools.logging :as log])
-  (:import [java.nio.file Files StandardCopyOption]
-           [java.time Instant]))
+  (:import [java.nio.charset StandardCharsets]
+           [java.nio.file Files StandardCopyOption]
+           [java.security MessageDigest SecureRandom]
+           [java.time Instant]
+           [java.util Base64 HexFormat]))
 
 (def statuses #{:pending :approved :rejected})
 
@@ -76,7 +85,7 @@
 
 (defn- view [accts a]
   (when a
-    (cond-> (assoc a :admin? (admin? accts a))
+    (cond-> (-> a (dissoc :tokens) (assoc :admin? (admin? accts a)))
       (admin? accts a) (assoc :status :approved))))
 
 (defn account
@@ -121,3 +130,72 @@
   (->> (vals @(:state accts))
        (map #(view accts %))
        (sort-by :created)))
+
+;; ---------------------------------------------------------------------------
+;; Access tokens, for agents
+
+(def token-prefix
+  "Every access token starts with this, so one is easy to spot (and to
+  tell from the server's own admin token)."
+  "gsb_")
+
+(def max-tokens "How many tokens one account may have at once." 5)
+
+(defn- random-text [n]
+  (let [b (byte-array n)]
+    (.nextBytes (SecureRandom.) b)
+    (.encodeToString (.withoutPadding (Base64/getUrlEncoder)) b)))
+
+(defn- sha256-hex [^String s]
+  (.formatHex (HexFormat/of)
+              (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s StandardCharsets/UTF_8))))
+
+(defn tokens
+  "The account's tokens, oldest first, without their hashes:
+  {:id :label :created}."
+  [accts sub]
+  (->> (vals (get-in @(:state accts) [sub :tokens]))
+       (map #(dissoc % :hash))
+       (sort-by :created)))
+
+(defn mint-token!
+  "Make an access token for the account `sub`, labelled `label` (so its
+  owner can tell their tokens apart). Returns {:token :id :label :created}:
+  the only time the token itself is seen. Or {:error ...} if there's no
+  such approved account or it has `max-tokens` already."
+  [accts sub label]
+  (let [a (account accts sub)]
+    (cond
+      (not= :approved (:status a)) {:error "only an approved account can make tokens"}
+      (>= (count (tokens accts sub)) max-tokens) {:error (str "at most " max-tokens " tokens; revoke one first")}
+      :else
+      (let [token (str token-prefix (random-text 32))
+            id    (random-text 6)
+            label (let [l (str/trim (str label))]
+                    (if (str/blank? l) "agent" (subs l 0 (min 60 (count l)))))
+            t     {:id id :label label :created (str (Instant/now)) :hash (sha256-hex token)}]
+        (change! accts #(assoc-in % [sub :tokens id] t))
+        (assoc (dissoc t :hash) :token token)))))
+
+(defn revoke-token!
+  "Take token `id` away from the account `sub`. Returns true if it had it."
+  [accts sub id]
+  (boolean
+   (when (get-in @(:state accts) [sub :tokens id])
+     (change! accts #(update-in % [sub :tokens] dissoc id))
+     true)))
+
+(defn token-account
+  "The account `token` belongs to, with :token-id and :token-label, or nil
+  if it isn't one. Whether that account may play is the caller's
+  question (see approved?)."
+  [accts token]
+  (when (and (string? token) (str/starts-with? token token-prefix))
+    (let [h (sha256-hex token)]
+      (some (fn [[sub a]]
+              (some (fn [[id t]]
+                      (when (MessageDigest/isEqual (.getBytes ^String h StandardCharsets/UTF_8)
+                                                   (.getBytes ^String (str (:hash t)) StandardCharsets/UTF_8))
+                        (assoc (account accts sub) :token-id id :token-label (:label t))))
+                    (:tokens a)))
+            @(:state accts)))))

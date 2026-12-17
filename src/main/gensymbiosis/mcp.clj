@@ -466,6 +466,47 @@
             t))
         base-tools))
 
+(def public-tool-names
+  "What an agent may use on a public server, acting for a signed-in person:
+  what that person can do in the browser. It can look at the worlds and run
+  experiments on copies of them, but not change them, and nothing in it runs
+  code sent from outside."
+  #{"census" "wait" "strains" "sample" "organism" "phylogeny" "disassemble" "express" "search"
+    "sandbox" "forecast" "sweep" "dreams" "environments" "environment" "watch"})
+
+(def public-max-wait-ticks
+  "`wait` holds a request open while the world ticks: on a public server,
+  not for long."
+  40)
+
+(def public-tools
+  "The tools a public server lists."
+  (into []
+        (comp (filter (comp public-tool-names :name))
+              (map (fn [t]
+                     (if (= "wait" (:name t))
+                       (assoc-in t [:inputSchema :properties :ticks :maximum] public-max-wait-ticks)
+                       t))))
+        tools))
+
+(def public-instructions
+  (str "gensymbiosis is an artificial-life game on a shared server: worlds of robots (hosts) and computer "
+       "viruses that run all the time, watched by the people signed in. You act for one of them, and can "
+       "do what they can: look, and experiment on copies. Nothing you do here changes the live worlds. "
+       "Every organism has a genome of bytes (sent as hex). At birth a ribosome reads it, like a CPU: start "
+       "and stop opcodes mark genes, and each gene makes proteins. Enzymes are small lists like (map (+ 3)) "
+       "or (tag odd? :virion) that stand for transducers, run over a batch of numbers each tick: numbers in "
+       "the food band feed a host. Structural proteins are body parts (dish lasers, arm claws, panel armour, "
+       "tanks, wheels), receptors, viral coats (a coat must fit a receptor to get in), antivirus signatures, "
+       "fidelity and integrase. Programs like (program (ld energy) (cmpi 22) (blt 2) (ldi 1) (st divide)) run "
+       "each tick on the robot's CPU. Hosts are S, I or R. Robots belong to the faction of the world they were "
+       "born in, move between worlds through links, and fight robots of other factions. "
+       "`environments` lists the worlds (home first) and how they're linked; `census` and `wait` show how one "
+       "is doing; `strains`, `sample`, `organism`, `phylogeny` and `search` look closely; `disassemble` and "
+       "`express` read a genome; `sandbox`, `forecast` and `sweep` run experiments on copies; `dreams` shows "
+       "the macros a world has learnt; `watch` shows the monitoring centre. The life tools take an optional "
+       "`env` (default home)."))
+
 (defn- tool-result
   "Wrap a tool's data in an MCP CallToolResult. `encode` turns data into a
   JSON string for the text content."
@@ -558,11 +599,16 @@
 (declare call-tool*)
 
 (defn call-tool
-  "Run one tool. Returns {:data x :error? bool}. A life tool with `env`
-  acts on that environment's world."
+  "Run one tool. Returns {:data x :error? bool}, or ::unknown. A life tool
+  with `env` acts on that environment's world. With :public? in `ctx`, only
+  the public tools exist, and `wait` is kept short."
   [ctx tool-name args]
-  (let [env (:env args)]
+  (let [env  (:env args)
+        args (cond-> args
+               (and (:public? ctx) (= "wait" tool-name))
+               (update :ticks #(min public-max-wait-ticks (if (integer? %) % 20))))]
     (cond
+      (and (:public? ctx) (not (public-tool-names tool-name))) ::unknown
       (not (and (life-tools tool-name) (some? env))) (call-tool* ctx tool-name args)
       (nil? (:environments ctx)) {:data {:error "no environments here"} :error? true}
       :else
@@ -950,13 +996,13 @@
         (response id {:protocolVersion (negotiate-version (:protocolVersion params))
                       :capabilities {:tools {:listChanged false}}
                       :serverInfo server-info
-                      :instructions instructions})
+                      :instructions (if (:public? ctx) public-instructions instructions)})
 
         "ping"
         (response id {})
 
         "tools/list"
-        (response id {:tools tools})
+        (response id {:tools (if (:public? ctx) public-tools tools)})
 
         "tools/call"
         (let [tool-name (:name params)
