@@ -6,12 +6,13 @@
   (and evolution on). On a public server, the admin kind is gone, as is
   everything else that runs code sent from outside; instead an agent acting
   for a signed-in person, with one of their access tokens (see
-  gensymbiosis.accounts), gets the public tools: looking and experimenting
-  on copies. The sign-in gate (gensymbiosis.http.auth-api) checks the token
+  gensymbiosis.accounts), gets the public tools: looking, experimenting
+  on copies, and driving their side's robots (gensymbiosis.pilot). The sign-in gate (gensymbiosis.http.auth-api) checks the token
   and the account's limits (gensymbiosis.http.limits)."
   (:require [gensymbiosis.config :as config]
             [gensymbiosis.http.evolve-api :as evolve-api]
             [gensymbiosis.mcp :as mcp]
+            [gensymbiosis.pilot :as pilot]
             [clojure.string :as str]
             [muuntaja.core :as m]))
 
@@ -58,16 +59,19 @@
 
 (defn- handler [ctx]
   (fn [request]
-    (if-some [out (mcp/handle-payload ctx (:body-params request))]
+    (if-some [out (mcp/handle-payload (assoc ctx :account (:gensymbiosis.http.auth-api/account request))
+                                      (:body-params request))]
       {:status 200 :body out}
       {:status 202})))
 
-(defn routes [{:keys [config genome store habitat world environments]}]
+(defn routes [{:keys [config genome store habitat world environments sides]}]
   (let [ctx {:genome genome
              :store store
              :habitat habitat
              :world world
              :environments environments
+             :sides sides
+             :pilot-limiter (pilot/limiter)
              :equiv evolve-api/json-equiv
              :json-safe evolve-api/json-safe
              :encode encode-json}

@@ -1278,7 +1278,10 @@
        :virus (when at {:at at :len len :hue (get-in h [:infection :virus-hue])})
        :weapons {:lasers (get parts :dish 0) :claws (get parts :arm 0)}
        :lost (or lost {})
-       :parts (get-in h [:traits :parts])})))
+       :parts (get-in h [:traits :parts])
+       ;; Who drives it, if a player's agent does, and what it last said.
+       :pilot (get-in h [:pilot :name])
+       :said (when-let [{:keys [text by]} (:said h)] {:text text :by by})})))
 
 (defn card
   "The gene card of robot `id` in world `w` (see `gene-card`)."
@@ -1307,6 +1310,43 @@
         n   (volatile! 0)]
     (swap! (:state w) (fn [s] (let [[s k] (battle/order s ids faction mode to)] (vreset! n k) s)))
     @n))
+
+(defn- swap-why!
+  "Run battle function `f` (s & args -> [s why]) on this world's state.
+  Returns why, or nil when it went through."
+  [w f & args]
+  (let [why (volatile! nil)]
+    (swap! (:state w) (fn [s] (let [[s r] (apply f s args)] (vreset! why r) s)))
+    @why))
+
+(defn inhabit!
+  "Player `pilot` ({:sub :name}) on side `faction` drives robot `id` here
+  (gensymbiosis.battle/inhabit). Nil, or why not."
+  [w id faction pilot]
+  (swap-why! w battle/inhabit id faction pilot))
+
+(defn let-go!
+  "Player `sub` lets go of robot `id` here."
+  [w id sub]
+  (swap! (:state w) battle/release id sub)
+  nil)
+
+(defn pilot-order!
+  "Player `sub`'s order for robot `id` here, which they drive
+  (gensymbiosis.battle/pilot-order). Nil, or why not."
+  [w id sub order]
+  (swap-why! w battle/pilot-order id sub order))
+
+(defn say!
+  "Player `sub`'s robot `id` here says `text`. Nil, or why not."
+  [w id sub text]
+  (swap-why! w battle/say id sub text))
+
+(defn touch-pilot!
+  "Player `sub` looked through robot `id` here."
+  [w id sub]
+  (swap! (:state w) battle/touch-pilot id sub)
+  nil)
 
 (defn build!
   "Side `faction` builds a `kind` (:turret or :wall) at x, y (0-1) here,
@@ -1816,7 +1856,9 @@
                            (conj seen p)))
                   seen))]
     (-> (select-keys s [:tick :next :params :quiet :macros :dreams :shed :builds :next-build])
-        (assoc :hosts (update-vals (:hosts s) #(dissoc % :proteins :traits :expressing))
+        ;; Pilots don't outlast a restart: their robots go back to their own ways.
+        (assoc :hosts (update-vals (:hosts s) #(cond-> (dissoc % :proteins :traits :expressing :pilot)
+                                                  (get-in % [:order :pilot?]) (dissoc :order)))
                :viruses (update-vals (:viruses s) #(dissoc % :proteins :traits)))
         (assoc :lineage (select-keys (:lineage s) (into keep (map :id alive)))))))
 

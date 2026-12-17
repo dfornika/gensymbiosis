@@ -45,7 +45,8 @@
   (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
   (:require [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]
             [gensymbiosis.life.places :as places]
-            [gensymbiosis.life.station :as station]))
+            [gensymbiosis.life.station :as station]
+            [clojure.string :as str]))
 
 (def aspect 1.5)
 
@@ -266,6 +267,20 @@
          :enemy   enemy
          :enemy-d ed}))))
 
+(defn- aimed
+  "`seen` for a robot sent after one robot: where that robot is, and, once
+  it's in sight, it as the enemy to fight. A target that's gone, or on
+  its own side, is no target."
+  [seen s h]
+  (let [t (get-in s [:hosts (get-in h [:order :target])])]
+    (if (or (nil? t) (= (:faction t) (:faction h)) (nil? (:pos t)))
+      seen
+      (let [[x y] (:pos h) [ox oy] (:pos t)
+            dx (* *size* aspect (- ox x)) dy (* *size* (- oy y))
+            d  (Math/sqrt (+ (* dx dx) (* dy dy)))]
+        (cond-> (assoc seen :target-pos (:pos t))
+          (< d sense) (assoc :enemy t :enemy-d d))))))
+
 (defn- fronts
   "Where each faction here is, on average: {faction [x y]}."
   [hosts]
@@ -295,17 +310,19 @@
   [s h kit {:keys [mid heading apart enemy enemy-d] :as seen}]
   (let [{:keys [lasers arms range max-hp]} kit
         p       (:pos h)
-        {mode :mode to :to} (when-not (:exit h) (:order h))
+        {mode :mode to :to fire :fire} (when-not (:exit h) (:order h))
+        quiet?  (false? fire)
+        tpos    (:target-pos seen)
         d-to    (when to (dist p to))
         armed?  (and (pos? (+ lasers arms)) (> (:hp h) (* 0.35 max-hp)))
         hungry? (and (< (:energy h 0) 10)
                      (not= mode :hold)
                      (or (not= mode :hunt) (< (:energy h 0) 4)))
-        engage? (and enemy (< enemy-d sense)
+        engage? (and enemy (< enemy-d sense) (not quiet?)
                      (not= mode :hold)
                      (or (not= mode :guard) (< d-to 0.3)))
         {build :build build-d :build-d} seen
-        siege?  (and build (not engage?) armed? (< build-d sense) (not (:exit h))
+        siege?  (and build (not engage?) armed? (< build-d sense) (not (:exit h)) (not quiet?)
                      (not= mode :hold)
                      (or (not= mode :guard) (< (dist to (:pos build)) 0.3)))
         free?   (nil? mode)
@@ -326,6 +343,9 @@
              (scale (towards p (:pos build)) (if (> build-d (* 0.7 range)) 1.2 0.0))
              (scale (towards p (:pos build)) 1.6)))
       hungry?   (add (scale (towards p (food-spot s)) 0.6))
+      ;; The robot it was sent after, while it's still out of sight.
+      (and tpos (not engage?) (not (:exit h)))
+      (add (scale (towards p tpos) 1.6))
       ;; Armed robots with nobody in sight go looking: toward the middle
       ;; of the nearest other faction here. Hunters always do.
       (and (or free? (= mode :hunt)) armed? (not (:exit h)) (or (nil? enemy) (>= enemy-d sense)))
@@ -392,14 +412,15 @@
   ready, a claw if it's within reach."
   [s h kit {:keys [enemy enemy-d build build-d]}]
   (let [{:keys [lasers arms range]} kit
-        ready? (and (pos? lasers) (<= (:cool h 0) 0))
+        ready? (and (pos? lasers) (<= (:cool h 0) 0) (not (false? (get-in h [:order :fire]))))
         shoot? (and enemy ready? (<= enemy-d range)
                     (clear-line? s (:pos h) (:pos enemy)))
-        claw?  (and enemy (pos? arms) (<= enemy-d reach))
+        hold?  (false? (get-in h [:order :fire]))
+        claw?  (and enemy (pos? arms) (<= enemy-d reach) (not hold?))
         ;; Nobody to fight: a build of another side will do.
         b-shoot? (and build (not shoot?) ready? (<= build-d range)
                       (clear-line? s (:pos h) (:pos build) (:id build)))
-        b-claw?  (and build (not claw?) (pos? arms)
+        b-claw?  (and build (not claw?) (pos? arms) (not hold?)
                       (<= build-d (+ reach (:radius (build-kinds (:kind build))))))]
     {:hits   (cond-> []
                shoot?   (conj [(:id enemy) (* 5.0 lasers) (:id h)])
@@ -624,13 +645,15 @@
 
 (declare step-sized)
 
+(declare quiet-pilots-leave)
+
 (defn step
   "The robots of world `s` one step on: placed if new, moved, firing.
   Destroyed robots go (bury is world's `bury`, called with the state, the
   robot and why); robots at their gate go to :departures. Shots, sparks
   and wrecks are added to :events for the pages."
   [s bury]
-  (sized s (step-sized (drain-gates (sync-gates s)) bury)))
+  (sized s (step-sized (quiet-pilots-leave (drain-gates (sync-gates s))) bury)))
 
 (defn- step-sized [s bury]
   (let [p     (:params s)
@@ -642,7 +665,8 @@
         builds (vals (:builds s))
         seen  (mapv (fn [h] (cond-> (scan h (around g h))
                               builds (merge (let [[b d] (nearest-build builds h)]
-                                              (when b {:build b :build-d d})))))
+                                              (when b {:build b :build-d d})))
+                              (get-in h [:order :target]) (aimed s h)))
                     hosts)
         [bs t-hits t-shots] (if builds (turret-fire s hosts) [nil [] []])
         s     (cond-> s builds (assoc :builds bs))
@@ -730,7 +754,8 @@
   "The battlefield for the pages, compact: robots as a flat vector
   [id-number x y flags ...] (x and y 0-1000; flags: state in bits 0-1,
   provirus bit 2, faction in bits 3-5, facing left bit 6, health 0-3 in
-  bits 7-8, lasers working bit 9, under orders bit 10), and what happened since the events
+  bits 7-8, lasers working bit 9, under orders bit 10, driven by a pilot
+  bit 11), and what happened since the events
   were last cleared. `robots` are the ones whose looks go along."
   [s robots]
   (let [hs (vals (:hosts s))]
@@ -746,7 +771,8 @@
                                        (if (neg? (first (:vel h [0 0]))) 64 0)
                                        (bit-shift-left health 7)
                                        (if (pos? lasers) 512 0)
-                                       (if (:order h) 1024 0))]))
+                                       (if (:order h) 1024 0)
+                                       (if (:pilot h) 2048 0))]))
                           (filter :pos hs)))
      :looks  (mapv look robots)
      :shots  (mapv #(mapv q %) (get-in s [:events :shots]))
@@ -812,5 +838,96 @@
                               (dissoc h :order)))))
              s ids)
      (count ids)]))
+
+;; ---------------------------------------------------------------------------
+;; Pilots: an agent acting for a player drives a few of their side's robots
+
+(def pilot-quiet-steps
+  "How long a pilot can say nothing before its robots go back to their own
+  ways, in battle steps (three minutes)."
+  1800)
+
+(def max-said "The longest a pilot's line can be, in characters." 140)
+
+(defn- pilot-of [s id] (get-in s [:hosts id :pilot]))
+
+(defn- yours?
+  "Is robot `id` driven by the player `sub`?"
+  [s id sub]
+  (= sub (:sub (pilot-of s id))))
+
+(defn inhabit
+  "Player `pilot` ({:sub :name}), on side `faction`, takes the wheel of
+  robot `id`. -> [s nil], or [s why]: \"robot\" (none here), \"side\" (not
+  theirs) or \"taken\" (someone else drives it)."
+  [s id faction pilot]
+  (let [h (get-in s [:hosts id])]
+    (cond
+      (nil? h) [s "robot"]
+      (not= faction (:faction h)) [s "side"]
+      (and (:pilot h) (not= (:sub pilot) (get-in h [:pilot :sub]))) [s "taken"]
+      :else [(assoc-in s [:hosts id :pilot] (assoc (select-keys pilot [:sub :name]) :at (:frame s 0))) nil])))
+
+(defn release
+  "Player `sub` lets go of robot `id`: its pilot's order goes too."
+  [s id sub]
+  (if (yours? s id sub)
+    (update-in s [:hosts id] (fn [h] (cond-> (dissoc h :pilot)
+                                       (get-in h [:order :pilot?]) (dissoc :order))))
+    s))
+
+(defn pilot-order
+  "Player `sub`'s order for robot `id`, which they drive: `mode` (one of
+  `modes`; :hunt with a target, else :guard), the spot `to` [x y] (0-1), a `target` robot
+  to go after, and `fire` (false holds fire). The order stays until the
+  next one, or until the pilot goes quiet. -> [s nil] or [s why]:
+  \"robot\" or \"pilot\" (not driven by them)."
+  [s id sub {:keys [mode to target fire]}]
+  (cond
+    (nil? (get-in s [:hosts id])) [s "robot"]
+    (not (yours? s id sub)) [s "pilot"]
+    :else
+    [(update-in s [:hosts id]
+                (fn [h]
+                  (-> h
+                      (assoc :order (cond-> {:mode (or mode (if target :hunt :guard)) :pilot? true
+                                             :to (or to (:pos h))}
+                                      target       (assoc :target target)
+                                      (false? fire) (assoc :fire false)))
+                      (assoc-in [:pilot :at] (:frame s 0)))))
+     nil]))
+
+(defn say
+  "Player `sub`'s robot `id` says `text` (cut to max-said), signed with the
+  pilot's name. -> [s nil] or [s why]."
+  [s id sub text]
+  (cond
+    (nil? (get-in s [:hosts id])) [s "robot"]
+    (not (yours? s id sub)) [s "pilot"]
+    :else (let [{:keys [name]} (pilot-of s id)
+                t (let [t (str/trim (str/replace (str text) #"\s+" " "))]
+                    (if (> (count t) max-said) (subs t 0 max-said) t))]
+            [(-> s
+                 (assoc-in [:hosts id :said] {:text t :by name :frame (:frame s 0)})
+                 (assoc-in [:hosts id :pilot :at] (:frame s 0)))
+             nil])))
+
+(defn touch-pilot
+  "Player `sub` looked through robot `id`: it still has a pilot."
+  [s id sub]
+  (if (yours? s id sub) (assoc-in s [:hosts id :pilot :at] (:frame s 0)) s))
+
+(defn- quiet-pilots-leave
+  "Robots whose pilots have said nothing for pilot-quiet-steps go back to
+  their own ways (checked every 50 steps)."
+  [s]
+  (let [f (:frame s 0)]
+    (if-not (zero? (mod f 50))
+      s
+      (reduce (fn [s [id h]]
+                (if (and (:pilot h) (> (- f (get-in h [:pilot :at] 0)) pilot-quiet-steps))
+                  (release s id (get-in h [:pilot :sub]))
+                  s))
+              s (:hosts s)))))
 
 (defn clear-events [s] (dissoc s :events))

@@ -211,6 +211,21 @@
                               (str/join ", " makes)
                               (cond virus " (broken by a virus)" (not on) " (switched off)" :else ""))))))))))))
 
+(defui pilot-line
+  "Who drives this robot, if a player's agent does, and what it last
+  said, signed (gensymbiosis.pilot)."
+  [{:keys [id]}]
+  (let [{:keys [pilot said]} (use-gene-card id)]
+    ($ :<>
+       (when pilot
+         ($ :p {:class "profile-pilot" :data-testid "profile-pilot"}
+            ($ :span {:class "badge"} "◆ driven")
+            (str " by " pilot "'s agent")))
+       (when said
+         ($ :p {:class "profile-said" :data-testid "profile-said"}
+            (str "“" (:text said) "”")
+            ($ :span {:class "muted-light"} (str " (" (:by said) ")")))))))
+
 (defui card [{:keys [eid on-close]}]
   (let [o (use-live-organism eid)]
     (when o
@@ -234,6 +249,7 @@
               (str (player-names/display-name o) " is " (get state-words st "healthy") " and "
                    (names/mood o) "."
                    (when (:gone o) " It has left the canvas.")))
+           ($ pilot-line {:id eid})
            ($ thought-line {:organism o :traits (map :word traits)})
            ($ :ul {:class "profile-traits" :aria-label "Traits"}
               (for [{:keys [word why]} traits]

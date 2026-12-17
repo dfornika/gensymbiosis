@@ -61,8 +61,9 @@ On a public server (see [Public mode](running.md#public-mode)) the tools
 above are off, along with everything else that runs code sent from outside.
 Instead, anyone who has been let in can connect an agent of their own:
 Claude, or any MCP client. The agent acts as that person and can do what
-they can do in the browser: look at the worlds and run experiments on
-copies, but not change the live worlds.
+they can do in the browser: look at the worlds, run experiments on
+copies, and drive a few of their side's robots (below), but not change
+the worlds' life.
 
 1. Sign in, and on `/auth` choose **Connect an AI agent**. Give the token a
    label (which agent, which machine) and make it. It's shown once, with the
@@ -83,6 +84,27 @@ The tools an agent gets: `environments`, `environment`, `census`, `wait`
 `search`, `disassemble`, `express`, `sandbox`, `forecast`, `sweep`,
 `dreams` and `watch`. Each account gets 120 calls a minute and two at a
 time. Asking for any other tool gets "unknown tool".
+
+### Driving robots
+
+Once the person has picked a side, their agent can take the wheel of up
+to six of that side's robots, one driver per robot:
+
+- `pilot_robots` lists the side's robots, and which ones you drive.
+- `pilot_inhabit` and `pilot_release` take and give back the wheel.
+- `pilot_look` sees through a robot: itself, its friends nearby, and only
+  the enemies, builds and gates the side can see through its fog.
+- `pilot_order` sets where it goes (`x`, `y` from 0 to 1), its mode (hold,
+  guard, swarm, hunt), an enemy `target`, and `fire: false` to hold fire.
+  The last order stands until another comes.
+- `pilot_say` writes a line of monologue (140 characters at most), shown
+  on the robot's card with the person's name.
+
+A driven robot glows at the antenna and wears a badge, and its card says
+whose agent drives it. If the agent sends nothing for about three minutes
+(1800 battle steps), the robot goes back to its own ways. Pilot calls have
+their own limit: 60 a minute and two at a time. Nothing a pilot sends runs
+as code.
 
 The server keeps only a SHA-256 hash of each token, in the accounts file
 beside the account; a token starts with `gsb_`, and each account may have

@@ -106,3 +106,11 @@
            :wrecks (filterv (fn [[x y]] (seen-at? v x y)) (:wrecks snap))
            :builds (filterv (fn [[_ x y _ f]] (or (= side f) (seen-at? v x y))) (:builds snap))
            :energy (select-keys (:energy snap) [side]))))
+
+(defn in-sight
+  "A test for whether `side` (a faction) sees the point [x y] (0-1) of
+  world `s` right now, with its robots and builds there as they are."
+  [s side]
+  (let [^longs last (get (observe {} s [side]) side)
+        frame       (long (:frame s 0))]
+    (fn [[x y]] (= frame (aget last (cell-of x y))))))

@@ -303,3 +303,55 @@
         (is (not (battle/gate-open? end "dunes")))))
     (testing "a gate whose link went away goes too"
       (is (nil? (get-in (battle/step (assoc s1 :gates (sorted-set)) bury) [:builds "g-dunes"]))))))
+
+(deftest a-pilot-drives-one-of-its-sides-robots
+  (let [s0  (assoc (world/seeded) :faction "marsh" :hosts {})
+        a   (assoc (with-parts (world/seeded) [:dish :dish :tank :wheel] "marsh" [0.3 0.5]) :id "h1" :energy 5.0)
+        b   (assoc (with-parts (world/seeded) [] "highlands" [0.7 0.5]) :id "h2")
+        s   (-> s0 (assoc-in [:hosts "h1"] a) (assoc-in [:hosts "h2"] b))
+        dan {:sub "s1" :name "Dan"}
+        ann {:sub "s2" :name "Ann"}]
+    (testing "only its own side's robots, one driver each"
+      (is (= "side" (second (battle/inhabit s "h2" "marsh" dan))))
+      (is (= "robot" (second (battle/inhabit s "h9" "marsh" dan))))
+      (let [[s why] (battle/inhabit s "h1" "marsh" dan)]
+        (is (nil? why))
+        (is (= "Dan" (get-in s [:hosts "h1" :pilot :name])))
+        (is (= "taken" (second (battle/inhabit s "h1" "marsh" ann))))
+        (is (= "pilot" (second (battle/pilot-order s "h1" "s2" {:mode :hold}))) "only the driver gives orders")
+        (is (= "pilot" (second (battle/say s "h1" "s2" "hi"))))
+        (is (pos? (bit-and 2048 (nth (:robots (battle/snapshot s [])) 3))) "pages see it's driven")))
+    (testing "hold fire: it walks up to the enemy and leaves it alone"
+      (let [[s] (battle/inhabit s "h1" "marsh" dan)
+            [s] (battle/pilot-order s "h1" "s1" {:target "h2" :fire false})
+            end (steps s 150)]
+        (is (= :hunt (get-in s [:hosts "h1" :order :mode])) "a target means hunting it")
+        (is (some? (get-in end [:hosts "h2"])) "no shots")
+        (is (empty? (get-in end [:events :shots])))
+        (is (< (Math/abs (- (first (get-in end [:hosts "h1" :pos])) (first (get-in end [:hosts "h2" :pos])))) 0.25)
+            "but it went after it")
+        (testing "and fires once told to"
+          (let [[s] (battle/pilot-order end "h1" "s1" {:target "h2"})
+                end (reduce (fn [s _] (if (get-in s [:hosts "h2"]) (battle/step s bury) (reduced s))) s (range 400))]
+            (is (nil? (get-in end [:hosts "h2"])))))))
+    (testing "its monologue, capped and signed"
+      (let [[s] (battle/inhabit s "h1" "marsh" dan)
+            [s why] (battle/say s "h1" "s1" (apply str "Onward!  " (repeat 300 "x")))]
+        (is (nil? why))
+        (is (= battle/max-said (count (get-in s [:hosts "h1" :said :text]))))
+        (is (= "Onward! x" (subs (get-in s [:hosts "h1" :said :text]) 0 9)) "spaces squeezed")
+        (is (= "Dan" (get-in s [:hosts "h1" :said :by])))))
+    (testing "a quiet pilot lets go, and its order goes too"
+      (let [[s] (battle/inhabit s "h1" "marsh" dan)
+            [s] (battle/pilot-order s "h1" "s1" {:mode :hold})
+            end (steps (assoc s :frame 1) (+ battle/pilot-quiet-steps 60))]
+        (is (nil? (get-in end [:hosts "h1" :pilot])))
+        (is (nil? (get-in end [:hosts "h1" :order])))))
+    (testing "release lets go at once"
+      (let [[s] (battle/inhabit s "h1" "marsh" dan)
+            [s] (battle/pilot-order s "h1" "s1" {:mode :hold})
+            s   (battle/release s "h1" "s2")
+            _   (is (some? (get-in s [:hosts "h1" :pilot])) "not someone else's to release")
+            s   (battle/release s "h1" "s1")]
+        (is (nil? (get-in s [:hosts "h1" :pilot])))
+        (is (nil? (get-in s [:hosts "h1" :order])))))))
