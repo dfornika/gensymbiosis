@@ -7,6 +7,8 @@
   (:require [clojure.tools.logging :as log]
             [gensymbiosis.accounts :as accounts]
             [gensymbiosis.sides :as sides]
+            [gensymbiosis.sight :as sight]
+            [gensymbiosis.life.places :as places]
             [gensymbiosis.battle :as battle]
             [gensymbiosis.config :as config]
             [gensymbiosis.http.auth-api :as auth-api]
@@ -71,12 +73,19 @@
   are cleared (gensymbiosis.battle), tagged with the environment. Each
   page picks the environment it's looking at (gensymbiosis.http.page-api)."
   [pg id]
-  (let [known (atom {})]
+  (let [known (atom {})
+        fog   (atom {})
+        sides (sides/choices places/ids)]
     (fn [s]
       (when (and (zero? (mod (:frame s) world/events-every)) (page/watched? pg))
-        (let [[robots k] (battle/looks-to-send s @known)]
+        (let [[robots k] (battle/looks-to-send s @known)
+              fog        (swap! fog sight/observe s sides)]
           (reset! known k)
-          (page/emit! pg (assoc (battle/snapshot s robots) :kind :battle :env id)))))))
+          (page/emit! pg (assoc (battle/snapshot s robots)
+                                :kind :battle :env id
+                                ;; Each side's fog of war, for the pages to
+                                ;; pick from (gensymbiosis.sight).
+                                :views (into {} (for [side sides] [side (sight/view fog side (:frame s))])))))))))
 
 (defn attach-battles!
   "Every environment's battlefield goes to the pages; `attached` remembers

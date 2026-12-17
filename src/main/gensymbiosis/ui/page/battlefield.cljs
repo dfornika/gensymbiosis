@@ -69,6 +69,7 @@
                                   (transient {}) (partition 4 flat)))
                    ls    (reduce (fn [ls l] (assoc ls (:id l) l)) (:looks f) looks)]
                (assoc f :robots next :at t :every every :gates gates
+                      :fog (get m "fog") :cols (get m "cols") :rows (get m "rows")
                       :looks (select-keys ls (keys next))))))
     (swap! !fx
            (fn [fx]
@@ -242,6 +243,47 @@
   (into {} (for [[id _] gates] [id (let [i (.indexOf (clj->js faction-names) id)] (if (neg? i) 6 i))])))
 
 (defonce ^:private !pruned (atom 0))
+
+(def fog-alpha
+  "How dark each fog level is (gensymbiosis.sight): in sight, fading, dark."
+  [0 0.3 0.48 0.62 0.78])
+
+;; The fog as drawn: a canvas one pixel per cell, the texture over it and
+;; the string it was last drawn from.
+(defonce ^:private !fog (atom nil))
+
+(defn draw-fog!
+  "The fog of war over the world (sprite `s`, ww by wh pixels): a canvas a
+  pixel per cell, stretched smoothly so the edges are soft. Hidden when
+  this page plays no side (the snapshot has no fog)."
+  [^js s ww wh]
+  (let [{:keys [fog cols rows]} @!field]
+    (if-not (and (string? fog) (pos? cols) (= (count fog) (* cols rows)))
+      (set! (.-visible s) false)
+      (let [{:keys [^js canvas ^js tex drawn]}
+            (or (let [f @!fog] (when (and f (= cols (.-width (:canvas f))) (= rows (.-height (:canvas f)))) f))
+                (let [^js c (js/document.createElement "canvas")
+                      _ (set! (.-width c) cols)
+                      _ (set! (.-height c) rows)
+                      t (pixi/Texture.from c)]
+                  (set! (.. t -source -scaleMode) "linear")
+                  (reset! !fog {:canvas c :tex t :drawn nil})))]
+        (when (not= fog drawn)
+          (let [ctx (.getContext canvas "2d")
+                img (.createImageData ctx cols rows)
+                d   (.-data img)]
+            (dotimes [k (* cols rows)]
+              (let [lvl (- (.charCodeAt fog k) 48)
+                    o   (* 4 k)]
+                (aset d o 5) (aset d (+ o 1) 6) (aset d (+ o 2) 18)
+                (aset d (+ o 3) (js/Math.round (* 255 (nth fog-alpha lvl 0.78))))))
+            (.putImageData ctx img 0 0)
+            (.update (.-source tex))
+            (swap! !fog assoc :drawn fog)))
+        (set! (.-texture s) tex)
+        (set! (.-visible s) true)
+        (set! (.-x s) 0) (set! (.-y s) 0)
+        (set! (.-width s) ww) (set! (.-height s) wh)))))
 
 (defn draw!
   "Draw the robots and effects: `under` (Graphics, below the robots),

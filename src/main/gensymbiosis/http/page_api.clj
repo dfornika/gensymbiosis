@@ -61,6 +61,8 @@
             [gensymbiosis.portals :as portals]
             [gensymbiosis.environments :as envs]
             [gensymbiosis.sides :as sides]
+            [gensymbiosis.sight :as sight]
+            [gensymbiosis.battle :as battle]
             [gensymbiosis.surveillance :as surveillance]
             [gensymbiosis.world :as world]
             [muuntaja.core :as m]
@@ -123,7 +125,8 @@
     ;; second: plain arrays, the rest as EDN.
     :battle  {:type "battle" :env (:env msg) :frame (:frame msg) :robots (:robots msg)
               :shots (:shots msg) :sparks (:sparks msg) :wrecks (:wrecks msg)
-              :looks (pr-str (:looks msg)) :gates (pr-str (:gates msg))}
+              :looks (pr-str (:looks msg)) :gates (pr-str (:gates msg))
+              :fog (:fog msg) :cols sight/cols :rows sight/rows}
     nil))
 
 (defn- over-rate? [rate]
@@ -150,6 +153,15 @@
   (let [authed?  (atom false)
         player   (atom (when sd (sides/who sd {:sub sub})))
         tell-side! (fn [socket] (when sd (send-json! socket (side-message sd es @player))))
+        ;; A player on a side sees the battle through that side's fog of
+        ;; war; a page on no side sees everything.
+        through-fog (fn [msg]
+                      (let [side (when (and sd (= :battle (:kind msg)) @player)
+                                   (sides/side-of sd @player))
+                            v    (get (:views msg) side)]
+                        (if v
+                          (sight/for-side msg (battle/faction-index side) v)
+                          msg)))
         watching (atom nil)
         rate     (atom {:second 0 :n 0})
         warned   (atom 0)
@@ -172,7 +184,7 @@
              (if (= port ch)
                (when msg
                  (when (or (not= :battle (:kind msg)) (nil? (:env msg)) (= (:env msg) (looking)))
-                   (some->> (outgoing msg) (send-json! socket)))
+                   (some->> (outgoing (through-fog msg)) (send-json! socket)))
                  (recur))
                (do (when (ws/open? socket)
                      (try (ws/ping socket) (catch Exception _)))
