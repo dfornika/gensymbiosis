@@ -62,7 +62,7 @@ html, body, #app { height: 100%; }
 .profile-card { position: absolute; top: 3.1rem; left: .6rem; z-index: 3; width: 22rem; max-width: calc(100% - 1.2rem);
   background: rgba(12,14,30,.94); color: #eef0ff; border: 1px solid rgba(255,255,255,.2); border-radius: 8px;
   padding: .7rem .8rem; box-shadow: 0 6px 24px rgba(0,0,0,.5); font-size: .9rem;
-  max-height: calc(100% - 3.7rem); overflow-y: auto; }
+  max-height: calc(100% - 7rem); overflow-y: auto; }
 .profile-card .muted-light { color: #9aa0c0; }
 .profile-card button.quiet { background: rgba(255,255,255,.08); color: #dfe3ff; border-color: rgba(255,255,255,.2); }
 .profile-card button.small { padding: .1rem .45rem; font-size: .78rem; }
