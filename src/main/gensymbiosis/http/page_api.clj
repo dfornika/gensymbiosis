@@ -135,7 +135,8 @@
     :battle  {:type "battle" :env (:env msg) :frame (:frame msg) :robots (:robots msg)
               :shots (:shots msg) :sparks (:sparks msg) :wrecks (:wrecks msg)
               :looks (pr-str (:looks msg)) :gates (pr-str (:gates msg))
-              :fog (:fog msg) :cols sight/cols :rows sight/rows}
+              :fog (:fog msg) :cols sight/cols :rows sight/rows
+              :builds (:builds msg) :energy (:energy msg)}
     nil))
 
 (defn- over-rate? [rate]
