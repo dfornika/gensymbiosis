@@ -53,20 +53,27 @@ at another environment. Over MCP: `environments`, `environment`,
 `define_environment`, `link_environments`, `remove_environment`,
 `show_on_canvas`, and an optional `env` on every life tool.
 
-### The Environments panel
+### The Galaxy screen and the Environments panel
 
-The canvas page has an **Environments** panel (top right; the toolbar
-button hides it). It draws every environment as a circle sized by its hosts
-and coloured from green to red by how many are infected, with an arrow for
-each link, thicker the higher its rate, and a dot running along an arrow
-whenever an organism moves. The dashed ring marks the one the canvas shows.
-Pick one to see what it's like, its census and a chart of it lately
-(susceptible, infected, recovered, free viruses), its commonest strains,
-its food and overrides, and its links. With the token, **Show on canvas**
-points every open page at it; `(show-on-canvas! "marsh")` on the server tab
-and the `show_on_canvas` MCP tool do the same. The server sends the panel a
-view of every environment each second, and the page's program can read it
-too, as `(page/environments)`.
+The **Galaxy** tab draws the station and the planets in pixel art, with
+each side's gates as lines out from its world (brighter as they charge,
+grey when shut), red specks on a planet for its share infected, and each
+world's robots by side under its name. Beside the map are four charts: the
+robots on the picked world by side over the last fifteen minutes, each
+side's energy, every gate's charge, and the share of each world infected.
+The server samples the galaxy every ten seconds for them. Pick a world to
+see what it's like, its census and a chart of it lately (susceptible,
+infected, recovered, free viruses), its commonest strains, its food and
+overrides, its links, [five futures](#five-futures) and
+[sweeps](#sweeps). **Go there** shows its battlefield on the canvas. With
+the token, **Show on canvas** points every open page at it;
+`(show-on-canvas! "marsh")` on the server tab and the `show_on_canvas` MCP
+tool do the same.
+
+The canvas page's **Environments** panel (top right; the toolbar button
+hides it) shows only the world the page shows, in brief, with a button to
+the Galaxy. The server sends the pages a view of every environment each
+second, and the page's program can read it too, as `(page/environments)`.
 
 ## The bloom
 

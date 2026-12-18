@@ -190,3 +190,28 @@
       (is (contains? places/by-id id) (str id " is in gensymbiosis.life.places"))
       (is (seq (places/name-of id))))
     (is (= "Unknown-place" (places/name-of "unknown-place")) "a place with no name gets its id, capitalised")))
+
+(deftest the-galaxy-is-sampled-for-its-charts
+  (let [es (envs/install-starters! (fresh))]
+    (dotimes [_ 3] (envs/migrate-once! es))
+    (dotimes [_ 3] (envs/sample-galaxy! es))
+    (let [{:keys [galaxy envs]} (envs/view es)
+          {:keys [worlds energy infected]} (peek (:points galaxy))]
+      (is (= 3 (count (:points galaxy))))
+      (is (= 10 (:every-s galaxy)) "a sample every ten seconds")
+      (is (= (set (map :id envs)) (set (keys worlds)) (set (keys infected))))
+      (is (every? #(<= 0.0 % 1.0) (vals infected)))
+      (is (every? nat-int? (mapcat vals (vals worlds))))
+      (is (every? number? (vals energy)))
+      (testing "each world carries its sides and its gate ends"
+        (doseq [{:keys [id sides gates]} envs]
+          (is (= (get worlds id) (into {} (map (fn [[f v]] [f (:n v)])) sides)) id)
+          (doseq [[gid side to charge health open] gates]
+            (is (string? gid))
+            (is (string? to))
+            (is (<= 0 health 100))
+            (is (boolean? open))
+            (when (some? charge) (is (= side (if (= id "home") "home" id)) "a side charges only its own ends")))))
+      (is (= (pr-str galaxy) (pr-str (read-string (pr-str galaxy)))) "it survives EDN"))
+    (dotimes [_ (+ 5 envs/galaxy-points)] (envs/sample-galaxy! es))
+    (is (= envs/galaxy-points (count (get-in (envs/view es) [:galaxy :points]))) "only the last fifteen minutes")))

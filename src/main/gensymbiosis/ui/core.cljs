@@ -3,11 +3,13 @@
   (:require [clojure.string :as str]
             [gensymbiosis.ui.api :as api]
             [gensymbiosis.ui.eva :as eva]
+            [gensymbiosis.ui.galaxy :as galaxy]
             [gensymbiosis.ui.habitat :as habitat]
             [gensymbiosis.ui.lab :as lab]
             [gensymbiosis.ui.mode :as mode]
             [gensymbiosis.ui.monitor :as monitor]
             [gensymbiosis.ui.page :as page]
+            [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.util :refer [pretty parse-json on-text]]
             [uix.core :as uix :refer [defui $]]
             [uix.dom]))
@@ -148,14 +150,14 @@
   ($ :header
      ($ :h1 "gensymbiosis")
      ($ :nav {:class "views" :role "tablist"}
-        (for [[v label] (cond-> [["canvas" "Canvas"] ["lab" "Lab"] ["monitor" "Monitor"]]
+        (for [[v label] (cond-> [["canvas" "Canvas"] ["galaxy" "Galaxy"] ["lab" "Lab"] ["monitor" "Monitor"]]
                           (not (mode/public?)) (conj ["workbench" "Workbench"]))]
           ($ :button {:key v :role "tab" :aria-selected (= v view)
                       :class (str "tab" (when (= v view) " selected"))
                       :on-click #(set-view! v)}
              label)))
      ($ :span {:class (if live? "ok" "bad")} (if live? "● live" "○ reconnecting"))
-     (when (#{"lab" "monitor"} view) ($ eva/look-switch))
+     (when (#{"lab" "monitor" "galaxy"} view) ($ eva/look-switch))
      ($ :span {:class "spacer"})
      (when-let [user (mode/user)]
        ($ user-box {:user user}))
@@ -335,12 +337,16 @@
      (fn []
        ;; "Study in the Lab" on a robot's card opens the Lab.
        (add-watch lab/!study ::study (fn [_ _ _ o] (when o (set-view! "lab"))))
-       #(remove-watch lab/!study ::study))
+       ;; The canvas's "Galaxy" button opens the Galaxy.
+       (add-watch engine/!open-galaxy ::galaxy (fn [_ _ _ id] (when id (set-view! "galaxy"))))
+       #(do (remove-watch lab/!study ::study)
+            (remove-watch engine/!open-galaxy ::galaxy)))
      [set-view!])
     ($ :<>
        ($ header-bar {:live? live? :token token :set-token! set-token! :view view :set-view! set-view!})
        (case (if (and (mode/public?) (= view "workbench")) "canvas" view)
          "workbench" ($ workbench {:defs defs :events events :seen-at-load seen-at-load :token token})
+         "galaxy"    ($ eva/frame-always ($ galaxy/galaxy-view {:go-canvas! #(set-view! "canvas")}))
          "lab"       ($ eva/frame ($ lab/lab-view {:token token}))
          "monitor"   ($ eva/frame ($ monitor/monitor-view {:token token}))
          ($ page/page {:token token})))))

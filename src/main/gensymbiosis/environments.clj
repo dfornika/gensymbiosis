@@ -47,6 +47,13 @@
 (def view-points
   "How much of each environment's history a view carries."
   60)
+(def galaxy-every
+  "Migration rounds between two samples of the galaxy (ten seconds; see
+  `sample-galaxy!`)."
+  20)
+(def galaxy-points
+  "How many galaxy samples are kept and sent: fifteen minutes."
+  90)
 
 (def home-source
   ";; home: the world every canvas page sees, through its portals.
@@ -419,6 +426,43 @@
 (defn describe-one [es id]
   (some #(when (= id (:id %)) %) (describe es true)))
 
+(defn- sides-of
+  "Each side's robots in world state `s`: faction -> {:n how many :energy
+  what they could spend on building}."
+  [s]
+  (into (sorted-map)
+        (for [[f hs] (group-by :faction (vals (:hosts s))) :when f]
+          [f {:n (count hs) :energy (Math/round (battle/energy-of s f))}])))
+
+(defn- gates-of
+  "The gate ends in world state `s`: [id side to charge health open], with
+  charge and health 0-100 (charge nil at a far end)."
+  [s]
+  (vec (for [b (sort-by :id (vals (:builds s))) :when (= :gate (:kind b))]
+         [(:id b) (:faction b) (:to b)
+          (when-let [p (:power b)] (Math/round (* 100.0 (/ p (:full battle/gate-power)))))
+          (Math/round (* 100.0 (/ (max 0.0 (:hp b 0)) (:hp (battle/build-kinds :gate)))))
+          (battle/end-open? s (:to b) (:faction b))])))
+
+(defn galaxy-sample
+  "The galaxy now, for the Galaxy screen's charts: each world's robots by
+  side, each side's energy across all worlds, and each world's share
+  infected."
+  [es]
+  (let [ss (for [[id {w :world}] (:envs @(:state es))] [id (world/state w)])]
+    {:worlds   (into (sorted-map) (for [[id s] ss] [id (into (sorted-map) (map (fn [[f v]] [f (:n v)])) (sides-of s))]))
+     :energy   (reduce (fn [m [_ s]] (merge-with + m (into {} (map (fn [[f v]] [f (:energy v)])) (sides-of s))))
+                       (sorted-map) ss)
+     :infected (into (sorted-map) (for [[id s] ss
+                                        :let [hs (vals (:hosts s))]]
+                                    [id (if (seq hs) (/ (Math/round (* 1000.0 (/ (count (filter #(= :I (:state %)) hs)) (count hs)))) 1000.0) 0.0)]))}))
+
+(defn sample-galaxy!
+  "Keep a sample of the galaxy (see `galaxy-sample`): the last `galaxy-points`."
+  [es]
+  (let [g (galaxy-sample es)]
+    (swap! (:state es) update :galaxy (fn [h] (vec (take-last galaxy-points (conj (or h []) g)))))))
+
 (defn view
   "Every environment as the canvas pages draw them: what it's like, its
   census now and lately ([S I R viruses] per tick), how many strains are
@@ -427,10 +471,15 @@
   [es]
   {:canvas (canvas es)
    :links  (links es)
+   ;; The galaxy over the last while, a sample every ten seconds, oldest
+   ;; first (see `sample-galaxy!`).
+   :galaxy {:every-s (/ (* galaxy-every migrate-ms) 1000) :points (:galaxy @(:state es) [])}
    :envs   (vec (for [{:keys [id about params food census]} (describe es)
                       :let [s  (world/state (world-of es id))
                             st (world/strains s 3)]]
                   {:id id :about about :params params :food food :census census
+                   :sides (sides-of s)
+                   :gates (gates-of s)
                    :code (get-in dna/codes [(get-in s [:params :code] 0) :name] "standard")
                    :code-doc (get-in dna/codes [(get-in s [:params :code] 0) :doc])
                    :bloom (some-> (:field s) bloom/picture)
@@ -554,6 +603,9 @@
           (when-not (= port ch)
             (try (migrate-once! es)
                  (catch Throwable t (log/warn t "migration between environments failed")))
+            (when (zero? (mod i galaxy-every))
+              (try (sample-galaxy! es)
+                   (catch Throwable t (log/warn t "couldn't sample the galaxy"))))
             (when (zero? (mod i view-every))
               (when-let [f @(:on-round es)]
                 (try (f)
