@@ -569,3 +569,16 @@
     (is (nil? few) "three robots are still walled in after a minute")
     (is (some? swarm) "twenty-five break out within a minute")
     (when swarm (is (< swarm 400)))))
+
+(deftest each-planet-gates-into-its-own-station-corner
+  (let [s {:faction "home"}
+        corner (fn [id] (let [[x y] (battle/gate s id)
+                              room (:id (station/room-at x y))]
+                          [room (if (< x 0.5) :west :east) (if (< y 0.5) :north :south)]))]
+    (is (= {"marsh"     [:sequencing :west :north]
+            "highlands" [:archive :east :north]
+            "canyon"    [:hangar :west :south]
+            "dunes"     [:repair :east :south]}
+           (into {} (map (juxt identity corner)) ["marsh" "highlands" "canyon" "dunes"])))
+    (testing "the station's own robots start in the reactor, leaving the Command Deck empty"
+      (is (= :reactor (:id (apply station/room-at (battle/home-spot s "home"))))))))

@@ -109,7 +109,9 @@
 
 (def ^:private open-gates [[0.06 0.5] [0.94 0.5] [0.5 0.08] [0.5 0.92] [0.1 0.12] [0.9 0.88]])
 (def ^:private station-gates
-  (mapv station/room-centre [:sequencing :archive :greenhouse :repair :dreams :bunks :hangar :reactor]))
+  "The station's gate rooms, by a place's :gate (gensymbiosis.life.places):
+  the four planets' in the four corners, the rebels' in the bunks."
+  (mapv station/room-centre [:sequencing :archive :greenhouse :repair :hangar :bunks :dreams :reactor]))
 
 (defn gate
   "Where the gate to world `to` is in this world."
@@ -147,12 +149,13 @@
 
 (defn home-spot
   "Where robots of `faction` come into being here: the middle of the
-  world for its own faction (central command on the station), the
+  world for its own faction (the reactor on the station, leaving the
+  Command Deck to be fought over), the
   rebels' gate for the rebels, otherwise the far end of their gate."
   [s faction]
   (let [own (:faction s "home")]
     (cond
-      (= faction own) (if (station? s) (station/room-centre :command) [0.5 0.5])
+      (= faction own) (if (station? s) (station/room-centre :reactor) [0.5 0.5])
       :else (end-spot s faction faction))))
 
 (defn food-spot

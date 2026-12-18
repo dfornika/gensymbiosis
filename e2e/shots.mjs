@@ -73,6 +73,8 @@ try {
   };
   await lookAt('marsh');
   await shot('01h-own-planet', 'your own planet (Marsh), with no fog: robots in their faction colours, gates and builds');
+  await lookAt('canyon');
+  await shot('01p-canyon', 'the fourth planet (Canyon, a placeholder name), seen as a rival through fog');
   try {
     // A player's agent drives three robots (done here through the admin
     // playground; a real agent uses the pilot tools over MCP).
@@ -571,7 +573,7 @@ try {
     let found = false;
     let flashing = 0;
     let tries = 0;
-    for (const env of ['marsh', 'highlands', 'dunes', 'home']) {
+    for (const env of ['marsh', 'highlands', 'dunes', 'canyon', 'home']) {
       if (await envSelect.locator(`option[value="${env}"]`).count() === 0) continue;
       await envSelect.selectOption(env);
       await page.getByLabel('Kind', { exact: true }).selectOption('host');

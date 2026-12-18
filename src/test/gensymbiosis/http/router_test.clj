@@ -55,7 +55,7 @@
   (let [sys (test-system {})
         {:keys [status body]} (request sys :get "/api/environments")]
     (is (= 200 status))
-    (is (= ["home" "dunes" "highlands" "marsh"] (map :id (:environments body))) "home and the starters")
+    (is (= ["home" "canyon" "dunes" "highlands" "marsh"] (map :id (:environments body))) "home and the starters")
     (is (every? (comp :hosts :census) (:environments body)))
     (is (= "home" (:canvas body)) "the canvas shows home to start")
     (system/stop sys)))
@@ -368,7 +368,7 @@
           (send-text ws {:type "hello" :player "page-test-1"})
           (let [m (next-message q #(and (= "side" (:type %)) (:can %)))]
             (is (true? (:can m)))
-            (is (= ["marsh" "highlands" "dunes"] (map :id (:sides m))) "planets, not the station"))
+            (is (= ["marsh" "highlands" "dunes" "canyon"] (map :id (:sides m))) "planets, not the station"))
           (send-text ws {:type "side" :pick "marsh"})
           (is (= "marsh" (:side (next-message q #(and (= "side" (:type %)) (:side %))))))
           (let [m (next-message q2 #(and (= "side" (:type %)) (seq (filter (comp pos? :players) (:sides %)))))]
@@ -464,7 +464,7 @@
   (let [sys (test-system {})
         r (request sys :get "/api/watch")]
     (is (= 200 (:status r)))
-    (is (= ["home" "dunes" "highlands" "marsh"] (map :id (get-in r [:body :envs]))))
+    (is (= ["home" "canyon" "dunes" "highlands" "marsh"] (map :id (get-in r [:body :envs]))))
     (is (= 401 (:status (request sys :post "/api/watch" {:fog true}))))
     (is (true? (get-in (request sys :post "/api/watch" {:fog true :scheme {:delay 4}} auth) [:body :fog])))
     (is (= 400 (:status (request sys :post "/api/watch" {:mode "chaos"} auth))))

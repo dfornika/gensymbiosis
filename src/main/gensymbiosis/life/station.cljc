@@ -18,17 +18,18 @@
   1.5)
 
 (def rooms
-  "The rooms, in tiles. Gates open in the corner rooms and the dream tank
-  and bunks (gensymbiosis.battle); robots of the station are made in
-  central command and eat in the greenhouse."
-  [{:id :command    :name "Central command" :x 29 :y 18 :w 14 :h 12}
+  "The rooms, in tiles. Each planet's gate opens in a corner room of its
+  own, the rebels' in the bunks (gensymbiosis.battle); robots of the
+  station are made in the reactor and eat in the greenhouse. The Command
+  Deck in the middle is everyone's to fight over."
+  [{:id :command    :name "Command Deck"    :x 29 :y 18 :w 14 :h 12}
    {:id :sequencing :name "Sequencing lab"  :x 4  :y 4  :w 13 :h 11}
    {:id :archive    :name "Archive"         :x 55 :y 4  :w 13 :h 11}
-   {:id :greenhouse :name "Greenhouse"      :x 4  :y 34 :w 13 :h 10}
+   {:id :hangar     :name "Hangar"          :x 4  :y 34 :w 13 :h 10}
    {:id :repair     :name "Repair bay"      :x 55 :y 34 :w 13 :h 10}
    {:id :dreams     :name "Dream tank"      :x 30 :y 3  :w 12 :h 7}
    {:id :bunks      :name "Bunks"           :x 30 :y 38 :w 12 :h 7}
-   {:id :hangar     :name "Hangar"          :x 3  :y 19 :w 12 :h 10}
+   {:id :greenhouse :name "Greenhouse"      :x 3  :y 19 :w 12 :h 10}
    {:id :reactor    :name "Reactor"         :x 57 :y 19 :w 12 :h 10}])
 
 (def corridors
@@ -36,9 +37,9 @@
    {:x 17 :y 39 :w 38 :h 2}    ; south: greenhouse, bunks, repair bay
    {:x 35 :y 10 :w 2  :h 8}    ; north corridor to command
    {:x 35 :y 30 :w 2  :h 9}    ; command to south corridor
-   {:x 15 :y 23 :w 14 :h 2}    ; hangar to command
+   {:x 15 :y 23 :w 14 :h 2}    ; greenhouse to command
    {:x 43 :y 23 :w 14 :h 2}    ; command to reactor
-   {:x 9  :y 15 :w 2  :h 4}    ; west: sequencing, hangar, greenhouse
+   {:x 9  :y 15 :w 2  :h 4}    ; west: sequencing, greenhouse, hangar
    {:x 9  :y 29 :w 2  :h 5}
    {:x 61 :y 15 :w 2  :h 4}    ; east: archive, reactor, repair bay
    {:x 61 :y 29 :w 2  :h 5}])
