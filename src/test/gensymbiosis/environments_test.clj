@@ -215,3 +215,37 @@
       (is (= (pr-str galaxy) (pr-str (read-string (pr-str galaxy)))) "it survives EDN"))
     (dotimes [_ (+ 5 envs/galaxy-points)] (envs/sample-galaxy! es))
     (is (= envs/galaxy-points (count (get-in (envs/view es) [:galaxy :points]))) "only the last fifteen minutes")))
+
+(defn- id-num [id] (parse-long (subs id 1)))
+
+(deftest worlds-never-hand-out-the-same-id
+  (let [es (doto (fresh) envs/install-starters!)
+        ws (into {} (for [id (envs/ids es)] [id (envs/world-of es id)]))]
+    (testing "each world counts in steps of id-stride, from its own offset"
+      (is (= (count ws) (count (distinct (map #(mod (:next (world/state %)) envs/id-stride) (vals ws))))))
+      (is (every? #(= envs/id-stride (:id-stride (world/state %))) (vals ws))))
+    (testing "a newcomer's id from another world doesn't move the counter"
+      (let [w    (ws "marsh")
+            before (:next (world/state w))
+            id   (str "h" (+ before (* 10 envs/id-stride) 1))
+            g    (:genome (first (vals (:hosts (world/state (ws "dunes"))))))]
+        (world/arrive! w "from dunes" [{:id id :kind :host :genome g :faction "dunes"}])
+        (is (some? (get-in (world/state w) [:hosts id])))
+        (is (= before (:next (world/state w))))))
+    (testing "with robots and viruses crossing, no two worlds give out the same id"
+      (dotimes [_ 40]
+        (doseq [w (vals ws)] (world/tick! w))
+        (envs/migrate-once! es))
+      (let [born (for [[env w] ws
+                       [id {:keys [born]}] (:lineage (world/state w))
+                       :when (and born (= (mod (id-num id) envs/id-stride)
+                                          (mod (:next (world/state w)) envs/id-stride)))]
+                   [id env])]
+        (is (seq born))
+        (is (= (count born) (count (distinct (map first born)))))))
+    (testing "worlds that did share their ids part ways"
+      (doseq [w (vals ws)] (swap! (:state w) assoc :next 3000000 :id-stride 1))
+      (envs/separate-ids! es)
+      (let [nexts (map #(:next (world/state %)) (vals ws))]
+        (is (every? #(>= % 3000000) nexts))
+        (is (= (count ws) (count (distinct (map #(mod % envs/id-stride) nexts)))))))))

@@ -10,6 +10,7 @@
             [gensymbiosis.environments :as environments]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
+            [gensymbiosis.http.limits :as limits]
             [gensymbiosis.life.cpu :as cpu]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.genes :as genes]
@@ -500,13 +501,16 @@
        "tanks, wheels), receptors, viral coats (a coat must fit a receptor to get in), antivirus signatures, "
        "fidelity and integrase. Programs like (program (ld energy) (cmpi 22) (blt 2) (ldi 1) (st divide)) run "
        "each tick on the robot's CPU. Hosts are S, I or R. A robot takes its parent's faction wherever it's "
-       "born (the first ones belong to the world that made them), moves between worlds through links, and "
-       "fights robots of other factions. "
+       "born (the ones a world makes itself belong to that world; a child born on a rival's world sometimes "
+       "joins the locals), keeps it for life, moves between worlds through links, and fights robots of "
+       "other factions. "
        "`environments` lists the worlds (home first) and how they're linked; `census` and `wait` show how one "
        "is doing; `strains`, `sample`, `organism`, `phylogeny` and `search` look closely; `disassemble` and "
        "`express` read a genome; `sandbox`, `forecast` and `sweep` run experiments on copies; `dreams` shows "
        "the macros a world has learnt; `watch` shows the monitoring centre. The life tools take an optional "
-       "`env` (default home)." pilot/instructions))
+       "`env` (default home). Your player's agents share " (:calls limits/public-limits) " requests a minute, "
+       (:in-flight limits/public-limits) " at a time, across every tool; past that a request is turned away "
+       "with HTTP 429 and you can try again a few seconds later." pilot/instructions))
 
 (defn- tool-result
   "Wrap a tool's data in an MCP CallToolResult. `encode` turns data into a

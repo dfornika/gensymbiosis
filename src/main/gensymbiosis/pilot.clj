@@ -33,7 +33,8 @@
     :description (str "Your side's robots on one world (default: your side's home world): id, name, where "
                       "(x and y from 0 to 1), health and energy, its weapons, its current order, and who "
                       "drives it. Also says which side you're on, which robots you drive now, and in lost "
-                      "the ones you drove that are gone, with how and when.")
+                      "the ones you drove that are gone, with how and when. Each world remembers its last "
+                      world/dead-size " robots to die or leave: on a busy world that's some minutes.")
     :inputSchema {:type "object"
                   :properties {:env {:type "string" :description "Which world; see `environments`."}}}
     :annotations {:readOnlyHint true}}
@@ -95,10 +96,15 @@
        "the wheel of one, `pilot_look` sees through it (only what your side can see), `pilot_order` tells it where to go "
        "and what to do (retreat pulls it back out of a losing fight), and `pilot_say` writes a line of its monologue "
        "that everyone can read on its card, signed with your player's name. Speak kindly: other players read it. "
-       "A robot takes its parent's side wherever it's born, so a line can carry your side onto a rival's world. "
+       "A robot takes its parent's side wherever it's born, so a line can carry your side onto a rival's world; "
+       "but a child born on another side's world may join that side instead (a small chance for each antenna "
+       "its parent has, as it picks up the local broadcasts). Once born, a robot never changes side. "
        "Robots are short-lived: when one you drive dies, the tools say how, and you take the wheel of its newest "
        "living offspring if it has one. Each player gets " (:calls limits) " pilot calls a minute and "
-       (:in-flight limits) " at a time, so make them one after another rather than all at once."))
+       (:in-flight limits) " at a time, so make them one after another rather than all at once; over that, "
+       "the call fails and you can try again a few seconds later. New options (like a new `pilot_order` mode) "
+       "can appear while the server runs: if one is refused before it reaches the server, reconnect to get the "
+       "tools afresh."))
 
 ;; ---------------------------------------------------------------------------
 
@@ -178,6 +184,13 @@
     (or (first (remove #(str/starts-with? (str (:cause %)) "left for") notes))
         (first notes))))
 
+(defn- no-record
+  "What `gone` says of a robot no world remembers."
+  [id]
+  {:id id :cause nil
+   :reason (str "no record: each world remembers only its last " world/dead-size " robots to die or "
+                "leave, so it may have gone a while ago, or the id may be mistyped")})
+
 (defn- gone-line [{:keys [id name world cause seconds_ago]}]
   (str (or name id) " (" id ") is gone: " cause " on " world ", about " seconds_ago " seconds ago."))
 
@@ -256,7 +269,7 @@
                                    ", which is newest of its living line.")
                         :now_driving (:id h))))
             {:data {:error (str line " None of its line is alive on your side.") :gone note} :error? true})
-          :else {:data {:error line :gone note} :error? true})))))
+          :else {:data {:error line :gone (or note (no-record id))} :error? true})))))
 
 (defn- call-one* [{:keys [environments sides]} player side tool args]
   (let [es environments
@@ -295,7 +308,9 @@
           (and (>= n max-driven) (not= (:sub player) (get-in h [:pilot :sub])))
           (fail (str "you already drive " max-driven " robots; `pilot_release` one first"))
           :else (if-let [why (world/inhabit! w id side player)]
-                  (fail (why-not why why))
+                  (fail (if (= why "side")
+                          (str (why-not why) ": " (:name h) " is " (:faction h) "'s, on " env)
+                          (why-not why why)))
                   {:data {:ok true :robot (robot-data env (get-in (world/state w) [:hosts id]))}})))
 
       "pilot_release"

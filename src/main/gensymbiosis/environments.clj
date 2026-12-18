@@ -294,14 +294,26 @@
                    (catch Throwable t (log/warn t "couldn't send the environments to the pages"))))
             {:canvas id})))))
 
-(def id-block-size 1000000)
+(def id-stride
+  "Every world hands out ids in steps of this, each from its own
+  starting point, so no two worlds ever give out the same id and a robot
+  keeps its id wherever it goes (see `separate-ids!`)."
+  max-environments)
 
-(defn- id-block
-  "Where a new environment's ids start: past every other environment's."
+(defn separate-ids!
+  "Give every world its own share of the ids: all of them count on from
+  past the highest id any world has given out, in steps of `id-stride`,
+  each from its own offset (home first). Worlds that once moved their
+  counters along with each other's newcomers' ids, and so gave out the
+  same ids, part ways here."
   [es]
-  (* id-block-size
-     (inc (reduce max 0 (for [[_ {w :world}] (:envs @(:state es))]
-                          (quot (:next (world/state w)) id-block-size))))))
+  (let [ws   (->> (:envs @(:state es))
+                  (sort-by (fn [[id _]] [(not= id home) id]))
+                  (map (comp :world val)))
+        top  (reduce max 1 (map #(:next (world/state %) 1) ws))
+        base (* id-stride (quot (+ top id-stride -1) id-stride))]
+    (doseq [[i w] (map-indexed vector ws)]
+      (swap! (:state w) assoc :next (+ base i) :id-stride id-stride))))
 
 (defn- apply-definition! [w {:keys [params food macros]}]
   (swap! (:state w)
@@ -349,11 +361,14 @@
                 r)
             (let [w (or (:world old)
                         (doto (world/create)
-                          ;; Each environment counts its ids from its own
-                          ;; million, so migrants never meet their namesakes.
+                          ;; Each environment hands out its own ids, so
+                          ;; migrants never meet their namesakes: past
+                          ;; everyone's for now, and separate-ids! gives it
+                          ;; its own share below.
                           (as-> w (swap! (:state w) assoc
                                          :params (merge world/default-params (:params r))
-                                         :next (id-block es)
+                                         :next (reduce max 1 (for [[_ {w :world}] (:envs @(:state es))]
+                                                               (:next (world/state w) 1)))
                                          :faction id))
                           (world/reset-world!)))]
               (apply-definition! w r)
@@ -361,6 +376,7 @@
               (swap! (:state w) assoc :faction id)
               (swap! (:state es) assoc-in [:envs id]
                      {:id id :world w :source source :about (:about r) :params (or (:params r) {})})
+              (when (nil? old) (separate-ids! es))
               (when (and (nil? old) @(:stop es))
                 (world/start! w))
               {:id id :about (:about r) :params (or (:params r) {}) :food (some? (:food r))
@@ -678,6 +694,7 @@
     (doseq [[id saved] worlds]
       (when-let [w (world-of es id)]
         (world/restore! w saved)))
+    (separate-ids! es)
     (swap! (:state es) assoc :links {})
     (doseq [[f t r] links] (link! es f t r))
     (when-let [c (:canvas saved)]

@@ -84,7 +84,9 @@
     (run w 200)
     (let [dead (vals (:dead (world/state w)))]
       (is (seq dead) "organisms die, and are remembered")
-      (is (<= (count dead) (+ world/dead-size 50)))
+      (is (<= (count dead) (+ (* 2 world/dead-size) 50)))
+      (is (<= (count (filter #(= :host (:kind %)) dead)) (+ world/dead-size 50))
+          "as many robots, and as many viruses, kept apart")
       (is (every? (comp #{"old age" "starved" "infected a host" "expired" "stopped by an immune host"
                           "left for another world" "culled"} :cause) dead))
       (let [d (first dead)

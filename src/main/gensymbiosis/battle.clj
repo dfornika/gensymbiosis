@@ -1008,7 +1008,10 @@
                 (fn [h]
                   (-> h
                       (assoc :order (cond-> {:mode (or mode (if target :hunt :guard)) :pilot? true
-                                             :to (or to (:pos h))}
+                                             ;; With no spot, a retreat falls back to
+                                             ;; where its side comes in (see `wants`);
+                                             ;; anything else stays about here.
+                                             :to (or to (when-not (= mode :retreat) (:pos h)))}
                                       target       (assoc :target target)
                                       (false? fire) (assoc :fire false)))
                       (assoc-in [:pilot :at] (:frame s 0)))))
