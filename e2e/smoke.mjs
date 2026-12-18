@@ -359,6 +359,13 @@ try {
   await worldIn(page, (w) => w.tactical === false, 'Tactical off goes to the pixel robots');
   await page.getByTestId('tactical').click();
   await worldIn(page, (w) => w.tactical === true, 'and on again comes back');
+  // Zoomed in, robots are drawn as outlines. A repeated point in an outline
+  // gives PixiJS NaN corners, which phone GPUs draw as long stray lines, so
+  // none of the drawing's vertex numbers may be NaN.
+  await page.evaluate(() => gensymbiosis.ui.page.stage.focus(0.5, 0.5, 3));
+  await page.waitForTimeout(800);
+  const nan = await page.evaluate(() => gensymbiosis.ui.page.stage.debug()['nan-points']);
+  check(nan === 0, `zoomed in on Tactical, no NaN corners in the drawing (${nan})`);
   // Zoom out with the wheel.
   await page.evaluate(() => {
     const c = document.querySelector('[data-testid="stage"] canvas');

@@ -777,6 +777,20 @@ try {
     await phone.waitForTimeout(500);
     await snap('13b-phone-pinched', `a phone after pinching out (zoom ${before} to ${pinched}) and dragging left`);
     try {
+      // Zoomed in on the Replicator: robot outlines and its health ring,
+      // with no stray diagonal lines (NaN corners) through them.
+      await phone.evaluate(() => gensymbiosis.ui.page.stage.focus(0.5, 0.5, 3));
+      await phone.waitForTimeout(1500);
+      const nan = await phone.evaluate(() => gensymbiosis.ui.page.stage.debug()['nan-points']);
+      console.log(`phone nan-points zoomed in: ${nan}`);
+      await snap('13e-phone-tactical-close', `a phone zoomed in on the Replicator in Tactical: ${nan} NaN corners in the drawing`);
+      await phone.evaluate(() => gensymbiosis.ui.page.stage.focus(0.3, 0.3, 3));
+      await phone.waitForTimeout(1500);
+      await snap('13f-phone-tactical-robots', 'a phone zoomed in on Tactical robots: outlines only, no stray lines');
+    } catch (e) {
+      console.log(`phone close-up failed: ${e.message.split('\n')[0]}`);
+    }
+    try {
       await phone.getByTestId('squad-bar').getByTestId('flywheel-open').click();
       const fw = await phone.getByTestId('flywheel-wheel').boundingBox();
       const fx = fw.x + fw.width / 2, fy = fw.y + fw.height / 2, fr = fw.width * 0.35;

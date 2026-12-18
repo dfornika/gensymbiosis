@@ -301,6 +301,17 @@
 ;; ---------------------------------------------------------------------------
 ;; The tactical glyph: the same robot as a handful of outlines.
 
+(defn- distinct-ring
+  "Polygon `pts` without a point that repeats the one before it, or a
+  last point that repeats the first: where a half outline meets the
+  centre line, its mirror starts on the same point. A repeated point is
+  a zero-length side, which line drawing (PixiJS) turns into NaN corners,
+  and some phone GPUs draw those as lines to the far corner of the world."
+  [pts]
+  (let [same? (fn [[x1 y1] [x2 y2]] (and (< (abs (- x1 x2)) 1e-9) (< (abs (- y1 y2)) 1e-9)))
+        kept  (reduce (fn [out p] (if (and (seq out) (same? (peek out) p)) out (conj out p))) [] pts)]
+    (if (and (> (count kept) 1) (same? (first kept) (peek kept))) (pop kept) kept)))
+
 (defn silhouette
   "The outline of the robot planned as `p` (see `plan`), as polygons of
   points scaled to fit `size` (its height), centred on 0, 0: the head,
@@ -317,6 +328,6 @@
                 :tread (whole [[36 106] [30 128] [34 146] [60 146]])
                 :wheel (whole [[44 98] [32 140] [56 140] [60 120]])
                 :hover (whole [[41 98] [33 124] [60 130]]))]
-    (mapv place (cond-> [hd body lower]
+    (mapv (comp distinct-ring place) (cond-> [hd body lower]
                   (:horns p) (conj (scale-about [[49 22] [33 6] [36 5] [52 19]] [50 20] (:horns p))
                                    (flip (scale-about [[49 22] [33 6] [36 5] [52 19]] [50 20] (:horns p))))))))
