@@ -197,6 +197,58 @@ try {
   } catch (e) {
     console.log(`zoom shots failed: ${e.message.split('\n')[0]}`);
   }
+  // The Tactical look: the same battle as a display, zoomed in and out,
+  // and the same scene in pixels; then how long a frame takes with about
+  // 500 robots on show, in each look.
+  try {
+    const sb = await page.getByTestId('stage').boundingBox();
+    const tactical = page.getByTestId('tactical');
+    await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await page.mouse.wheel(0, -700);
+    await tactical.click();
+    await page.waitForTimeout(1200);
+    await shot('16-tactical-in', 'the Tactical look, zoomed in: each robot the outline of its mecha, in its side\'s colour');
+    await tactical.click();
+    await page.waitForTimeout(600);
+    await shot('16b-pixel-same', 'the same view in Pixel, to compare');
+    await tactical.click();
+    await page.mouse.wheel(0, 1400);
+    await page.waitForTimeout(1200);
+    await shot('16a-tactical-out', 'the Tactical look, zoomed out: diamonds in their sides\' colours on a grid');
+    const robots = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().robots.length);
+    await page.evaluate((n) => gensymbiosis.ui.page.stage.crowd(n), Math.max(0, 500 - robots));
+    const timing = async (what) => {
+      await page.waitForTimeout(2500);
+      const d = await page.evaluate(() => gensymbiosis.ui.page.stage.debug());
+      console.log(`frame - ${what}: ${d['tick-ms']} ms to draw a frame, ${d.fps} fps (${robots} robots plus ${Math.max(0, 500 - robots)} copies)`);
+    };
+    await timing('Tactical, zoomed out');
+    await page.mouse.wheel(0, -700);
+    await timing('Tactical, zoomed in');
+    await shot('16c-tactical-crowd', 'the Tactical look with about 500 robots on show, for the frame timing');
+    await tactical.click();
+    await timing('Pixel, zoomed in');
+    await page.mouse.wheel(0, 1400);
+    await timing('Pixel, zoomed out');
+    await page.evaluate(() => gensymbiosis.ui.page.stage.crowd(0));
+    await page.getByTestId('stage').dblclick();
+    await page.waitForTimeout(300);
+  } catch (e) {
+    console.log(`tactical shots failed: ${e.message.split('\n')[0]}`);
+  }
+  // Mecha portraits side by side: a parent and its child, then others.
+  try {
+    const html = await page.evaluate(() => gensymbiosis.ui.mecha.lineup('marsh'));
+    const sheet = await browser.newPage({ viewport: { width: 1440, height: 640 } });
+    await sheet.setContent(html);
+    await sheet.waitForTimeout(300);
+    await sheet.screenshot({ path: `${dir}/16d-mecha-lineup.png`, fullPage: true });
+    console.log('shot - 16d-mecha-lineup: marsh robots as mechas, a parent and its child first');
+    await sheet.close();
+  } catch (e) {
+    console.log(`lineup shot failed: ${e.message.split('\n')[0]}`);
+  }
+
   // Watch another world from this page, with the switcher along the bottom.
   try {
     for (const env of ['marsh', 'dunes']) {
@@ -224,6 +276,8 @@ try {
     await page.waitForTimeout(300);
     await card.screenshot({ path: `${dir}/12a-robot-profile.png` });
     console.log('shot - 12a-robot-profile: a robot clicked on the canvas, its profile card');
+    await card.locator('.profile-mecha').screenshot({ path: `${dir}/16e-mecha-card.png` });
+    console.log('shot - 16e-mecha-card: the same robot as a mecha, in its card');
     await card.getByRole('button', { name: 'Rename' }).click();
     await card.getByLabel('New name').fill('Biscuit');
     await card.getByRole('button', { name: 'Save' }).click();
