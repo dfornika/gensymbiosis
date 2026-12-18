@@ -340,3 +340,31 @@ main.monitor { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
 .world-count { display: inline-flex; gap: .3rem; font: 600 .72rem/1 ui-monospace, monospace;
   padding: .12rem .35rem; border-radius: .6rem; background: rgba(0,0,0,.45); }
 .world-count b { font-weight: 700; }
+
+/* The Galaxy screen (gensymbiosis.ui.galaxy): the pixel map on the left,
+   the four EVA charts beside it, the picked world's detail under them. */
+.galaxy { padding: .8rem; display: grid; gap: .8rem; }
+.galaxy-top { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: .8rem; align-items: start; }
+@media (max-width: 900px) { .galaxy-top { grid-template-columns: 1fr; } }
+.galaxy-map { position: relative; width: 100%; aspect-ratio: 200 / 120; border: 2px solid var(--eu-border, #f08724);
+              background: #05040b; overflow: hidden; }
+.galaxy-map canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+.galaxy-world { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center;
+                gap: 1px; padding: 1px 4px; border: 1px solid transparent; background: rgba(5,4,11,.55); color: #f4e8dc;
+                font: 700 12px/1.1 var(--eva-telop, sans-serif), sans-serif; letter-spacing: .06em; text-transform: uppercase;
+                cursor: pointer; white-space: nowrap; }
+.galaxy-world.selected { border-color: var(--eu-accent, #f08724); color: var(--eu-accent, #f08724); }
+.galaxy-world:focus-visible { outline: 2px solid #fff; }
+.galaxy-sides { display: flex; gap: 4px; font: 400 10px/1 var(--eva-mono, monospace), monospace; }
+.galaxy-actions { display: flex; align-items: center; gap: .6rem; margin-top: .4rem; flex-wrap: wrap; }
+.galaxy-picked { font: 700 18px/1 var(--eva-telop, sans-serif), sans-serif; letter-spacing: .1em; text-transform: uppercase;
+                 color: var(--eu-accent, #f08724); }
+.galaxy-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+@media (max-width: 600px) { .galaxy-charts { grid-template-columns: 1fr; } }
+.galaxy-chart { min-width: 0; }
+.galaxy-wait { margin: 0; padding: 1.2rem .6rem; border: 1px dashed var(--eu-border-soft, #553); color: var(--eu-muted, #998);
+               font: 12px var(--eva-mono, monospace), monospace; }
+.galaxy-detail .env-detail { border: 1px solid var(--eu-border-soft, #553); padding: .6rem; color: var(--eu-ink, #eee);
+                             background: var(--eu-surface, #0b0607); }
+.galaxy-detail .env-detail button { color: var(--eu-accent, #f08724); background: transparent; border: 1px solid var(--eu-border, #f08724); }
+.env-current { display: grid; gap: .3rem; }

@@ -39,6 +39,16 @@
   []
   (or (:canvas @!environments) "home"))
 
+;; A world to open the Galaxy screen on: the canvas's Environments panel
+;; sets it, and the app switches to the Galaxy when it changes.
+(defonce !open-galaxy (atom nil))
+
+(defn open-galaxy!
+  "Open the Galaxy screen on world `id`."
+  [id]
+  (reset! !open-galaxy nil)
+  (reset! !open-galaxy id))
+
 (def looking-key "gensymbiosis-looking-at")
 
 ;; The environment whose battlefield this page shows, if the player picked
