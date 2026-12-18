@@ -87,7 +87,7 @@
 (deftest starters-and-saving
   (let [es (envs/install-starters! (fresh))]
     (is (= #{"home" "marsh" "highlands" "dunes" "canyon"} (set (envs/ids es))))
-    (is (= 12 (count (envs/links es))))
+    (is (= 8 (count (envs/links es))) "each planet starts with its one gate, to the station")
     (is (= "home" (:id (first (envs/describe es)))))
     (testing "the highlands' food drifts with the seasons"
       (let [w (envs/world-of es "highlands")]
@@ -142,7 +142,7 @@
             marsh (some #(when (= "marsh" (:id %)) %) envs)]
         (is (= "marsh" canvas))
         (is (= ["home" "canyon" "dunes" "highlands" "marsh"] (map :id envs)))
-        (is (= 12 (count links)))
+        (is (= 8 (count links)))
         (is (= 5 (count (:history marsh))))
         (is (every? #(= 4 (count %)) (:history marsh)))
         (is (nat-int? (:strains marsh)))
@@ -249,3 +249,18 @@
       (let [nexts (map #(:next (world/state %)) (vals ws))]
         (is (every? #(>= % 3000000) nexts))
         (is (= (count ws) (count (distinct (map #(mod % envs/id-stride) nexts)))))))))
+
+(deftest a-lost-gate-takes-its-link-with-it
+  (let [es (envs/create (world/create))]
+    (envs/define! es envs/home envs/home-source)
+    (envs/define! es "marsh" "(def params {})")
+    (envs/define! es "dunes" "(def params {})")
+    (envs/link! es "marsh" "dunes" 0.05)
+    (envs/link! es "dunes" "marsh" 0.05)
+    (envs/migrate-once! es)
+    (swap! (:state (envs/world-of es "dunes")) update :gates-lost (fnil conj #{}) ["marsh" "dunes"])
+    (envs/migrate-once! es)
+    (is (= [["dunes" "marsh"]] (mapv (juxt :from :to) (envs/links es))) "only marsh's gate goes; dunes' own stays")
+    (is (nil? (:gates-lost (world/state (envs/world-of es "dunes")))))
+    (is (= #{"marsh"} (set (:gates-out (world/state (envs/world-of es "dunes"))))))
+    (is (empty? (:gates-in (world/state (envs/world-of es "dunes")))))))

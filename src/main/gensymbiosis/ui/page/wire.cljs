@@ -54,7 +54,8 @@
         "spun"    (engine/spun! {:took (get m "took") :given (get m "given") :left (get m "left")
                                  :cool-s (get m "cool-s") :battery (get m "battery") :cap (get m "cap")
                                  :why (get m "why") :error (get m "error")})
-        "built"   (swap! engine/!build assoc :ok (true? (get m "ok")) :error (get m "error") :at (js/Date.now))
+        "built"   (swap! engine/!build assoc :ok (true? (get m "ok")) :error (get m "error") :at (js/Date.now)
+                         :kind (get m "kind"))
         "side"    (reset! engine/!side {:side    (get m "side")
                                         :can     (true? (get m "can"))
                                         :sides   (mapv (fn [x] {:id (get x "id") :players (get x "players")})
@@ -144,6 +145,11 @@
   [to]
   (send-json! {:type "power" :to to}))
 
+(defn- move-gate!
+  "Move your gate end `id` to x, y (gensymbiosis.battle/move-gate)."
+  [id x y]
+  (send-json! {:type "move-gate" :id id :x x :y y}))
+
 (defn- spin!
   "Offer `energy` from the flywheel to your side's battery (0 only asks)."
   [energy]
@@ -166,4 +172,5 @@
   (reset! engine/!link {:carry carry!
                         :view look!
                         :card ask-card! :side pick-side! :order order!
-                        :build build! :unbuild unbuild! :power power! :spin spin!}))
+                        :build build! :unbuild unbuild! :power power! :spin spin!
+                        :move-gate move-gate!}))

@@ -1662,6 +1662,13 @@
     (swap! (:state w) (fn [s] (let [[s r] (battle/build s faction kind [x y])] (vreset! why r) s)))
     @why))
 
+(defn move-gate!
+  "Side `faction` moves its gate end `id` here to x, y (0-1), paid with
+  its energy here (gensymbiosis.battle/move-gate). Returns nil, or why
+  not."
+  [w faction id x y]
+  (swap-why! w battle/move-gate faction id [x y]))
+
 (defn power-gate!
   "Side `faction` fills its gate to world `to` with power, paid with its
   robots' energy here (gensymbiosis.battle/power-gate). Returns nil, or

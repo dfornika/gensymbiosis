@@ -33,12 +33,16 @@
   planet's side. A side's gate has two ends: the near end on its own
   world and the far end on the world it leads to (`sync-gates`). Only
   the side's own robots go through, either way: out from home and back
-  again. Where a side has players (:claimed), its near ends use up power
-  to stay open (`gate-drain`), and close when it runs out, or when
-  enemies wear them down; the side keeps them open with its robots'
+  again. Each planet starts with one gate, to the station; a side builds
+  any others (`build-gate`) and can move both their ends (`move-gate`).
+  Where a side has players (:claimed), its near ends use up power to
+  stay open (`gate-drain`); the side keeps them going with its robots'
   energy (`power-gate`). A far end on someone else's world is a threat
-  there: the world's side can shoot it shut (it opens again a minute
-  later, at half health: `far-shut-steps`) and wall it in.
+  there: the world's side can shoot it down and wall it in. A built gate
+  that runs out of power, or that enemies shoot down at either end, is
+  gone (`lose-gate`): the planet's own gate to the station only shuts,
+  until it is charged again, or for a minute (`far-shut-steps`) when its
+  end on the station is shot.
 
   A robot shot to nothing leaves a wreck and gives its killer some energy.
   Gates lead to the other worlds this one links to: a robot picked to
@@ -134,12 +138,14 @@
   (:gates-in s (:gates s)))
 
 (defn- far-spot
-  "Where the far end of side `to`'s gate stands in this world: on a
-  planet a little in from the near end of the gate there to `to`, so the
-  two show as a pair; in the station's room for `to`."
+  "Where the far end of side `to`'s gate stands in this world: where its
+  side moved it (`move-gate`), or on a planet a little in from the near
+  end of the gate there to `to`, so the two show as a pair; in the
+  station's room for `to`."
   [s to]
-  (let [[x y] (gate s to)]
-    (if (station? s) [x y] [(+ x (* 0.15 (- 0.5 x))) (+ y (* 0.15 (- 0.5 y)))])))
+  (or (get-in s [:far-spots (str to)])
+      (let [[x y] (gate s to)]
+        (if (station? s) [x y] [(+ x (* 0.15 (- 0.5 x))) (+ y (* 0.15 (- 0.5 y)))]))))
 
 (defn- near-end?
   "Does `faction` go to world `to` from `s` through its own near end?
@@ -658,9 +664,10 @@
 
 (def player-gate
   "A gate a side builds from its own planet to a rival's (see
-  `build-gate`): what it costs, and how often its link sends a robot
-  through of its own accord (gensymbiosis.environments/migrate-once!)."
-  {:cost 40 :rate 0.05})
+  `build-gate`): what it costs, how often its link sends a robot through
+  of its own accord (gensymbiosis.environments/migrate-once!), and what
+  moving one of its ends costs (`move-gate`)."
+  {:cost 40 :rate 0.05 :move-cost 10})
 
 (defn build-gate
   "Side `faction` puts the near end of a new gate to rival planet `to` at
@@ -685,6 +692,49 @@
         (< (spendable s faction) cost) [s "energy"]
         :else [(-> s (pay faction cost) (assoc-in [:gate-spots to] [(double x) (double y)])) nil]))))
 
+(defn home-gate?
+  "Is gate end `b` in `s` part of a planet's gate to the station: the near
+  end to home on a planet, or any end on the station? Those are never
+  lost, only shut."
+  [s b]
+  (or (station? s) (= "home" (str (:to b)))))
+
+(defn- spot-free
+  "Why gate end `id` can't stand at [x y] in `s`, or nil: \"place\" (too
+  near the edge) \"gate\" (too near another gate) \"taken\" (on
+  another build)."
+  [s id [x y :as p]]
+  (let [r (:radius (build-kinds :gate))
+        others (remove #(= id (:id %)) (vals (:builds s)))]
+    (cond
+      (not (and (< 0.06 x 0.94) (< 0.06 y 0.94))) "place"
+      (some #(and (= :gate (:kind %)) (< (dist p (:pos %)) 0.08)) others) "gate"
+      (some #(< (dist p (:pos %)) (* 0.8 (+ r (:radius (build-kinds (:kind %)))))) others) "taken")))
+
+(defn move-gate
+  "Side `faction` moves its gate end `id` in `s` to [x y] (0-1): its near
+  end on its own planet (\"g-<to>\"), or the far end of its gate on
+  someone else's planet (\"f-<faction>\"), paid with its energy here
+  (:move-cost of `player-gate`). Not its gate to the station. -> [s nil],
+  or [s why not]: \"gate\" (no gate of yours there) \"home\" (your
+  gate to the station stays put) \"place\" \"taken\" \"energy\"."
+  [s faction id [x y :as p]]
+  (sized s
+    (let [b    (get-in s [:builds (str id)])
+          cost (:move-cost player-gate)]
+      (cond
+        (not (and b (= :gate (:kind b)) (= (str faction) (str (:faction b))))) [s "gate"]
+        (home-gate? s b) [s "home"]
+        :else
+        (if-let [why (spot-free s (:id b) p)]
+          [s why]
+          (if (< (spendable s faction) cost)
+            [s "energy"]
+            [(-> s
+                 (pay faction cost)
+                 (assoc-in [(if (:far b) :far-spots :gate-spots) (str (:to b))] [(double x) (double y)])
+                 (assoc-in [:builds (:id b) :pos] [(double x) (double y)]))
+             nil]))))))
 (def field-cost
   "Energy a side pays for each robot its player's agent fields from a
   genome it designed (see gensymbiosis.pilot)."
@@ -860,16 +910,19 @@
                                         (update :hp #(min (:hp (build-kinds :gate)) (+ % mends)))))))
              nil])))
 
+(declare lose-gate)
+
 (defn- drain-gates
   "On a world its side's players keep (:claimed), each open gate uses up
-  a little power; elsewhere gates stay full."
+  a little power, and a built gate that runs out is gone (`lose-gate`);
+  elsewhere gates stay full."
   [s]
   (reduce (fn [s b]
             (if (and (= :gate (:kind b)) (not (:far b)))
-              (assoc-in s [:builds (:id b) :power]
-                        (if (:claimed s)
-                          (max 0.0 (- (:power b 0) gate-drain))
-                          (:full gate-power)))
+              (let [p (if (:claimed s) (max 0.0 (- (:power b 0) gate-drain)) (:full gate-power))]
+                (if (and (<= p 0) (not (home-gate? s b)))
+                  (lose-gate s b)
+                  (assoc-in s [:builds (:id b) :power] p)))
               s))
           s (vals (:builds s))))
 
@@ -915,6 +968,22 @@
                     [bs hits shots]))))
             [(:builds s) [] []] (vals (:builds s)))))
 
+(defn lose-gate
+  "`s` without gate end `b`, gone for good: shot down or out of power.
+  Its link goes too (gensymbiosis.environments takes [owner to] from
+  :gates-lost), so the other end goes on the other world, and until then
+  this world doesn't put it back (`wanted-gates`)."
+  [s b]
+  (let [owner (if (:far b) (str (:to b)) (str (:faction s "home")))
+        to    (if (:far b) (str (:faction s "home")) (str (:to b)))
+        [x y] (:pos b)]
+    (-> s
+        (update :builds dissoc (:id b))
+        (update (if (:far b) :far-spots :gate-spots) dissoc (str (:to b)))
+        (update (if (:far b) :gates-in :gates-out) #(disj (into (sorted-set) (map str) (or % (:gates s))) (str (:to b))))
+        (update :gates-lost (fnil conj #{}) [owner to])
+        (update-in [:events :wrecks] (fnil conj []) [x y 0 (faction-index (:faction b))]))))
+
 (defn- damage-builds
   "`s` with the damage done to its builds this step; builds worn to
   nothing come down and leave a wreck, but a gate only shuts. Builds
@@ -932,6 +1001,9 @@
                     (cond-> (= :replicator (:kind b))
                       (assoc :replicator-back (+ (:frame s 0) (replicator-down-steps s)))))
                 (cond
+                  ;; A built gate shot down at either end is gone.
+                  (and (<= hp 0) (not (home-gate? s b)) (not (:shut b)))
+                  (lose-gate s b)
                   ;; A far end shot shut stays shut a while, whatever comes
                   ;; at it, then opens again at half health.
                   (:shut b)

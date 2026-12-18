@@ -213,7 +213,30 @@ try {
     await page.waitForTimeout(2500);
     console.log(`new gate: ${await page.getByTestId('build-said').textContent().catch(() => '?')}`);
     await page.getByTestId('build-done').click();
-    await shot('19a-gate-placed', 'your new gate to Canyon, where you put it');
+    await shot('19a-gate-placed', 'your new gate to Canyon, where you put it: its ring in Canyon\'s colour');
+    try {
+      // Drag the new gate's end somewhere else.
+      const ends = await page.evaluate(() => gensymbiosis.ui.page.stage.debug()['gate-ends']);
+      console.log(`gate ends on marsh before the move: ${JSON.stringify(ends)}`);
+      const g = ends.find((e) => e[0] === 'g-canyon');
+      const [sx, sy] = await page.evaluate(([x, y]) => gensymbiosis.ui.page.stage.screen_of(x, y), [g[1], g[2]]);
+      await page.evaluate(([fx, fy, tx, ty]) => {
+        const canvas = document.querySelector('[data-testid="stage"] canvas');
+        const r = canvas.getBoundingClientRect();
+        const ev = (type, fx, fy, buttons) => new PointerEvent(type, { clientX: r.left + r.width * fx, clientY: r.top + r.height * fy,
+          bubbles: true, cancelable: true, composed: true, pointerId: 9, pointerType: 'mouse', isPrimary: true, button: 0, buttons });
+        canvas.dispatchEvent(ev('pointerdown', fx, fy, 1));
+        for (let i = 1; i <= 8; i++) canvas.dispatchEvent(ev('pointermove', fx + (tx - fx) * i / 8, fy + (ty - fy) * i / 8, 1));
+        canvas.dispatchEvent(ev('pointerup', tx, ty, 0));
+      }, [sx, sy, sx + 0.12, sy - 0.12]);
+      await page.waitForTimeout(800);
+      console.log(`gate move: ${await page.getByTestId('gate-said').textContent().catch(() => 'no word')}`);
+      await page.waitForTimeout(1500);
+      console.log(`gate ends on marsh after the move: ${JSON.stringify(await page.evaluate(() => gensymbiosis.ui.page.stage.debug()['gate-ends']))}`);
+      await shot('19f-gate-moved', 'the gate to Canyon dragged up and to the right, for 10 energy');
+    } catch (e) {
+      console.log(`gate move failed: ${e.message.split('\n')[0]}`);
+    }
     await lookAt('canyon');
     await shot('19b-gate-far-end', 'on Canyon: the far end of your new gate, on its edge');
     await lookAt('marsh');
@@ -266,7 +289,7 @@ try {
     if (far) {
       await page.evaluate(([x, y]) => gensymbiosis.ui.page.stage.focus(x, y, 1.6), [far[1], far[2]]);
       await page.waitForTimeout(1200);
-      await shot('01n-gate-pair', 'a gate pair: your own gate (your colour, an arrow out and where it leads) and a rival\'s gate (red brackets and its owner\'s name)');
+      await shot('01n-gate-pair', 'a gate pair: your own gate (ringed in the colour of where it leads, your arrow out and its name) and a rival\'s gate (red brackets and its owner\'s name)');
       await page.evaluate(([x, y]) => gensymbiosis.ui.page.stage.focus(x, y, 0.6), [far[1], far[2]]);
       await page.waitForTimeout(1200);
       await shot('01o-gate-marks-out', 'zoomed out: the gate marks still say whose gate is whose');

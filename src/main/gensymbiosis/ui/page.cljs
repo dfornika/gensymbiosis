@@ -175,8 +175,8 @@
 (def build-buttons
   [[:turret "Turret" "Shoots enemy robots that come near"]
    [:wall "Wall" "Stops robots and lasers"]
-   [:gate "Gate" "A new gate to a rival planet: pick the planet, then tap where your end goes. Its far end opens on that planet's edge, and only your side can use it"]
-   [:power "Charge gate" "Tap one of your gates to charge it: a gate uses up its charge (a full one lasts about 20 minutes) and closes when it runs out"]
+   [:gate "Gate" "A new gate to a rival planet: pick the planet, then tap where your end goes. Its far end opens on that planet's edge, and only your side can use it. Drag either end to move it (10 energy)"]
+   [:power "Charge gate" "Tap one of your gates to charge it: a gate uses up its charge (a full one lasts about 20 minutes). A gate you built is gone when it runs out, or when enemies shoot down either end; your gate to the station only closes"]
    [:remove "Remove" "Tap one of your builds to take it down"]])
 
 (def energy-tip
@@ -314,6 +314,17 @@
                        error error
                        :else "tap the ground to send them"))))))))
 
+(defui gate-said
+  "What the server said about moving one of your gates, for a few
+  seconds."
+  []
+  (let [{:keys [kind ok error at]} (hooks/use-atom engine/!build)
+        [now set-now!] (uix/use-state 0)]
+    (uix/use-effect (fn [] (let [t (js/setTimeout #(set-now! (js/Date.now)) 3500)] #(js/clearTimeout t))) [at])
+    (when (and (= "move" kind) at (> 3000 (- (max now (js/Date.now)) at)))
+      ($ :div {:class "deck-news" :role "status" :data-testid "gate-said"}
+         ($ :p {:class (if ok "good" "warn")} (if ok "Gate moved" (or error "Couldn't move that gate")))))))
+
 (defui night-veil
   "Night falls on the canvas when it falls in the world the canvas shows."
   []
@@ -354,6 +365,7 @@
              ($ night-veil)
              ($ world-switch)
              ($ deck/deck)
+             ($ gate-said)
              ($ squad-bar)
              (when (and side spin-open?)
                ($ flywheel/panel {:on-close #(swap! engine/!spin assoc :open? false)}))

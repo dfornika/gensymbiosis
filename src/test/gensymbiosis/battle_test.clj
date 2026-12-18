@@ -330,11 +330,13 @@
       (is (= {"g-dunes" [100 100 true 1 "dunes"] "f-dunes" [nil 100 true 4 "dunes"]}
              (:gate-state (battle/snapshot s1 [])))
           "the page gets both ends: marsh's own and the far end of dunes' gate"))
-    (testing "unclaimed, it stays full; claimed, it drains and closes"
+    (testing "unclaimed, it stays full; claimed, it drains, and a built gate run out is gone"
       (is (= 100.0 (get-in (battle/step s1 bury) [:builds "g-dunes" :power])))
       (let [low (-> s1 (assoc :claimed true) (assoc-in [:builds "g-dunes" :power] 0.005))
             out (battle/step low bury)]
-        (is (not (battle/gate-open? out "dunes")))
+        (is (nil? (get-in out [:builds "g-dunes"])))
+        (is (= #{["marsh" "dunes"]} (:gates-lost out)) "its link goes too")
+        (is (nil? (get-in (battle/step out bury) [:builds "g-dunes"])) "and it isn't put back meanwhile")
         (let [c (assoc-in s1 [:builds "g-dunes" :power] 0.0)]
           (is (not-any? :exit (vals (:hosts (battle/send-to-gate c "dunes"))))
               "nobody is sent to a closed gate"))
@@ -350,7 +352,14 @@
         (is (= "full" (second (battle/power-gate s1 "marsh" "dunes"))))
         (is (= "world" (second (battle/power-gate closed "dunes" "dunes"))))
         (is (= "energy" (second (battle/power-gate (assoc-in closed [:hosts "h1" :energy] 3.0) "marsh" "dunes"))))))
-    (testing "enemies wear a gate down until it closes; it doesn't vanish"
+    (testing "the gate to the station only closes when it runs out"
+      (let [h   (battle/step (assoc s0 :gates (sorted-set "home")) bury)
+            low (-> h (assoc :claimed true) (assoc-in [:builds "g-home" :power] 0.005))
+            out (battle/step low bury)]
+        (is (some? (get-in out [:builds "g-home"])))
+        (is (not (battle/gate-open? out "home")))
+        (is (empty? (:gates-lost out)))))
+    (testing "enemies wear a built gate down until it's gone"
       (let [them (assoc (with-parts (world/seeded) [:dish :dish :wheel] "dunes" [0.85 0.5]) :id "h9" :energy 30.0)
             s    (-> s1 (update :hosts dissoc "h1") (assoc-in [:hosts "h9"] them)
                      (assoc :claimed true)
@@ -358,8 +367,8 @@
             [gx gy] (battle/gate s "dunes")
             s    (assoc-in s [:hosts "h9" :pos] [(- gx 0.05) gy])
             end  (steps s 100)]
-        (is (some? (get-in end [:builds "g-dunes"])))
-        (is (not (battle/gate-open? end "dunes")))))
+        (is (nil? (get-in end [:builds "g-dunes"])))
+        (is (contains? (:gates-lost end) ["marsh" "dunes"]))))
     (testing "a gate whose link went away goes too"
       (is (nil? (get-in (battle/step (assoc s1 :gates (sorted-set)) bury) [:builds "g-dunes"]))))))
 
@@ -502,21 +511,28 @@
     (testing "a robot leaving walks to its side's end"
       (is (= (battle/end-spot s "dunes" "dunes") (get-in s [:builds "f-dunes" :pos])))
       (is (= (battle/end-spot s "dunes" "marsh") (get-in s [:builds "g-dunes" :pos]))))
-    (testing "the world's side shoots an enemy's far end shut; it opens again a minute later at half health"
+    (testing "the world's side shoots an enemy's far end down, and it's gone"
       (let [[fx fy] (get-in s [:builds "f-dunes" :pos])
             them (assoc (with-parts (world/seeded) [:dish :dish :wheel] "marsh" [(+ fx 0.06) fy]) :id "m9" :energy 30.0)
             s    (-> s (assoc-in [:hosts "m9"] them) (assoc-in [:builds "f-dunes" :hp] 8.0))
             end  (steps s 80)]
+        (is (nil? (get-in end [:builds "f-dunes"])))
+        (is (contains? (:gates-lost end) ["dunes" "marsh"]) "dunes' gate to marsh is lost")
+        (is (not (contains? (set (battle/gates-in end)) "dunes")))))
+    (testing "a planet's end on the station is only shot shut; it opens again a minute later at half health"
+      (let [st   (battle/step (assoc (world/seeded) :hosts {} :gates (sorted-set "dunes" "marsh")) bury)
+            [fx fy] (get-in st [:builds "f-dunes" :pos])
+            them (assoc (with-parts (world/seeded) [:dish :dish :wheel] "marsh" [(+ fx 0.02) fy]) :id "m9" :energy 30.0)
+            st   (-> st (assoc-in [:hosts "m9"] them) (assoc-in [:builds "f-dunes" :hp] 8.0))
+            end  (steps st 80)]
         (is (some? (get-in end [:builds "f-dunes"])) "it doesn't vanish")
         (is (not (battle/end-open? end "dunes" "dunes")) "shut")
-        (is (nil? (:power (get-in end [:builds "f-dunes"]))) "and it has no charge to fill")
+        (is (empty? (:gates-lost end)))
         (let [until (get-in end [:builds "f-dunes" :shut-until])
               calm  (update end :hosts dissoc "m9")]
-          (is (<= battle/far-shut-steps (- until (:frame s)) (+ battle/far-shut-steps 80)) "for a minute")
-          (is (not (battle/end-open? (battle/step (assoc calm :frame (- until 5)) bury) "dunes" "dunes")))
+          (is (<= battle/far-shut-steps (- until (:frame st)) (+ battle/far-shut-steps 80)) "for a minute")
           (let [again (battle/step (assoc calm :frame until) bury)]
-            (is (battle/end-open? again "dunes" "dunes"))
-            (is (= 100.0 (get-in again [:builds "f-dunes" :hp])))))))
+            (is (battle/end-open? again "dunes" "dunes"))))))
     (testing "the page is told whose each end is"
       (let [gs (:gate-state (battle/snapshot s []))]
         (is (= [nil 100 true (battle/faction-index "dunes") "dunes"] (gs "f-dunes")))
@@ -702,3 +718,37 @@
       (is (= hp (get-in (steps s 10) [:builds "f-marsh" :hp]))))
     (testing "with nobody left to fight, it goes for the gate"
       (is (> hp (get-in (steps (update s :hosts dissoc "m1") 30) [:builds "f-marsh" :hp] hp))))))
+
+(deftest a-side-moves-the-ends-of-its-built-gates
+  (let [bot  (fn [id f pos] (assoc (with-parts (world/seeded) [:wheel] f pos) :id id :energy 30.0))
+        mine (-> (assoc (world/seeded) :faction "marsh" :hosts {} :gates (sorted-set "dunes" "home"))
+                 (assoc-in [:hosts "m1"] (bot "m1" "marsh" [0.5 0.5]))
+                 (battle/step bury))
+        cost (:move-cost battle/player-gate)]
+    (testing "its near end, on its own planet, for a little energy"
+      (let [[s why] (battle/move-gate mine "marsh" "g-dunes" [0.3 0.7])]
+        (is (nil? why))
+        (is (= [0.3 0.7] (get-in s [:builds "g-dunes" :pos])))
+        (is (= [0.3 0.7] (battle/gate s "dunes")) "and it stays there")
+        (is (< (Math/abs (- (- (battle/spendable mine "marsh") cost) (battle/spendable s "marsh"))) 1e-6))
+        (is (= [0.3 0.7] (get-in (battle/step s bury) [:builds "g-dunes" :pos])))))
+    (testing "not its gate to the station, nor someone else's, nor onto another build"
+      (is (= "home" (second (battle/move-gate mine "marsh" "g-home" [0.3 0.7]))))
+      (is (= "gate" (second (battle/move-gate mine "dunes" "g-dunes" [0.3 0.7]))))
+      (is (= "gate" (second (battle/move-gate mine "marsh" "f-dunes" [0.3 0.7]))))
+      (is (= "place" (second (battle/move-gate mine "marsh" "g-dunes" [0.01 0.7]))))
+      (is (= "gate" (second (battle/move-gate mine "marsh" "g-dunes" (get-in mine [:builds "g-home" :pos])))))
+      (is (= "energy" (second (battle/move-gate (assoc-in mine [:hosts "m1" :energy] 3.0) "marsh" "g-dunes" [0.3 0.7])))))
+    (testing "its far end on someone else's planet, paid by its robots there"
+      (let [theirs (-> (assoc (world/seeded) :faction "dunes" :hosts {} :gates (sorted-set "marsh"))
+                       (assoc-in [:hosts "m2"] (bot "m2" "marsh" [0.5 0.5]))
+                       (battle/step bury))
+            [s why] (battle/move-gate theirs "marsh" "f-marsh" [0.6 0.3])]
+        (is (nil? why))
+        (is (= [0.6 0.3] (battle/end-spot s "marsh" "marsh")) "robots go home from there")
+        (is (= [0.6 0.3] (get-in (battle/step s bury) [:builds "f-marsh" :pos])))))
+    (testing "on the station, a planet's end stays put"
+      (let [st (-> (assoc (world/seeded) :hosts {} :gates (sorted-set "marsh"))
+                   (assoc-in [:hosts "m3"] (bot "m3" "marsh" (station/room-centre :command)))
+                   (battle/step bury))]
+        (is (= "home" (second (battle/move-gate st "marsh" "f-marsh" (station/room-centre :archive)))))))))

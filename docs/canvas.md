@@ -45,16 +45,19 @@ Building: on your own world, "Build" places turrets (they shoot enemy
 robots in range) and walls (they stop robots and lasers), paid with your
 robots' energy there. Enemy robots with nobody to fight attack them.
 
-Gates: each planet's side has its own gate to every world its planet
-links to. A gate has two ends, one at home and one on the far world, and
+Gates: each planet starts with one gate, to the station; any others its
+side builds. A gate has two ends, one at home and one on the far world, and
 only that side's robots go through it, both ways. A gate's ring is in
-its side's colour, with a spark in the colour of the world it leads to.
-On a side with players, the home end uses up its charge and shuts when it
-runs out (a full one lasts about twenty minutes), or when enemies wear it
-down. "Charge gate" in the build tools charges one, paid with energy. An
-enemy's far end on your world is how they get in: shoot it shut (it opens
-again a minute later, at half health) or wall it in. The bars under a gate
-show its charge (blue, home ends only) and health.
+the colour of the world it leads to, with a spark in its side's colour.
+On a side with players, the home end uses up its charge (a full one lasts
+about twenty minutes). "Charge gate" in the build tools charges one, paid
+with energy. A gate you built is gone when it runs out, or when enemies
+shoot down either end; your gate to the station only shuts until you
+charge it, or for a minute when its end on the station is shot. An
+enemy's far end on your world is how they get in: shoot it down or wall
+it in. Drag either end of a gate you built to move it (10 energy, paid
+by your robots on that world). The bars under a gate show its charge
+(blue, home ends only) and health.
 
 "Gate" in the build tools makes a new one: pick a rival planet, then tap
 where your end goes on your own planet (40 energy). Its far end opens on
@@ -99,8 +102,8 @@ back.
 pixel robots) draws the battle as a display: the floor dimmed under a grid
 whose spacing steps by four as you zoom so it never crowds, each robot as the outline
 of its mecha in its side's colour, and target brackets on picked and
-infected robots. Gates are marked by owner: your own in your colour with
-an arrow and where they lead, anyone else's in red brackets with the
+infected robots. Gates are marked by owner: your own with an arrow in
+your colour and where they lead, anyone else's in red brackets with the
 owner's name. The mecha itself (`gensymbiosis.life.mecha`) is drawn
 large in a robot's card and on the Lab bench: an original suit of armour
 whose head, torso, shoulders and limbs each come from one quarter of its
