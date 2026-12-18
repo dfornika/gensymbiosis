@@ -206,12 +206,21 @@ try {
       .then(() => check(true, what));
   await worldIn(watcher, knownGood, 'a second page, without the token, watches');
 
-  // The Environments panel: every world on the server, and which one the
-  // canvas shows. With the token, the canvas can be pointed at another.
+  // The Environments panel shows the world this page shows; its Galaxy
+  // button opens the Galaxy screen, with every world on the server and
+  // which one the canvas shows. With the token, the canvas can be pointed
+  // at another.
+  await page.locator('[data-testid="environment-now"][data-env="home"]').waitFor({ timeout: 15000 });
+  check((await page.getByTestId('canvas-env').getAttribute('data-env')) === 'home', 'the Environments panel shows home, and says the canvas shows home');
+  await page.getByTestId('open-galaxy').click();
   const envMap = (p) => p.getByRole('group', { name: 'Environments map' });
   await envMap(page).getByRole('button').nth(3).waitFor({ timeout: 15000 });
-  check((await envMap(page).getByRole('button').count()) === 4, 'the Environments panel shows home and the three starters');
-  check((await page.getByTestId('canvas-env').getAttribute('data-env')) === 'home', 'and says the canvas shows home');
+  check((await envMap(page).getByRole('button').count()) === 4, 'its Galaxy button opens the Galaxy, with home and the three starters');
+  check(await envMap(page).locator('[data-env="home"]').getAttribute('aria-pressed') === 'true', 'on the world the page shows');
+  for (const chart of ['chart-robots', 'chart-energy', 'chart-gates', 'chart-infection']) {
+    await page.getByTestId(chart).waitFor({ timeout: 5000 });
+  }
+  check(true, 'with its four charts');
   await envMap(page).locator('[data-env="marsh"]').click();
   await page.getByTestId('environment-detail').getByText('Crowded and wet', { exact: false }).waitFor({ timeout: 5000 });
   check(true, 'picking an environment shows what it is like');
@@ -246,10 +255,16 @@ try {
   await page.getByRole('button', { name: 'Show on canvas' }).click();
   await page.locator('[data-testid="canvas-env"][data-env="home"]').waitFor({ timeout: 10000 });
   check(true, 'and back to home');
+  await envMap(page).locator('[data-env="marsh"]').click();
+  await page.getByTestId('galaxy-go').click();
+  await page.locator('[data-testid="environment-now"][data-env="marsh"]').waitFor({ timeout: 10000 });
+  check(true, 'Go there takes the page to the marsh, and the panel shows it');
+  await page.locator('[data-testid="look-at"][data-env="home"]').click();
+  await page.locator('[data-testid="environment-now"][data-env="home"]').waitFor({ timeout: 10000 });
   await page.getByRole('button', { name: 'Environments', exact: true }).click();
-  check((await envMap(page).count()) === 0, 'the Environments button hides the panel');
+  check((await page.getByTestId('environment-now').count()) === 0, 'the Environments button hides the panel');
   await page.getByRole('button', { name: 'Environments', exact: true }).click();
-  await envMap(page).waitFor({ timeout: 5000 });
+  await page.getByTestId('environment-now').waitFor({ timeout: 5000 });
   await worldIn(watcher, (w) => w.census, "and the server's census reaches the pages, for the chart");
   // The switcher along the bottom watches another world's battlefield.
   {
@@ -407,10 +422,10 @@ try {
   check(true, 'and the scoreboard keeps score for each setup');
   await page.getByLabel('Fog of war').click();
   await page.getByText('fog of war: pages see only estimates').waitFor({ timeout: 10000 });
-  await page.getByRole('tab', { name: 'Canvas' }).click();
+  await page.getByRole('tab', { name: 'Galaxy' }).click();
   await page.getByRole('group', { name: 'Environments map' })
     .locator('[data-env="home"][aria-label*=": about"], [data-env="home"][aria-label*=": not sampled"]').waitFor({ timeout: 15000 });
-  check(true, 'and the fog hides the true numbers on the canvas page');
+  check(true, 'and the fog hides the true numbers on the Galaxy');
   await page.getByRole('tab', { name: 'Monitor' }).click();
   await page.getByLabel('Fog of war').click();
   await page.getByLabel('Controller mode').selectOption('off');

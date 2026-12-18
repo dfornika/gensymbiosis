@@ -83,6 +83,17 @@
          children)
       children)))
 
+(defui frame-always
+  "A screen that is always in an EVA look (the Galaxy's charts are
+  EVA-UI's): the picked one, or the original when the page's own pixel
+  look is picked."
+  [{:keys [children]}]
+  (let [look (use-look)
+        theme (if (eva? look) look "original")]
+    (uix/use-effect #(ensure-styles!) [])
+    ($ eva-ui/EvaShell {:theme theme :post-processing false :class-name "gs-eva"}
+       children)))
+
 (defui stat-tile [props] ($ eva-ui/EvaStatTile props))
 (defui status-plate [props] ($ eva-ui/EvaStatusPlate props))
 

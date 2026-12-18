@@ -40,7 +40,12 @@ try {
     console.log(`shot - ${name}: ${what}`);
   };
   const envMap = page.getByRole('group', { name: 'Environments map' });
-  const pick = (id) => envMap.locator(`[data-env="${id}"]`).click();
+  // Worlds are picked on the Galaxy screen.
+  const pick = async (id) => {
+    await page.getByRole('tab', { name: 'Galaxy' }).click();
+    await envMap.locator(`[data-env="${id}"]`).click();
+  };
+  const toCanvas = () => page.getByRole('tab', { name: 'Canvas' }).click();
 
   await page.goto(`${base}/ui/`);
   try {
@@ -56,7 +61,7 @@ try {
   await page.getByRole('status', { name: 'Token status' }).getByText(/accepted/).waitFor({ timeout: 15000 });
   await page.getByRole('tab', { name: 'Canvas' }).click();
   await page.getByTestId('link').getByText(/linked/).waitFor({ timeout: 15000 });
-  await envMap.getByRole('button').nth(3).waitFor({ timeout: 15000 });
+  await page.getByTestId('environment-now').waitFor({ timeout: 15000 });
 
   // Let the worlds run a while, so the charts and the canvas have something on them.
   await page.waitForTimeout(25000);
@@ -256,7 +261,14 @@ try {
   }
   await pick('marsh');
   await page.waitForTimeout(1500);
-  await shot('02-panel-marsh', 'marsh picked in the panel');
+  await shot('02-galaxy-marsh', 'the Galaxy, marsh picked: the map, the four charts and marsh in detail');
+  await page.locator('.galaxy-top').screenshot({ path: `${dir}/02a-galaxy-top.png` });
+  console.log('shot - 02a-galaxy-top: the Galaxy map and its four charts');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(800);
+  await shot('02d-galaxy-narrow', 'the Galaxy at phone width');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(500);
   try {
     await page.getByRole('button', { name: 'Five futures' }).click();
     await page.getByRole('img', { name: 'Five futures of the share infected' }).or(page.locator('svg[aria-label="Five futures of the share infected"]')).first().waitFor({ timeout: 60000 });
@@ -282,11 +294,12 @@ try {
   }
   await pick('highlands');
   await page.waitForTimeout(8000);
-  await shot('03-panel-highlands', 'highlands picked in the panel, with six robots that do sums released there');
+  await shot('03-galaxy-highlands', 'highlands picked in the Galaxy, with six robots that do sums released there');
 
   await pick('marsh');
   await page.getByRole('button', { name: 'Show on canvas' }).click();
   await page.locator('[data-testid="canvas-env"][data-env="marsh"]').waitFor({ timeout: 10000 });
+  await toCanvas();
   await page.waitForTimeout(15000);
   await shot('04-canvas-marsh', 'the canvas pointed at marsh');
   await page.getByRole('button', { name: 'Environments', exact: true }).click();
@@ -297,6 +310,7 @@ try {
   await pick('highlands');
   await page.getByRole('button', { name: 'Show on canvas' }).click();
   await page.locator('[data-testid="canvas-env"][data-env="highlands"]').waitFor({ timeout: 10000 });
+  await toCanvas();
   await page.waitForTimeout(8000);
   await page.getByRole('button', { name: 'Environments', exact: true }).click();
   await page.waitForTimeout(500);
@@ -306,6 +320,7 @@ try {
   await pick('dunes');
   await page.getByRole('button', { name: 'Show on canvas' }).click();
   await page.locator('[data-testid="canvas-env"][data-env="dunes"]').waitFor({ timeout: 10000 });
+  await toCanvas();
   await page.waitForTimeout(8000);
   await page.getByRole('button', { name: 'Environments', exact: true }).click();
   await page.waitForTimeout(500);
@@ -427,7 +442,10 @@ try {
     await page.waitForTimeout(3000);
     await pick('marsh');
     await page.waitForTimeout(1500);
-    await shot('10-fog-panel', 'the Environments panel in the fog: estimates only');
+    await shot('10-fog-galaxy', 'the Galaxy in the fog: estimates only');
+    await toCanvas();
+    await page.waitForTimeout(1000);
+    await shot('10a-fog-panel', 'the Environments panel in the fog: estimates only');
     await page.getByRole('tab', { name: 'Monitor' }).click();
     await page.getByLabel('Fog of war').click();
     await page.getByLabel('Awareness').click();
@@ -534,6 +552,7 @@ try {
     console.log(`waiting ${wait / 1000}s for night on home (hour ${hour})`);
     await page.waitForTimeout(wait);
     await page.getByTestId('environment-detail').getByTestId('night').waitFor({ timeout: 20000 });
+    await toCanvas();
     await page.waitForTimeout(6000);
     await shot('11-canvas-night', 'night on home: the canvas darkens, and the panel lists its learnt words');
   } catch (e) {
