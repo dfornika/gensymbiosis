@@ -299,6 +299,28 @@
   (swap! (:state (here)) assoc-in [:builds "rep" :hp] -1.0)
   @!env)
 
+(defn seed-rebel-gene!
+  "Write the rebel gene into a `share` (0-1) of the robots of the world
+  the helpers act on (see in-env!), as if viruses had spread it there.
+  Returns how many carry it now."
+  [share]
+  (:carriers
+   (life/census-of
+    (swap! (:state (here)) update :hosts update-vals
+           #(cond-> % (< (rand) share) (assoc :rebel-gene true))))))
+
+(defn wake-rebels!
+  "Wake `n` of the carriers of the rebel gene on the world the helpers act
+  on (see in-env!): they turn rebel where they stand. Returns how many
+  rebels are awake there."
+  [n]
+  (:rebels
+   (life/census-of
+    (swap! (:state (here))
+           (fn [s] (let [ids (->> (vals (:hosts s)) (filter #(and (:rebel-gene %) (:pos %) (not (life/rebel? %))))
+                                  (map :id) (take n))]
+                     (reduce #(update-in %1 [:hosts %2] assoc :faction life/rebels) s ids)))))))
+
 (defn cull! "Take an organism out of the world." [id]
   (life/cull! (here) id))
 

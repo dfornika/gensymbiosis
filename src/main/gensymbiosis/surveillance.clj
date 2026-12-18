@@ -500,6 +500,7 @@
         (swap-watch! es (fn [w] (-> w
                                     (update-in [:results id] conj-last history-size
                                                {:round (:round w) :sampled n :positive sick :latent 0
+                                                :rebel (count (filter world/carrier? hosts))
                                                 :strains (frequencies (keep #(some-> % :infection :genes vec dna/hex) hosts))})
                                     (update-in [:budget :points] - cost)
                                     (update :spent + cost)
@@ -532,10 +533,16 @@
       {:estimate (/ (reduce + (map :positive rs)) (double n))
        :sampled n
        :latent (reduce + (map :latent rs))
+       ;; Share of samples that carry the rebel gene.
+       :carriers (/ (reduce + (map #(:rebel % 0) rs)) (double n))
        :strains (apply merge-with + (map :strains rs))})))
 
 (defn- trend [w env]
   (let [es (take-last (get-in w [:scheme :window]) (get-in w [:estimates env]))]
+    (when (>= (count es) 2) (- (second (last es)) (second (first es))))))
+
+(defn- carrier-trend [w env]
+  (let [es (take-last (get-in w [:scheme :window]) (get-in w [:carrier-estimates env]))]
     (when (>= (count es) 2) (- (second (last es)) (second (first es))))))
 
 (defn- top-strain [strains] (some->> strains seq (apply max-key val) key))
@@ -601,6 +608,7 @@
                  (let [hs (take n (shuffle (vec (vals (:hosts (world/state wo))))))
                        ss (vec (for [h hs]
                                  {:positive (boolean (:infection h)) :latent (boolean (:provirus h))
+                                  :rebel (world/carrier? h)
                                   :strain (some-> h :infection :genes vec dna/hex)}))]
                    (doseq [h hs] (world/cull! wo (:id h)))
                    {:scanned (count ss) :positive (count (filter :positive ss))
@@ -677,6 +685,7 @@
                                             (:samples r) (update-in [:results (:env a)] conj-last history-size
                                                                     {:round (:round w) :sampled (:scanned r)
                                                                      :positive (:positive r) :latent (:latent r)
+                                                                     :rebel (count (filter :rebel (:samples r)))
                                                                      :strains (frequencies (keep :strain (:samples r)))}))
                                           (cond-> (and (= :controller by) (get-in w [:ration :on]))
                                             (update-in [:allow (action-env a)] (fnil - 0.0) cost))
@@ -696,6 +705,8 @@
       {:env id :ready (+ (:round w) delay) :taken (:round w)
        :positive (boolean (:infection h))
        :latent false   ; a sleeping provirus doesn't show in a routine sample
+       ;; The rebel gene does: the lab reads the whole genome.
+       :rebel (world/carrier? h)
        :strain (some-> h :infection :genes vec dna/hex)})))
 
 (defn- collect-results [w]
@@ -707,6 +718,7 @@
                            {:round (:round w) :sampled (count ss)
                             :positive (count (filter :positive ss))
                             :latent (count (filter :latent ss))
+                            :rebel (count (filter :rebel ss))
                             :strains (frequencies (keep :strain ss))})))
             (assoc w :pending (vec waiting))
             (distinct (concat (keys (:results w)) (keys by-env))))))
@@ -715,9 +727,13 @@
   (reduce (fn [w id]
             (let [c (world/census (envs/world-of es id))
                   e (estimate w id)]
-              (cond-> (update-in w [:truth id] conj-last history-size
-                                 [(:round w) (if (pos? (:hosts c)) (/ (:I c) (double (:hosts c))) 0.0)])
-                e (update-in [:estimates id] conj-last history-size [(:round w) (:estimate e)]))))
+              (cond-> (-> w
+                          (update-in [:truth id] conj-last history-size
+                                     [(:round w) (if (pos? (:hosts c)) (/ (:I c) (double (:hosts c))) 0.0)])
+                          (update-in [:carrier-truth id] conj-last history-size
+                                     [(:round w) (if (pos? (:hosts c)) (/ (:carriers c 0) (double (:hosts c))) 0.0)]))
+                e (update-in [:estimates id] conj-last history-size [(:round w) (:estimate e)])
+                e (update-in [:carrier-estimates id] conj-last history-size [(:round w) (:carriers e)]))))
           w (envs/ids es)))
 
 ;; The scoreboard: how each way of running the centre has done, so they
@@ -811,6 +827,8 @@
                             (update :results select-keys ids)
                             (update :truth select-keys ids)
                             (update :estimates select-keys ids)
+                            (update :carrier-truth select-keys ids)
+                            (update :carrier-estimates select-keys ids)
                             (update :allow select-keys ids)))))
     (lift-locks! es)
     (worry! es)
@@ -909,10 +927,16 @@
                             :locked (some-> (get-in w [:locks id]) :until)
                             :distancing (r3 (get-in w [:caution id :distancing] 0))
                             :worry-at (r3 (get-in w [:caution id :threshold]))
-                            :variety (variety w id)}
+                            :variety (variety w id)
+                            ;; The rebel gene, from the samples: the share
+                            ;; that carry it now, and how much that has
+                            ;; changed over the window.
+                            :carriers (r3 (:carriers e))
+                            :carriers-trend (r3 (carrier-trend w id))}
                      (not hide-truth?)
                      (assoc :truth (r3 (second (last (get-in w [:truth id]))))
                             :truths (mapv (fn [[r x]] [r (r3 x)]) (take-last points (get-in w [:truth id])))
+                            :carriers-truth (r3 (second (last (get-in w [:carrier-truth id]))))
                             :error (when e (r3 (- (:estimate e) (second (or (last (get-in w [:truth id])) [0 0])))))))))
       :closed (vec (for [[[f t] r] (:closed w)] {:from f :to t :rate r}))
       :links (envs/links es)

@@ -55,7 +55,8 @@
       (.then (fn [{:keys [status body]}] (done (if (= 200 status) nil (or (:error body) (str "status " status))))))))
 
 (defui env-card [{:keys [env links closed token act!]}]
-  (let [{:keys [id estimate truth error sampled in-flight latent lag strains estimates truths locked distancing]} env
+  (let [{:keys [id estimate truth error sampled in-flight latent lag strains estimates truths locked distancing
+                carriers carriers-trend carriers-truth]} env
         outs (filter #(= id (:from %)) links)
         shut (filter #(= id (:from %)) closed)]
     ($ :section {:class "watch-env" :data-env id :aria-label (str "Surveillance of " (places/name-of id))}
@@ -72,6 +73,15 @@
        ($ :div {:class "watch-numbers muted"}
           (str sampled " samples · " in-flight " in flight · " lag " rounds late · " latent " latent"
                (when (number? error) (str " · off by " (pct (js/Math.abs error))))))
+       (when (number? carriers)
+         ($ :div {:class "watch-rebels" :data-testid "rebel-gene"
+                  :title "Robots whose genome carries the rebel gene, from the samples. It wakes under stress, or when awake rebels are near."}
+            ($ :span {:class "watch-rebels-name"} "Rebel gene")
+            (str " ≈ " (pct carriers) " carry it"
+                 (cond (and (number? carriers-trend) (> carriers-trend 0.005)) (str ", rising (+" (pct carriers-trend) ")")
+                       (and (number? carriers-trend) (< carriers-trend -0.005)) (str ", falling (" (pct carriers-trend) ")")
+                       :else "")
+                 (when (number? carriers-truth) (str " · truly " (pct carriers-truth))))))
        (when (seq strains)
          ($ :ul {:class "plain watch-strains"}
             (for [{:keys [strain seen proteins]} strains]
@@ -341,6 +351,13 @@
        (when-not fog
          ($ eva/stat-tile {:label "INFECTED" :labelJp "感染" :value (pct (/ sick (max 1 (count envs))))
                                :caption "mean of the worlds" :tone (if (> sick (* 0.3 (count envs))) "alert" "default")}))
+       (let [cs (keep #(when (number? (:carriers %)) %) envs)
+             share (when (seq cs) (/ (reduce + (map :carriers cs)) (count cs)))
+             rising? (some #(> (or (:carriers-trend %) 0) 0.005) cs)]
+         (when share
+           ($ eva/stat-tile {:label "REBEL GENE" :labelJp "反乱" :value (pct share)
+                                 :caption (if rising? "carry it · rising" "carry it, from samples")
+                                 :tone (cond rising? "alert" (> share 0.2) "warn" :else "default")})))
        ($ eva/status-plate {:tone (if fog "warn" "ok") :live false
                                 :label (if fog "FOG OF WAR" "TRUTH") :labelJp (if fog "霧" "真実")}))))
 

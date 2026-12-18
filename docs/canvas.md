@@ -98,6 +98,17 @@ more than 3 others close by passes its virus on, the likelier the bigger
 the crowd, and twice as likely on the Command Deck. Every number is in
 `gensymbiosis.contest/config`.
 
+**The rebel gene.** Some robots carry a hidden rebel gene. It's handed
+down to their young, and viruses copied out of a carrier can take it along
+and write it into the next robot. A carrier looks like any other robot
+until it wakes: when it has gone hungry for a while, or when awake rebels
+are close by and recruit it. Awake rebels turn vibrant red, leave their
+side and fight every side where they stand, on any world. The Lab marks
+carriers, and the Monitor shows the share its samples find on each world
+and whether it's rising. No more wake on a world that already has 12
+awake rebels. The numbers are under
+`:rebel-gene` in `gensymbiosis.contest/config`.
+
 The canvas used to run an editable program (SCI over DataScript, with a
 code view); that's gone from the page, so the canvas runs much faster. A
 render error anywhere on the page lands in an error boundary with a way

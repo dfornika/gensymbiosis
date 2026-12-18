@@ -27,7 +27,7 @@
   [{:id "home"      :name "Home"      :colour 0x4fd6ff :backdrop :station :gate 2}
    {:id "marsh"     :name "Marsh"     :colour 0x8cff5a :backdrop :ocean   :gate 0}
    {:id "highlands" :name "Highlands" :colour 0xc9a7ff :backdrop :ice     :gate 1}
-   {:id "rebels"    :name "Rebels"    :colour 0xff7a2f                    :gate 5}
+   {:id "rebels"    :name "Rebels"    :colour 0xff1f3a                    :gate 5}
    {:id "dunes"     :name "Dunes"     :colour 0xffd84a :backdrop :dunes   :gate 3}
    ;; A placeholder name, until there's a better one.
    {:id "canyon"    :name "Canyon"    :colour 0xff6fd8 :backdrop :canyon  :gate 4}])
