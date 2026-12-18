@@ -209,3 +209,20 @@
     (testing "pilot_field says why not"
       (is (re-find #"isn't here" (:error (data (tool ctx dan "pilot_field" {:genome "0c"})))))
       (is (re-find #"n is" (:error (data (tool ctx dan "pilot_field" {:genome "0c" :n 9}))))))))
+
+(deftest a-founded-line-fades-from-its-factory-calibration
+  (testing "upkeep by generation down the line"
+    (is (= [0.25 0.5 0.75 0.875] (map #(battle/calibrated-upkeep {:line-gen %}) [0 1 2 3])))
+    (is (= 1.0 (battle/calibrated-upkeep {})) "an ordinary robot pays it all"))
+  (let [{:keys [w]} (system)
+        g  (:genome (first (filter :pos (vals (:hosts (world/state w))))))
+        _  (swap! (:state w) #(-> % (assoc :faction "marsh") (update :hosts update-vals (fn [h] (assoc h :energy 30.0)))))
+        id (first (:ids (world/field! w "marsh" g 1 "Lancers (Dan)")))
+        s  (world/state w)
+        founder (get-in s [:hosts id])
+        [_ child] (#'world/divide (:params s) s founder)
+        [_ grandchild] (#'world/divide (:params s) s child)]
+    (is (= 0 (:line-gen founder)))
+    (is (= [1 "Lancers (Dan)"] ((juxt :line-gen :line) child)) "a child is a generation on")
+    (is (= 2 (:line-gen grandchild)))
+    (is (= 1 (:line-gen (world/public child))) "and takes it through gates")))

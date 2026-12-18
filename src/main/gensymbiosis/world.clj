@@ -330,7 +330,7 @@
 (defn public
   "An organism as it's shown and sent: plain data, the genome as bytes."
   [o]
-  (cond-> (into {} (remove (comp nil? val)) (select-keys o [:id :name :kind :genome :parent :hue :state :age :host :faction :line]))
+  (cond-> (into {} (remove (comp nil? val)) (select-keys o [:id :name :kind :genome :parent :hue :state :age :host :faction :line :line-gen]))
     (:energy o)    (assoc :energy (/ (Math/round (* 10.0 (:energy o))) 10.0))
     (:infection o) (assoc :infection (select-keys (:infection o) [:virus :genes :since :at :len]))
     (seq (:memory o)) (assoc :memory (:memory o))
@@ -493,7 +493,9 @@
         ;; A robot a player's agent drives runs lean and can't starve
         ;; (gensymbiosis.battle/pilot-thrift and pilot-floor).
         driven? (some? (:pilot host))
-        cost    (if driven? (* cost battle/pilot-thrift) cost)]
+        ;; A robot of a line an agent founded keeps some of its designer's
+        ;; calibration (gensymbiosis.battle/calibrated-upkeep).
+        cost    (* cost (min (if driven? battle/pilot-thrift 1.0) (battle/calibrated-upkeep host)))]
     [(-> host
          (update :energy #(cond-> (min (:max-energy p) (+ % gain (- cost)))
                             driven? (max battle/pilot-floor)))
@@ -567,7 +569,7 @@
         child (cond-> (assoc (new-host g :parent (:id host) :hue (drift-hue (:hue host)) :energy half)
                              :faction side)
                 ;; A line a player's agent founded carries on in its young.
-                (:line host) (assoc :line (:line host))
+                (:line host) (assoc :line (:line host) :line-gen (inc (:line-gen host 0)))
                 ;; The virus goes with the bytes, if they made it across.
                 (and inf (dna/find-segment g (:genes inf)))
                 (assoc :state :I :infection (assoc inf :since (:tick s)))
@@ -1435,7 +1437,8 @@
        :pilot (get-in h [:pilot :name])
        :said (when-let [{:keys [text by]} (:said h)] {:text text :by by})
        ;; The line it belongs to, if a player's agent founded one.
-       :line (:line h)})))
+       :line (:line h)
+       :line-gen (:line-gen h)})))
 
 (defn card
   "The gene card of robot `id` in world `w` (see `gene-card`)."
@@ -1545,7 +1548,7 @@
                                (let [[i s] (next-id s :host)]
                                  (vswap! out update :ids (fnil conj []) i)
                                  (add-organism s (assoc (new-host g :energy field-energy)
-                                                        :id i :faction faction :line line))))
+                                                        :id i :faction faction :line line :line-gen 0))))
                              s (range n))))))
         (if-let [why (:why @out)] {:error why} @out)))))
 
@@ -2033,7 +2036,9 @@
                                   ;; A robot keeps its name through a portal,
                                   (names/name? (:name o)) (assoc :name (:name o))
                                   ;; and its line, if an agent founded one.
-                                  (string? (:line o)) (assoc :line (subs (:line o) 0 (min max-line (count (:line o))))))
+                                  (string? (:line o)) (assoc :line (subs (:line o) 0 (min max-line (count (:line o))))
+                                                             :line-gen (if (and (int? (:line-gen o)) (<= 0 (:line-gen o) 64))
+                                                                         (:line-gen o) 64)))
                                 (new-virus g :parent (:parent o) :hue (:hue o) :ttl (:virus-ttl p)
                                            :macros (clean-macros (:macros o))))
                           o   (cond-> o

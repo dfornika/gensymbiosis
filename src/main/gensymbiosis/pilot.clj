@@ -110,7 +110,9 @@
                       "genome you give (hex, or EDN assembly, as `express`, `sandbox` and `disassemble` take it), "
                       "paid with " (long battle/field-cost) " of your side's energy each (its battery first, then "
                       "its robots', as building is). They found a line with the name you give, which their "
-                      "young carry on, and you take the wheel of the first one if you have a hand free. Try a "
+                      "young carry on. Fielded robots come factory-calibrated: they pay a quarter of the "
+                      "usual upkeep, their children a half, grandchildren three quarters, and so on, as the "
+                      "calibration halves at each birth (upkeep and line_generation in the robot data), and you take the wheel of the first one if you have a hand free. Try a "
                       "design in `sandbox` first: a robot that can't feed itself starves once you let go. "
                       "Each player can field " (:robots field-limit) " robots every "
                       (quot (:window-ms field-limit) 60000) " minutes.")
@@ -185,7 +187,8 @@
                                    (:target o)     (assoc :target (:target o))
                                    (false? (:fire o)) (assoc :fire false)))
       (:pilot h)   (assoc :driver (get-in h [:pilot :name]))
-      (:line h)    (assoc :line (:line h))
+      (:line h)    (assoc :line (:line h) :line_generation (:line-gen h 0)
+                          :upkeep (r3 (battle/calibrated-upkeep h)))
       (:said h)    (assoc :said (get-in h [:said :text])))))
 
 (defn- news-data

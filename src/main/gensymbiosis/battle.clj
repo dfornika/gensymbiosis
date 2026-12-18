@@ -682,6 +682,24 @@
   genome it designed (see gensymbiosis.pilot)."
   15.0)
 
+(declare pilot-thrift)
+
+(defn calibration
+  "How much of its designer's factory calibration robot `h` still has: 1
+  for a robot a player's agent fielded, halved at each birth down its line
+  (its :line-gen), like a cell's inherited cytoplasm; 0 for a robot of no
+  founded line."
+  [h]
+  (if-let [g (:line-gen h)] (Math/pow 0.5 g) 0.0))
+
+(defn calibrated-upkeep
+  "The share of the usual upkeep robot `h` pays for its calibration: none
+  of it off for an ordinary robot, all the way down to `pilot-thrift` for a
+  founder (the same as being driven). Children pay a half, grandchildren
+  three quarters, and so on."
+  [h]
+  (max pilot-thrift (- 1.0 (calibration h))))
+
 (defn field
   "Side `faction` pays for `n` new robots of its agent's design on its own
   planet `s`. -> [s' nil], or [s why]: \"world\" (not its own planet) or
