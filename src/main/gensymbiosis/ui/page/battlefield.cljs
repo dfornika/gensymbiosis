@@ -293,6 +293,27 @@
         (recur (+ j 2))))
     out))
 
+(defn- arc!
+  "An arc around cx, cy from angle a0 to a1, as its own path. Not moveTo
+  then .arc: PixiJS's arc starts on the point the moveTo left, and a
+  repeated point is a zero-length side whose corners come out NaN, which
+  some phone GPUs draw as long lines to the world's corner."
+  [^js g cx cy r a0 a1]
+  (let [n (max 6 (js/Math.ceil (* 12 (/ (js/Math.abs (- a1 a0)) js/Math.PI))))
+        at (fn [k] (let [a (+ a0 (* (- a1 a0) (/ k n)))]
+                     [(+ cx (* r (Math/cos a))) (+ cy (* r (Math/sin a)))]))
+        [x0 y0] (at 0)]
+    (.moveTo g x0 y0)
+    (doseq [k (range 1 (inc n))]
+      (let [[x y] (at k)] (.lineTo g x y)))
+    g))
+
+(defn- line!
+  "A straight line from a to b, left out when it has no length (see arc!)."
+  [^js g ax ay bx by style]
+  (when (> (js/Math.hypot (- bx ax) (- by ay)) 1e-6)
+    (-> g (.moveTo ax ay) (.lineTo bx by) (.stroke style))))
+
 (defn- brackets!
   "Target brackets, corners only, around sx, sy, `r` out."
   [^js g sx sy r width colour alpha]
@@ -421,8 +442,8 @@
 (defn- draw-trail! [^js g ps t ww wh px]
   (doseq [[[x1 y1 t1] [x2 y2]] (partition 2 1 ps)]
     (let [a (max 0 (- 1 (/ (- t t1) trail-ms)))]
-      (-> g (.moveTo (* x1 ww) (* y1 wh)) (.lineTo (* x2 ww) (* y2 wh))
-          (.stroke #js {:width (* 2 px) :color pilot-colour :alpha (* 0.6 a)})))))
+      (line! g (* x1 ww) (* y1 wh) (* x2 ww) (* y2 wh)
+             #js {:width (* 2 px) :color pilot-colour :alpha (* 0.6 a)}))))
 
 (defn- label!
   "The `i`th name label in `labels` (a Container), made the first time."
@@ -632,8 +653,7 @@
             :let [a0 (+ (- (/ Math/PI 2)) (* k (/ Math/PI 3)) 0.08)
                   a1 (+ a0 (/ Math/PI 3) -0.16)
                   lit? (< k (Math/ceil (* 6 (/ (inc health) 4))))]]
-      (-> g (.moveTo (+ sx (* 1.18 r (Math/cos a0))) (+ sy (* 1.18 r (Math/sin a0))))
-          (.arc sx sy (* 1.18 r) a0 a1)
+      (-> g (arc! sx sy (* 1.18 r) a0 a1)
           (.stroke #js {:width (* 2 px) :color (if lit? (if (< health 2) 0xff4a3a c) 0x2a2c36)})))))
 
 (defn- draw-replicator-down!
@@ -644,12 +664,11 @@
         done (- 1 (/ left (max 1 total)))]
     (doseq [k (range 12)
             :let [a0 (* k (/ Math/PI 6)) a1 (+ a0 (/ Math/PI 12))]]
-      (-> g (.moveTo (+ sx (* r (Math/cos a0))) (+ sy (* r (Math/sin a0))))
-          (.arc sx sy r a0 a1)
+      (-> g (arc! sx sy r a0 a1)
           (.stroke #js {:width px :color 0xff4a3a :alpha 0.8})))
-    (-> g (.moveTo sx (- sy (* 0.7 r)))
-        (.arc sx sy (* 0.7 r) (- (/ Math/PI 2)) (+ (- (/ Math/PI 2)) (* 2 Math/PI done)))
-        (.stroke #js {:width (* 2 px) :color 0xffc040 :alpha 0.9}))))
+    (when (pos? done)
+      (-> g (arc! sx sy (* 0.7 r) (- (/ Math/PI 2)) (+ (- (/ Math/PI 2)) (* 2 Math/PI done)))
+          (.stroke #js {:width (* 2 px) :color 0xffc040 :alpha 0.9})))))
 
 (defn- draw-build!
   "A turret, a wall or a Replicator of faction `fi`, at x, y (0-1), worn
@@ -878,8 +897,8 @@
             :let [a (- 1 (/ (- t born) 260))]
             :when (<= a 1)]
       (let [ax (* x1 ww) ay (* y1 wh) bx (* x2 ww) by (* y2 wh)]
-        (-> over (.moveTo ax ay) (.lineTo bx by) (.stroke #js {:width (* 4 px) :color (if tac? tactical-amber 0xff3060) :alpha (* 0.35 a)}))
-        (-> over (.moveTo ax ay) (.lineTo bx by) (.stroke #js {:width px :color 0xfff0f4 :alpha a}))
+        (line! over ax ay bx by #js {:width (* 4 px) :color (if tac? tactical-amber 0xff3060) :alpha (* 0.35 a)})
+        (line! over ax ay bx by #js {:width px :color 0xfff0f4 :alpha a})
         (-> over (.circle bx by (* 3 px a)) (.fill #js {:color 0xffd0a0 :alpha a}))))
     (doseq [{:keys [x y vx vy born c]} (:sparks fx)]
       (let [s (/ (- t born) 1000)

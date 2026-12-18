@@ -31,6 +31,19 @@
     (testing "a genome that isn't bytes still gets a body"
       (is (seq (:shapes (mecha/of {:genome '[(map inc)] :hue 3})))))))
 
+(deftest a-silhouette-never-repeats-a-point
+  ;; A repeated point is a zero-length side: PixiJS gives it NaN corners,
+  ;; which some phone GPUs draw as long lines to the world's corner.
+  (let [same? (fn [[x1 y1] [x2 y2]] (and (< (abs (- x1 x2)) 1e-9) (< (abs (- y1 y2)) 1e-9)))]
+    (doseq [kind [:tinker :forager :soldier]
+            :let [g (modules/host-genomes kind)]
+            :when g
+            parts [[] [:antenna] [:wheel] [:legs] [:tread] [:antenna :dish :tank]]
+            poly  (mecha/silhouette (mecha/plan g parts) 1)]
+      (is (<= 3 (count poly)))
+      (is (not-any? (fn [[a b]] (same? a b)) (partition 2 1 (conj poly (first poly))))
+          (str kind " " parts)))))
+
 (deftest parts-come-from-proteins
   (let [plan (fn [parts] (mecha/plan (modules/host-genomes :tinker) parts))]
     (is (:horns (plan [:antenna])) "antennae grow horns")

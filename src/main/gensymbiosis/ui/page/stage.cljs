@@ -145,6 +145,20 @@
 
 (defonce ^:private !tick-ms (atom 0))
 
+(defn- nan-points
+  "How many vertex numbers in the battlefield's drawing aren't finite: a
+  zero-length side gets NaN corners from PixiJS, which desktop GPUs skip
+  but some phone GPUs draw as long lines to the world's corner, so the
+  tests check this is 0. nil if it can't be read."
+  []
+  (try
+    (let [{:keys [^js app ^js bf-under ^js bf-over]} @!pixi
+          ^js sys (.. app -renderer -graphicsContext)]
+      (reduce + (for [^js gr [bf-under bf-over]
+                      :let [^js vs (.. (.updateGpuContext sys (.-context gr)) -geometryData -vertices)]]
+                  (count (remove #(js/isFinite %) (array-seq vs))))))
+    (catch :default _ nil)))
+
 (defn ^:export debug
   "For the browser tests: what the last frame drew, and what's in the
   world. Positions in the world run from 0 to 1 across it; under :screen
@@ -156,6 +170,8 @@
                     ;; whether it's the Tactical look.
                     :tick-ms (/ (js/Math.round (* 100 @!tick-ms)) 100)
                     :tactical @battlefield/!tactical
+                    ;; Vertex numbers that aren't finite (see nan-points).
+                    :nan-points (nan-points)
                     :zoom (:zoom @!view)
                     ;; Which world's battle the page shows.
                     :env (:env @battlefield/!field)
@@ -195,13 +211,16 @@
       :rect   (-> g
                   (.rect (num (:x s) 0) (num (:y s) 0) (num (:w s) 1) (num (:h s) 1))
                   (.fill #js {:color color :alpha alpha}))
-      :ring   (-> g
-                  (.circle (num (:x s) 0) (num (:y s) 0) (max 0 (num (:r s) 1)))
-                  (.stroke #js {:width (num (:width s) 2) :color color :alpha alpha}))
-      :line   (-> g
-                  (.moveTo (num (:x1 s) 0) (num (:y1 s) 0))
-                  (.lineTo (num (:x2 s) 0) (num (:y2 s) 0))
-                  (.stroke #js {:width (num (:width s) 1) :color color :alpha alpha}))
+      ;; A ring or line with no size is left out: its outline would have
+      ;; NaN corners, which some phone GPUs draw as long stray lines.
+      :ring   (when (pos? (num (:r s) 1))
+                (-> g
+                    (.circle (num (:x s) 0) (num (:y s) 0) (num (:r s) 1))
+                    (.stroke #js {:width (num (:width s) 2) :color color :alpha alpha})))
+      :line   (let [x1 (num (:x1 s) 0) y1 (num (:y1 s) 0) x2 (num (:x2 s) 0) y2 (num (:y2 s) 0)]
+                (when (> (js/Math.hypot (- x2 x1) (- y2 y1)) 1e-6)
+                  (-> g (.moveTo x1 y1) (.lineTo x2 y2)
+                      (.stroke #js {:width (num (:width s) 1) :color color :alpha alpha}))))
       nil)))
 
 (def texture-of textures/texture-of)
