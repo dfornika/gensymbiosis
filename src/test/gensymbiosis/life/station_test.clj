@@ -1,5 +1,6 @@
 (ns gensymbiosis.life.station-test
   (:require [clojure.test :refer [deftest is testing]]
+            [gensymbiosis.life.places :as places]
             [gensymbiosis.life.station :as station]))
 
 (deftest every-room-reaches-every-other
@@ -46,3 +47,8 @@
                    (if (or (= q to) (>= n 80)) [ok n] (recur q (inc n) ok))))]
       (is (first walk))
       (is (< (second walk) 80) "it gets there"))))
+
+(deftest each-planet-gate-opens-on-a-side-of-the-station
+  (is (= {"marsh" :left "canyon" :left "highlands" :right "dunes" :right}
+         (into {} (for [id ["marsh" "canyon" "highlands" "dunes"]]
+                    [id (station/gate-side (places/by-id id))])))))

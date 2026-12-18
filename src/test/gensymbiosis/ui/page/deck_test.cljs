@@ -23,3 +23,10 @@
     (is (= ["dunes"] (deck/outbreaks before after)) "seven more ill of forty is an outbreak; one more isn't")
     (is (= [{:text "Outbreak starting on Dunes" :tone :warn}] (deck/news before after "marsh")))
     (is (empty? (deck/news before after "dunes")) "only the side that holds the deck")))
+
+(deftest the-leaderboard-reads-plainly
+  (is (= "0:42" (deck/clock 42)))
+  (is (= "12:04" (deck/clock 724)))
+  (is (= "1:05:09" (deck/clock 3909)))
+  (is (= [["marsh" 90] ["dunes" 30]] (deck/board {"dunes" 30 "marsh" 90 "canyon" 0}))
+      "most first, nobody with nothing"))

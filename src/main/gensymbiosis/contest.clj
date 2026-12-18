@@ -28,6 +28,8 @@
     :deck        room: the station room that's the Command Deck; take-s:
                  seconds a side must hold it alone to take it; least: the
                  fewest robots that count as holding it.
+    :board       zone: the time zone whose midnight starts a new day for
+                 the leaderboard of time held on the Command Deck.
     :holder      resistance: the chance the holder's robots shake off a
                  virus that would get in.
     :crowd       radius: how close counts as crowded, in heights; free:
@@ -41,6 +43,7 @@
                  in heights, robots coming through a gate scatter from it."
   {:replicator {:hp 1500.0 :radius 0.045 :down-s 180}
    :deck       {:room :command :take-s 45 :least 3}
+   :board      {:zone "America/Vancouver"}
    :holder     {:resistance 0.25}
    :crowd      {:radius 0.05 :free 3 :per 0.004 :most 0.06 :deck 2.0}
    :raid       {:meal 20.0 :spread 0.04}})
@@ -90,6 +93,29 @@
       (-> deck (assoc :holder alone :took now) (dissoc :claim :progress))
 
       :else (assoc deck :progress (inc progress)))))
+
+(defn day-of
+  "The leaderboard's day at `now` (epoch seconds), as \"2026-12-18\", in
+  the board's time zone."
+  [now]
+  (str (.toLocalDate (.atZone (java.time.Instant/ofEpochSecond (long now))
+                              (java.time.ZoneId/of (get-in config [:board :zone]))))))
+
+(defn hold-second
+  "The leaderboard on `deck` one second on, at `now` (epoch seconds): the
+  side holding it gets a second more in :held {faction seconds}, and a
+  new :day starts everyone again at nothing (so does a new server)."
+  [deck now]
+  (let [day  (day-of now)
+        deck (if (= day (:day deck)) deck (assoc deck :day day :held {}))]
+    (if-let [h (:holder deck)]
+      (update-in deck [:held h] (fnil inc 0))
+      deck)))
+
+(defn board
+  "Time held on the Command Deck today, most first: [[faction seconds]]."
+  [held]
+  (sort-by (fn [[f n]] [(- n) f]) (filter (comp pos? val) held)))
 
 (defn holder
   "The side that holds the Command Deck, as world `s` knows it: the

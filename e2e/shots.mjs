@@ -86,10 +86,15 @@ try {
     console.log(`eval ${code.slice(0, 60)}: ${(await r.text()).slice(0, 160)}`);
   };
   try {
+    await evalCode('(deck-times! {"dunes" 1310 "marsh" 724 "canyon" 95})');
     await evalCode('(hold-deck! "marsh")');
     await page.getByTestId('deck-chip').waitFor({ timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(1200);
-    await shot('18-deck-held', 'Marsh holds the Command Deck: the chip, and the news');
+    await shot('18-deck-held', 'Marsh holds the Command Deck: the chip with today\'s times held, and the news');
+    console.log(`board: ${await page.getByTestId('deck-board').first().innerText().catch(() => 'none')}`);
+    console.log(`strip: ${(await page.locator('.world-switch button').allInnerTexts().catch(() => [])).map(t => t.replace(/\s+/g, ' ')).join(' | ')}`);
+    await page.locator('.world-switch').screenshot({ path: `${dir}/18e-world-row.png` }).catch(() => {});
+    console.log('shot - 18e-world-row: the world buttons: the station in the middle, planets on their gate\'s side, your energy (⚡)');
     await page.waitForTimeout(1500);
     await shot('18a-deck-no-fog', 'holding the deck: Canyon, a rival planet, with no fog');
     await lookAt('home');
@@ -477,6 +482,9 @@ try {
   }
   await pick('marsh');
   await page.waitForTimeout(1500);
+  console.log(`galaxy deck: ${await page.getByTestId('galaxy-deck').innerText().catch(() => 'none')}`);
+  await page.getByTestId('galaxy-deck').screenshot({ path: `${dir}/02e-galaxy-deck.png` }).catch(() => {});
+  console.log('shot - 02e-galaxy-deck: the Command Deck leaderboard on the Galaxy');
   await shot('02-galaxy-marsh', 'the Galaxy, marsh picked: the map, the charts (battery among them) and marsh in detail');
   await page.locator('.galaxy-top').screenshot({ path: `${dir}/02a-galaxy-top.png` });
   console.log('shot - 02a-galaxy-top: the Galaxy map and its four charts');

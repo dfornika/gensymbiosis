@@ -14,6 +14,7 @@
             [gensymbiosis.ui.page.environments :as environments]
             [gensymbiosis.ui.page.sound :as sound]
             [gensymbiosis.ui.page.stage :as stage]
+            [gensymbiosis.ui.page.strip :refer [strip-order spendable]]
             [gensymbiosis.ui.page.wire :as wire]
             [uix.core :as uix :refer [defui $]]))
 
@@ -127,18 +128,25 @@
 
 (defui world-count
   "How many robots of each side are on a world, as small coloured numbers,
-  biggest side first (nothing when the census is hidden, as in the fog)."
-  [{:keys [census]}]
+  biggest side first (nothing when the census is hidden, as in the fog),
+  and, when given, your side's energy there."
+  [{:keys [census energy]}]
   (let [fs (->> (:factions census) (filter (comp pos? val)) (sort-by (comp - val)))]
-    (when (seq fs)
+    (when (or (seq fs) energy)
       ($ :span {:class "world-count" :data-testid "world-count"
-                :aria-label (str/join ", " (for [[f n] fs] (str n " " (places/name-of f))))}
+                :aria-label (str/join ", " (concat (for [[f n] fs] (str n " " (places/name-of f)))
+                                                   (when energy [(str energy " energy for you")])))}
          (for [[f n] fs]
-           ($ :b {:key f :style {:color (hex (get-in places/by-id [f :colour] 0xbbbbbb))}} n))))))
+           ($ :b {:key f :style {:color (hex (get-in places/by-id [f :colour] 0xbbbbbb))}} n))
+         (when energy
+           ($ :em {:class "world-energy" :data-testid "world-energy" :title "Your side's energy here: build and charge gates with it"}
+              (str "⚡" energy)))))))
 
 (defui world-switch
   "A row of buttons along the bottom of the canvas, one for each world:
-  tap one to watch its battlefield. Big enough for a thumb, and it
+  tap one to watch its battlefield. The station sits in the middle, a
+  little bigger, with each planet on the side its gate opens on there,
+  and each shows your side's energy. Big enough for a thumb, and it
   scrolls sideways when there are more worlds than fit."
   []
   (let [view    (hooks/use-atom engine/!environments)
@@ -146,14 +154,25 @@
         mine    (:side (hooks/use-atom engine/!side))
         shown   (engine/shown-env)
         by-id   (into {} (map (juxt :id identity)) (:envs view))
-        ids     (let [have (set (map :id (:envs view)))]
-                  (concat (filter have places/ids) (sort (remove (set places/ids) have))))]
-    (when (< 1 (count ids))
-      ($ :nav {:class "world-switch" :aria-label "Watch a world"}
+        ids     (strip-order (map :id (:envs view)))
+        nav     (uix/use-ref nil)
+        many?   (< 1 (count ids))]
+    ;; The station is in the middle: on a narrow screen, start scrolled there.
+    (uix/use-effect
+     (fn []
+       (when-let [n @nav]
+         (set! (.-scrollLeft n) (/ (- (.-scrollWidth n) (.-clientWidth n)) 2)))
+       js/undefined)
+     [many?])
+    (when many?
+      ($ :nav {:class "world-switch" :aria-label "Watch a world" :ref nav}
          (for [id ids
                :let [here? (= id shown)
-                     colour (get-in places/by-id [id :colour])]]
-           ($ :button {:key id :class (str "quiet" (when here? " here") (when (= id mine) " mine"))
+                     colour (get-in places/by-id [id :colour])
+                     env    (by-id id)
+                     energy (some-> (spendable env mine) js/Math.round)]]
+           ($ :button {:key id :class (str "quiet" (when here? " here") (when (= id mine) " mine")
+                                           (when (= :station (get-in places/by-id [id :backdrop])) " station"))
                        :aria-pressed here?
                        :data-testid "look-at" :data-env id
                        :title (str "Watch " (places/name-of id)
@@ -164,7 +183,9 @@
                                    (engine/look-at! id))}
               ($ :i {:aria-hidden true :style {:background (if colour (hex colour) "#888")}})
               (places/name-of id)
-              ($ world-count {:census (:census (by-id id))})))))))
+              ($ world-count {:census (:census env)
+                              ;; Your energy: always on your own world, elsewhere when you have some.
+                              :energy (when (and energy (or (= id mine) (pos? energy))) energy)})))))))
 
 (def mode-buttons
   [[:hold "Hold" "Stay on the spot and fire at whatever comes in range"]
