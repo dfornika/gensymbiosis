@@ -45,11 +45,20 @@ Building: on your own world, "Build" places turrets (they shoot enemy
 robots in range) and walls (they stop robots and lasers), paid with your
 robots' energy there. Enemy robots with nobody to fight attack them.
 
-Gates: each gate out of a world belongs to that world's side. On a side
-with players, a gate uses up power and shuts when it runs out (a full one
-lasts about twenty minutes), or when enemies wear it down; robots only
-leave through an open gate. "Power" in the build tools fills one, paid with
-energy. The bars under each gate show its power (blue) and health.
+Gates: each planet's side has its own gate to every world its planet
+links to. A gate has two ends, one at home and one on the far world, and
+only that side's robots go through it, both ways. A gate's ring is in
+its side's colour, with a spark in the colour of the world it leads to.
+On a side with players, the home end uses up its charge and shuts when it
+runs out (a full one lasts about twenty minutes), or when enemies wear it
+down. "Charge gate" in the build tools charges one, paid with energy. An
+enemy's far end on your world is how they get in: shoot it shut (it opens
+again a minute later, at half health) or wall it in. The bars under a gate
+show its charge (blue, home ends only) and health.
+
+Energy (the ⚡ number when building) is the food your robots on that
+world have eaten, plus 6 for each enemy they destroy. Building takes it
+from your best-fed robots first, leaving each 2.
 
 The canvas used to run an editable program (SCI over DataScript, with a
 code view); that's gone from the page, so the canvas runs much faster. A

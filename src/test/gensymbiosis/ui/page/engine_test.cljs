@@ -113,3 +113,14 @@
       (if (station/walkable? x y)
         (is (not= 4 v) (str "floor drawn at walkable tile " [c r]))
         (is (contains? #{3 4 5} v) (str "a bulkhead drawn at wall tile " [c r]))))))
+
+(deftest only-your-own-gate-ends-can-be-charged
+  (let [old @battlefield/!field]
+    (try
+      (swap! battlefield/!field assoc
+             :gates {"g-dunes" [0.06 0.5] "f-dunes" [0.13 0.5]}
+             :gate-state {"g-dunes" [60 100 true 1 "dunes"] "f-dunes" [nil 100 true 3 "dunes"]})
+      (is (= "dunes" (battlefield/own-gate-near 1 0.07 0.5)) "your own near end")
+      (is (nil? (battlefield/own-gate-near 3 0.13 0.5)) "not an enemy's far end, even on their side")
+      (is (= [["dunes" [60 100 true]]] (vec (battlefield/own-gates 1))))
+      (finally (reset! battlefield/!field old)))))

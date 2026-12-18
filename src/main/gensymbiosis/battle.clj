@@ -29,11 +29,16 @@
   in range; walls stop robots and lasers. Enemy robots that find a build
   with nothing better to fight attack it.
 
-  Gates: each gate out of a world is a build of the world's side too
-  (`sync-gates`). Where a side has players (:claimed), its gates use
-  up power to stay open (`gate-drain`), and close when it runs out, or
-  when enemies wear them down; robots only leave through an open gate.
-  The side keeps them open with its robots' energy (`power-gate`).
+  Gates: each link between two worlds is a pair of gates, one for each
+  planet's side. A side's gate has two ends: the near end on its own
+  world and the far end on the world it leads to (`sync-gates`). Only
+  the side's own robots go through, either way: out from home and back
+  again. Where a side has players (:claimed), its near ends use up power
+  to stay open (`gate-drain`), and close when it runs out, or when
+  enemies wear them down; the side keeps them open with its robots'
+  energy (`power-gate`). A far end on someone else's world is a threat
+  there: the world's side can shoot it shut (it opens again a minute
+  later, at half health: `far-shut-steps`) and wall it in.
 
   A robot shot to nothing leaves a wreck and gives its killer some energy.
   Gates lead to the other worlds this one links to: a robot picked to
@@ -113,15 +118,42 @@
         spot  (get-in places/by-id [(str to) :gate])]
     (nth spots (or spot (mod (hash (str to)) 4)))))
 
+(defn- far-spot
+  "Where the far end of side `to`'s gate stands in this world: on a
+  planet a little in from the near end of the gate there to `to`, so the
+  two show as a pair; in the station's room for `to`."
+  [s to]
+  (let [[x y] (gate s to)]
+    (if (station? s) [x y] [(+ x (* 0.15 (- 0.5 x))) (+ y (* 0.15 (- 0.5 y)))])))
+
+(defn- near-end?
+  "Does `faction` go to world `to` from `s` through its own near end?
+  (The station's side has no gates: it makes no robots.)"
+  [s faction]
+  (and (= (str faction) (str (:faction s "home"))) (not (station? s))))
+
+(defn- far-end?
+  "Does `faction` go to world `to` from `s` through the far end of its
+  own gate? Only `to`'s own side does, going home; the station has no
+  gates of its own."
+  [s to faction]
+  (and (= (str faction) (str to)) (not= "home" (str to)) (not (near-end? s faction))))
+
+(defn end-spot
+  "Where robots of `faction` leave `s` for world `to`, and come in from
+  it: their near end at home, the far end of their gate elsewhere."
+  [s to faction]
+  (if (far-end? s to faction) (far-spot s to) (gate s to)))
+
 (defn home-spot
   "Where robots of `faction` come into being here: the middle of the
   world for its own faction (central command on the station), the
-  rebels' gate for the rebels, otherwise the gate from their world."
+  rebels' gate for the rebels, otherwise the far end of their gate."
   [s faction]
   (let [own (:faction s "home")]
     (cond
       (= faction own) (if (station? s) (station/room-centre :command) [0.5 0.5])
-      :else (gate s faction))))
+      :else (end-spot s faction faction))))
 
 (defn food-spot
   "Where the food is: the greenhouse on the station, the middle elsewhere."
@@ -149,11 +181,11 @@
     (let [parent (some->> (:parent host) (get (:hosts s)))
           base   (cond
                    (:pos parent) (:pos parent)
-                   (:entry host) (gate s (:entry host))
+                   (:entry host) (end-spot s (:entry host) (:faction host))
                    :else         (home-spot s (:faction host)))
           a      (* 2 Math/PI (rand))]
       (-> host
-          (assoc :pos (standable s (jitter base 0.04) base)
+          (assoc :pos (standable s (jitter base (if (:entry host) 0.015 0.04)) base)
                  :vel [(* 0.03 (Math/cos a)) (* 0.03 (Math/sin a))]
                  :hp (:max-hp (kit-of host))
                  :cool (rand-int 10))
@@ -341,7 +373,7 @@
         a       (* 2 Math/PI (rand))
         wander  (if (= mode :hold) 0.05 0.3)]
     (cond-> [(* wander (Math/cos a)) (* wander (Math/sin a))]
-      (:exit h) (add (scale (toward s p (gate s (:exit h))) 3.0))
+      (:exit h) (add (scale (toward s p (end-spot s (:exit h) (:faction h))) 3.0))
       mid       (add (scale (towards p mid) (if (= mode :swarm) 1.2 0.4)))
       heading   (add (scale (unit heading) 0.5))
       true      (add apart)
@@ -460,7 +492,7 @@
   is how many a world can hold. Turrets shoot the nearest enemy robot in
   range every `every` steps."
   {:turret {:cost 40.0 :hp 120.0 :radius 0.022 :range 0.24 :damage 6.0 :every 12 :most 12}
-   :wall   {:cost 12.0 :hp 160.0 :radius 0.026 :most 60}
+   :wall   {:cost 15.0 :hp 360.0 :radius 0.026 :most 60}
    :gate   {:hp 200.0 :radius 0.03}})
 
 (def gate-power
@@ -500,7 +532,7 @@
       (>= (count same) most)                     "full"
       (not (and (< 0.02 x 0.98) (< 0.02 y 0.98))) "place"
       (and (station? s) (not (station/walkable? x y))) "place"
-      (some #(< (dist p (gate s %)) 0.07) (:gates s)) "gate"
+      (some #(and (= :gate (:kind %)) (< (dist p (:pos %)) 0.045)) (vals (:builds s))) "gate"
       (some #(< (dist p (:pos %)) (* 0.8 (+ radius (:radius (build-kinds (:kind %)))))) (vals (:builds s))) "taken"
       (< (energy-of s faction) cost)             "energy"
       :else
@@ -528,34 +560,68 @@
     (update s :builds dissoc id)
     s))
 
+(def far-shut-steps
+  "How long a far end shot shut stays shut, in steps (a minute)."
+  600)
+
 (defn- gate-id [to] (str "g-" to))
+(defn- far-id [to] (str "f-" to))
+
+(defn- wanted-gates
+  "The gate ends `s` should have, by id: the near end of its side's gate
+  to each world it links to, full of power, and the far end of each
+  linked planet's gate to it."
+  [s]
+  (let [own (:faction s "home")
+        hp  (:hp (build-kinds :gate))]
+    (into {}
+          (for [to (map str (:gates s))
+                [id b] [(when (near-end? s own)
+                          [(gate-id to) {:kind :gate :to to :faction own :pos (gate s to) :hp hp
+                                         :power (:full gate-power)}])
+                        (when (far-end? s to to)
+                          [(far-id to) {:kind :gate :to to :faction to :far true :pos (far-spot s to) :hp hp}])]
+                :when id]
+            [id (assoc b :id id)]))))
 
 (defn sync-gates
-  "`s` with a gate build for each world its gates lead to (:gates), full
-  of power, and none for worlds they no longer lead to."
+  "`s` with the gate ends its links call for (see `wanted-gates`), and
+  none for links that went away. Ends already there keep their state."
   [s]
-  (let [own  (:faction s "home")
-        want (set (map str (:gates s)))
-        have (set (keep (fn [b] (when (= :gate (:kind b)) (:to b))) (vals (:builds s))))]
-    (if (= want have)
+  (let [want (sized s (wanted-gates s))
+        have (set (keep (fn [b] (when (= :gate (:kind b)) (:id b))) (vals (:builds s))))]
+    (if (= (set (keys want)) have)
       s
-      (sized s
-             (as-> s s
-               (reduce (fn [s to] (update s :builds dissoc (gate-id to))) s (remove want have))
-               (reduce (fn [s to]
-                         (assoc-in s [:builds (gate-id to)]
-                                   {:id (gate-id to) :kind :gate :to to :faction own
-                                    :pos (gate s to) :hp (:hp (build-kinds :gate))
-                                    :power (:full gate-power)}))
-                       s (remove have want)))))))
+      (as-> s s
+        (reduce (fn [s id] (update s :builds dissoc id)) s (remove want have))
+        (reduce (fn [s id] (assoc-in s [:builds id] (want id))) s (remove have (keys want)))))))
+
+(defn- end-open [e]
+  (and (pos? (:hp e 0)) (pos? (:power e 1.0)) (not (:shut e))))
+
+(defn end-of
+  "The gate end in `s` that robots of `faction` use for world `to`, if
+  there is one yet."
+  [s to faction]
+  (cond (near-end? s faction)  (get-in s [:builds (gate-id to)])
+        (far-end? s to faction) (get-in s [:builds (far-id to)])))
+
+(defn end-open?
+  "Can robots of `faction` go between `s` and world `to` through their
+  end here? Only through their own side's gate, and only while that end
+  is open (one not synced yet lets them)."
+  [s to faction]
+  (let [to (str to)]
+    (boolean (and (or (near-end? s faction) (far-end? s to faction))
+                  (if-let [e (end-of s to faction)] (end-open e) true)))))
 
 (defn gate-open?
-  "Can robots leave `s` through its gate to world `to`? Yes unless the
-  gate is out of power or worn down. A world with no gate build for it
-  (none synced yet) lets them."
+  "Is the near end of this world's side's gate to world `to` open? Yes
+  unless it is out of power or worn down. A world with no gate build for
+  it (none synced yet) lets robots through."
   [s to]
   (if-let [g (get-in s [:builds (gate-id to)])]
-    (and (pos? (:power g 0)) (pos? (:hp g 0)))
+    (end-open g)
     true))
 
 (defn power-gate
@@ -583,7 +649,7 @@
   a little power; elsewhere gates stay full."
   [s]
   (reduce (fn [s b]
-            (if (= :gate (:kind b))
+            (if (and (= :gate (:kind b)) (not (:far b)))
               (assoc-in s [:builds (:id b) :power]
                         (if (:claimed s)
                           (max 0.0 (- (:power b 0) gate-drain))
@@ -629,34 +695,46 @@
   mend slowly."
   [s dmg]
   (reduce (fn [s b]
-            (let [hp (min (:hp (build-kinds (:kind b))) (- (+ (:hp b) 0.02) (get-in dmg [(:id b) :d] 0.0)))]
+            (let [most (:hp (build-kinds (:kind b)))
+                  hp (min most (- (+ (:hp b) 0.02) (get-in dmg [(:id b) :d] 0.0)))]
               (if (and (<= hp 0) (not= :gate (:kind b)))
                 (-> s
                     (update :builds dissoc (:id b))
                     (update-in [:events :wrecks] (fnil conj [])
                                (let [[x y] (:pos b)] [x y 0 (faction-index (:faction b))])))
-                (if (and (<= hp 0) (= :gate (:kind b)))
-                  ;; A gate worn down loses its power: it stays shut until
-                  ;; its side fills it again.
+                (cond
+                  ;; A far end shot shut stays shut a while, whatever comes
+                  ;; at it, then opens again at half health.
+                  (:shut b)
+                  (if (>= (:frame s 0) (:shut-until b 0))
+                    (update-in s [:builds (:id b)] #(-> % (assoc :hp (* 0.5 most)) (dissoc :shut :shut-until)))
+                    s)
+                  (and (<= hp 0) (:far b))
+                  (update-in s [:builds (:id b)] assoc :hp 0.0 :shut true :shut-until (+ (:frame s 0) far-shut-steps))
+                  ;; A near end worn down loses its power: it stays shut
+                  ;; until its side fills it again.
+                  (and (<= hp 0) (= :gate (:kind b)))
                   (update-in s [:builds (:id b)] assoc :hp 0.0 :power 0.0)
-                  (assoc-in s [:builds (:id b) :hp] hp)))))
+                  :else (assoc-in s [:builds (:id b) :hp] hp)))))
           s (vals (:builds s))))
 
 ;; ---------------------------------------------------------------------------
 ;; A step
 
 (defn send-to-gate
-  "Pick a robot to walk to the gate to world `to` (one not already
-  leaving, or under orders), if that gate is open. Invaders are likelier
-  to be picked: they go home."
+  "Pick a robot to walk to world `to` (one not already leaving, or under
+  orders): one of this world's side, through its open near end, or one
+  of `to`'s side going home through the far end of its gate. Robots far
+  from home are likelier to be picked."
   [s to]
-  (if-not (gate-open? s to)
-    s
-    (let [own   (:faction s "home")
-          cands (remove #(or (:exit %) (:order %)) (vals (:hosts s)))
-          away  (filter #(and (not= own (:faction %)) (= to (:faction %))) cands)
-          h     (if (and (seq away) (< (rand) 0.7)) (rand-nth (vec away)) (some-> (seq cands) vec rand-nth))]
-      (if h (assoc-in s [:hosts (:id h) :exit] to) s))))
+  (let [to    (str to)
+        own   (:faction s "home")
+        cands (remove #(or (:exit %) (:order %)) (vals (:hosts s)))
+        home  (when (end-open? s to own) (filter #(= own (:faction %)) cands))
+        away  (when (end-open? s to to) (filter #(= to (:faction %)) cands))
+        h     (cond (and (seq away) (or (empty? home) (< (rand) 0.7))) (rand-nth (vec away))
+                    (seq home) (rand-nth (vec home)))]
+    (if h (assoc-in s [:hosts (:id h) :exit] to) s)))
 
 (def plating
   "Command plating: the armour a robot gains while a player's agent drives
@@ -726,10 +804,10 @@
                            (cond-> (get-in s [:hosts by])
                              (update-in [:hosts by :energy] #(min (:max-energy p 40) (+ (or % 0) 6.0))))))
 
-                     (and (:exit h) (not (gate-open? s (:exit h))))
+                     (and (:exit h) (not (end-open? s (:exit h) (:faction h))))
                      (assoc-in s [:hosts (:id h)] (dissoc h :exit))
 
-                     (and (:exit h) (< (dist (:pos h) (gate s (:exit h))) gate-radius))
+                     (and (:exit h) (< (dist (:pos h) (end-spot s (:exit h) (:faction h))) gate-radius))
                      (-> s
                          (update :hosts dissoc (:id h))
                          (update :departures (fnil conj []) h)
@@ -812,18 +890,20 @@
      :shots  (mapv #(mapv q %) (get-in s [:events :shots]))
      :sparks (mapv #(mapv q %) (get-in s [:events :sparks]))
      :wrecks (mapv (fn [[x y hue f]] [(q x) (q y) hue f]) (get-in s [:events :wrecks]))
-     :gates  (into {} (for [k (:gates s)] [k (mapv q (gate s k))]))
+     ;; Gate ends here, by id: near ends "g-<to>", far ends "f-<owner>".
+     :gates  (into {} (for [b (vals (:builds s)) :when (= :gate (:kind b))] [(:id b) (mapv q (:pos b))]))
      ;; Builds: [id-number x y kind faction health 0-3], kind 0 turret 1 wall.
      :builds (mapv (fn [b] (let [[x y] (:pos b) most (:hp (build-kinds (:kind b)))]
                              [(parse-long (subs (:id b) 1)) (q x) (q y) (if (= :wall (:kind b)) 1 0)
                               (faction-index (:faction b)) (min 3 (long (* 4 (/ (max 0 (:hp b)) most))))]))
                    (remove #(= :gate (:kind %)) (vals (:builds s))))
-     ;; Each gate's power and health, 0-100, and whether it's open:
-     ;; {to [power health open]}.
+     ;; Each gate end's power (nil for a far end) and health, 0-100,
+     ;; whether it's open, its side and the world it leads to:
+     ;; {id [power health open side to]}.
      :gate-state (into {} (for [b (vals (:builds s)) :when (= :gate (:kind b))]
-                            [(:to b) [(Math/round (* 100.0 (/ (:power b 0) (:full gate-power))))
-                                      (Math/round (* 100.0 (/ (:hp b 0) (:hp (build-kinds :gate)))))
-                                      (gate-open? s (:to b))]]))
+                            [(:id b) [(when-not (:far b) (Math/round (* 100.0 (/ (:power b 0) (:full gate-power)))))
+                                      (Math/round (* 100.0 (/ (max 0.0 (:hp b 0)) (:hp (build-kinds :gate)))))
+                                      (end-open b) (faction-index (:faction b)) (:to b)]]))
      ;; What each side here could spend on building: {faction energy}.
      :energy (into {} (for [[f hs] (group-by :faction hs)]
                         [(faction-index f)
@@ -853,7 +933,10 @@
                  ok?   (assoc :pos [x y])
                  true  (assoc :held (if drop? 0 (+ (:frame s 0) hold-steps))))
           gate (when drop?
-                 (some #(when (< (dist (:pos h) (gate s %)) (* 2 gate-radius)) %) (:gates s)))]
+                 (some #(when (and (end-open? s % (:faction h))
+                                   (< (dist (:pos h) (end-spot s % (:faction h))) (* 2 gate-radius)))
+                          %)
+                       (map str (:gates s))))]
       (assoc-in s [:hosts id] (cond-> h gate (assoc :exit gate))))
     s))
 

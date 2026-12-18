@@ -325,14 +325,17 @@
                 (.fill #js {:color 0x6a6a72 :alpha (* fade 0.5 (- 1 (/ s 1.6)))}))))))))
 
 (defn- draw-gate!
-  "A gate to another world: a dark throat with a turning ring of pixels in
-  the colour of the world it leads to. Under it, two bars: its power
-  (blue) and its health; a closed gate's ring stands still and grey, with
-  a bar across it. `state` is [power health open?] (0-100), or nil."
-  [^js g ^js over [x y] fi t ww wh px state]
+  "A gate end: a dark throat with a turning ring of pixels in the colour
+  of the side whose gate it is, and a spark in the colour of the world it
+  leads to. Under it, its power (blue; only at the side's own end) and
+  its health; a closed end's ring stands still and grey, with a bar
+  across it. `state` is [power health open? side to] (0-100), or nil."
+  [^js g ^js over [x y] t ww wh px state]
   (let [cx (* x ww) cy (* y wh) r (* px 16)
-        [power health open?] state
+        [power health open? fi to] state
         open? (or (nil? state) open?)
+        fi    (or fi 6)
+        dest  (let [i (.indexOf (clj->js faction-names) to)] (if (neg? i) 6 i))
         c  (if open? (faction-colour fi) 0x5a5c66)]
     ;; A wormhole: a glow in the far world's colour, a dark throat, and
     ;; two rings of pixels turning opposite ways.
@@ -347,28 +350,42 @@
               rr (* r k (if open? (+ 0.85 (* 0.1 (js/Math.sin (+ (* 3 t) i)))) 0.85))]
           (-> g (.rect (- (+ cx (* rr (js/Math.cos a))) px) (- (+ cy (* rr (js/Math.sin a))) px) (* 2 px) (* 2 px))
               (.fill #js {:color c :alpha (if (even? i) 1 0.55)})))))
+    (when (and open? to)
+      (-> g (.rect (- cx (* 2 px)) (- cy (* 2 px)) (* 4 px) (* 4 px)) (.fill #js {:color (faction-colour dest)})))
     (when-not open?
       (-> g (.rect (- cx r) (- cy px) (* 2 r) (* 2 px)) (.fill #js {:color 0xff4a3a :alpha 0.85})))
     (when state
-      (let [w (* 2 r) bx (- cx r) by (+ cy r (* 3 px)) h (* 2 px)]
-        (-> over (.rect (- bx px) (- by px) (+ w (* 2 px)) (+ (* 2 h) (* 3 px))) (.fill #js {:color 0x05030c :alpha 0.7}))
-        (-> over (.rect bx by (* w (/ power 100)) h) (.fill #js {:color 0x4cc3ff}))
-        (-> over (.rect bx (+ by h px) (* w (/ health 100)) h)
+      (let [w (* 2 r) bx (- cx r) by (+ cy r (* 3 px)) h (* 2 px)
+            bars (if (number? power) 2 1)
+            hy (if (number? power) (+ by h px) by)]
+        (-> over (.rect (- bx px) (- by px) (+ w (* 2 px)) (+ (* bars h) (* (inc bars) px))) (.fill #js {:color 0x05030c :alpha 0.7}))
+        (when (number? power)
+          (-> over (.rect bx by (* w (/ power 100)) h) (.fill #js {:color 0x4cc3ff})))
+        (-> over (.rect bx hy (* w (/ (or health 0) 100)) h)
             (.fill #js {:color (cond (< health 34) 0xff4a3a (< health 67) 0xffc040 :else 0x6ee36e)}))))))
 
-(defn own-gate-near
-  "The world the gate nearest x, y (0-1) leads to, if one is close."
-  [x y]
-  (some->> (:gates @!field)
-           (map (fn [[to [gx gy]]] [to (js/Math.hypot (* 1.5 (- x gx)) (- y gy))]))
-           (filter #(< (second %) 0.07))
-           (sort-by second)
-           ffirst))
+(defn own-gates
+  "Side `fi`'s own gate ends on the world shown (the ones it can charge):
+  [[to [power health open?]] ...]."
+  [fi]
+  (let [{:keys [gate-state]} @!field]
+    (for [[_ [power health open? side to]] gate-state
+          :when (and (= side fi) (number? power))]
+      [to [power health open?]])))
 
-(defn- index-of-faction
-  "Gate id -> faction index (for its colour)."
-  [gates]
-  (into {} (for [[id _] gates] [id (let [i (.indexOf (clj->js faction-names) id)] (if (neg? i) 6 i))])))
+(defn own-gate-near
+  "The world that side `fi`'s gate end nearest x, y (0-1) leads to, if
+  one of its near ends is close."
+  [fi x y]
+  (let [{:keys [gates gate-state]} @!field]
+    (some->> gates
+             (keep (fn [[id [gx gy]]]
+                     (let [[power _ _ side to] (get gate-state id)]
+                       (when (and (= side fi) (number? power))
+                         [to (js/Math.hypot (* 1.5 (- x gx)) (- y gy))]))))
+             (filter #(< (second %) 0.07))
+             (sort-by second)
+             ffirst)))
 
 (defonce ^:private !pruned (atom 0))
 
@@ -480,12 +497,11 @@
         i     (volatile! 0)
         li    (volatile! 0)
         pilots (:pilots f)
-        ids   (index-of-faction (:gates f))
         sel   @!selected]
     (.clear under)
     (.clear over)
     (doseq [[gid p] (:gates f)]
-      (draw-gate! under over p (get ids gid 6) ts ww wh px (get-in f [:gate-state gid])))
+      (draw-gate! under over p ts ww wh px (get-in f [:gate-state gid])))
     (doseq [w (:wrecks fx)]
       (draw-wreck! under w t ww wh px))
     (doseq [b (:builds f)]
