@@ -110,7 +110,8 @@ to six of that side's robots, one driver per robot:
   guard, swarm, hunt, retreat, raid), an enemy `target`, and `fire: false` to hold fire.
   The last order stands until another comes. `raid` with `to` (a world)
   sends it through the side's own gate to that world to hunt there; the
-  agent keeps driving it on the far side. A raid is refused while the
+  agent keeps driving it on the far side; with `to` your own planet, from
+  another world, it marches home the same way. A raid is refused while the
   gate's far end is shot shut.
 - `pilot_wait` waits (up to 20 seconds) until something happens to a
   robot the agent drives, gathers for a second, and returns what happened

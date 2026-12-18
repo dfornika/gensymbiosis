@@ -21,10 +21,14 @@
    {:id "marsh" :gates [["g-home" "marsh" "home" 0 100 false]]}])
 
 (deftest the-gates-a-side-charges
-  (is (= [{:from "home" :to "marsh" :side "home" :charge 80 :open true}
-          {:from "marsh" :to "home" :side "marsh" :charge 0 :open false}]
+  (is (= [{:from "home" :to "marsh" :side "home" :charge 80 :open true :half true}
+          {:from "marsh" :to "home" :side "marsh" :charge 0 :open false :half true}]
          (galaxy/gate-lines envs))
-      "near ends only: a far end has no charge")
+      "near ends only: a far end has no charge; a pair each draws its half")
+  (is (= [{:from "marsh" :to "canyon" :side "marsh" :charge 50 :open true :half false}]
+         (galaxy/gate-lines [{:id "marsh" :gates [["g-canyon" "marsh" "canyon" 50 100 true]]}
+                             {:id "canyon" :gates [["f-marsh" "marsh" "marsh" nil 100 true]]}]))
+      "a gate with none back runs the whole way")
   (let [[a b] (galaxy/gate-columns envs)]
     (is (= 80 (:value a)))
     (is (= 0 (:value b)))

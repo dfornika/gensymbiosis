@@ -152,20 +152,25 @@
             (recur x y err out)))))))
 
 (defn gate-lines
-  "Each world's own gates as lines to draw, from it halfway to the world
-  they lead to: [{:from :to :side :charge :open}], near ends only (the end
-  a side charges)."
+  "Each world's own gates as lines to draw: [{:from :to :side :charge
+  :open :half}], near ends only (the end a side charges). A gate runs all
+  the way to the world it leads to, unless that world has a gate back,
+  when each draws its own half (:half true)."
   [envs]
-  (vec (for [{:keys [id gates]} envs
-             [_ side to charge _ open] gates
-             :when (some? charge)]
-         {:from id :to to :side side :charge charge :open open})))
+  (let [ends (vec (for [{:keys [id gates]} envs
+                        [_ side to charge _ open] gates
+                        :when (some? charge)]
+                    {:from id :to to :side side :charge charge :open open}))
+        pairs (set (map (juxt :from :to) ends))]
+    (mapv #(assoc % :half (contains? pairs [(:to %) (:from %)])) ends)))
 
-(defn- gate! [^js ctx at {:keys [from to side charge open]} t]
+(defn- gate! [^js ctx at {:keys [from to side charge open half]} t]
   (when-let [a (at from)]
     (when-let [b (at to)]
       (let [mid [(js/Math.round (/ (+ (first a) (first b)) 2)) (js/Math.round (/ (+ (second a) (second b)) 2))]
-            ps  (line-pixels a mid)
+            ;; A whole gate stops short of the far planet, as it starts
+            ;; clear of its own.
+            ps  (if half (line-pixels a mid) (drop-last 10 (line-pixels a b)))
             n   (count ps)
             live? (and open (pos? charge))
             c   (colour-of side)
