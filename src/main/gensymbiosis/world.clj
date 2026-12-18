@@ -68,7 +68,8 @@
             [gensymbiosis.life.names :as names]
             [gensymbiosis.life.modules :as modules]
             [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]
-            [gensymbiosis.life.schema :as schema]))
+            [gensymbiosis.life.schema :as schema]
+            [clojure.string :as str]))
 
 ;; ---------------------------------------------------------------------------
 ;; Parameters and seeds
@@ -982,7 +983,11 @@
                       (or (zero? (:faction-cap p 0))
                           (< (count (filter #(= (:faction host) (:faction %)) (vals (:hosts s)))) (:faction-cap p))))
                (let [[host child] (divide p s host)]
-                 (-> s (assoc-in [:hosts id] host) (add-organism child)))
+                 (cond-> (-> s (assoc-in [:hosts id] host) (add-organism child))
+                   ;; A line an agent founded keeps count of its births.
+                   (:line child) (update-in [:lines (:line child)]
+                                            #(-> % (update :births (fnil inc 0))
+                                                 (update :deepest (fnil max 0) (:line-gen child))))))
                s)))))
      s
      @events)))
@@ -1253,6 +1258,11 @@
   most recent `dead-size` robots, and as many viruses."
   [s o cause & {:as more}]
   (let [s (assoc-in s [:dead (:id o)] (merge (public o) {:died (:tick s) :cause cause} more))
+        ;; A line an agent founded keeps count of how its robots went (a
+        ;; robot that leaves for another world goes on living there).
+        s (if (and (:line o) (not (str/starts-with? cause "left for")))
+            (update-in s [:lines (:line o) :deaths cause] (fnil inc 0))
+            s)
         ;; A driven robot is also remembered for its driver, so their
         ;; agent can hear what became of it (gensymbiosis.pilot).
         s (if-let [sub (get-in o [:pilot :sub])]
@@ -1597,8 +1607,28 @@
                                  (vswap! out update :ids (fnil conj []) i)
                                  (add-organism s (assoc (new-host g :energy field-energy)
                                                         :id i :faction faction :line line :line-gen 0))))
-                             s (range n))))))
+                             ;; The line remembers its founders' design, to
+                             ;; see later how it has changed (`line-record`).
+                             (update-in s [:lines line]
+                                        #(-> % (update :fielded (fnil + 0) n)
+                                             (update :founder (fn [f] (or f (vec g))))
+                                             (update :deepest (fnil max 0) 0)))
+                             (range n))))))
         (if-let [why (:why @out)] {:error why} @out)))))
+
+(defn line-record
+  "What this world remembers of line `line`: :founder (the genome its
+  founders were fielded with, if they were fielded here), :fielded,
+  :births, :deaths {cause n} and :deepest (the most generations from a
+  founder born here), and its living robots here, with the proteins the
+  founder's genome makes. Nil if the line has never been here."
+  [w line]
+  (let [s   (state w)
+        rec (get-in s [:lines line])
+        hs  (filter #(= line (:line %)) (vals (:hosts s)))]
+    (when (or rec (seq hs))
+      (cond-> (assoc (or rec {}) :living (vec hs))
+        (:founder rec) (assoc :founder-proteins (:proteins (read-organism s {:genome (:founder rec)})))))))
 
 (defn board!
   "Robot `id`, driven by `pilot` through a gate (or turned back at one),

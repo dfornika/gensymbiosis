@@ -10,7 +10,8 @@
   Nothing here runs code.
 
   Each tool takes the robot's id; the robot may be on any world."
-  (:require [clojure.string :as str]
+  (:require [clojure.set :as set]
+            [clojure.string :as str]
             [gensymbiosis.battle :as battle]
             [gensymbiosis.environments :as environments]
             [gensymbiosis.http.limits :as limits]
@@ -113,6 +114,16 @@
                       "robot's budget under these rules.")
     :inputSchema {:type "object" :properties {}}
     :annotations {:readOnlyHint true}}
+   {:name "pilot_lineage"
+    :description (str "How a line you founded with `pilot_field` is doing, and how evolution has changed it: "
+                      "births, deaths and why, the deepest generation, who's alive where, and for each "
+                      "generation alive how many still carry the founder's exact genome and which of its "
+                      "proteins (parts, receptors, enzymes, programs) have been lost or gained, with the "
+                      "commonest variants. Natural selection reviewing your design. Give the line's name, or "
+                      "leave it out to list the lines your player has founded.")
+    :inputSchema {:type "object"
+                  :properties {:line {:type "string" :description "The line's name, like Lancers."}}}
+    :annotations {:readOnlyHint true}}
    {:name "pilot_field"
     :description (str "Field robots of your own design on your side's planet: 1 to 3 new robots with the "
                       "genome you give (hex, or EDN assembly, as `express`, `sandbox` and `disassemble` take it), "
@@ -145,6 +156,7 @@
        "and what to do (retreat pulls it back out of a losing fight; raid takes it through your side's gate to fight "
        "on a rival's world, and you keep driving it there), `pilot_wait` waits until something happens to them, "
        "`field_guide` gives the rules and each world's numbers, "
+       "`pilot_lineage` shows how a line you founded has fared and evolved, "
        "`pilot_field` puts robots of a genome you designed (try it in `sandbox` first) on your side's planet as "
        "a new line, "
        "and `pilot_say` writes a line of its monologue "
@@ -381,6 +393,93 @@
             {:data {:error (str line " None of its line is alive on your side.") :gone note} :error? true})
           :else {:data {:error line :gone (or note (no-record id))} :error? true})))))
 
+(defn- proteins-of [h] (set (map pr-str (:proteins h))))
+
+(defn- shares
+  "How common each of `ks` is among `sets` (proteins each robot makes):
+  [[k share] ...], commonest first, those at least `least` common and at
+  most `most` of them."
+  [sets ks least most]
+  (let [n (max 1 (count sets))]
+    (->> (for [k ks :let [c (count (filter #(contains? % k) sets))] :when (pos? c)]
+           [k (/ (Math/round (* 100.0 (/ c n))) 100.0)])
+         (filter #(>= (second %) least))
+         (sort-by (comp - second))
+         (take most)
+         (into (array-map)))))
+
+(defn- headline
+  "In words, what selection has done to the design by the latest
+  generation with a few robots alive."
+  [gens]
+  (when-let [{:keys [generation lost gained alive]} (last (filter #(>= (:alive %) 3) gens))]
+    (let [pc   #(str (Math/round (* 100.0 %)) "%")
+          gone (filter #(>= (val %) 0.5) lost)
+          new  (filter #(>= (val %) 0.5) gained)]
+      (str "Generation " generation " (" alive " alive): "
+           (if (seq gone)
+             (str (str/join ", " (map (fn [[k v]] (str k " lost by " (pc v))) gone)))
+             "the founder's design is mostly intact")
+           (when (seq new)
+             (str "; most have gained " (str/join ", " (map (fn [[k v]] (str k " (" (pc v) ")")) new))))
+           "."))))
+
+(defn lineage
+  "Line `line` across every world in `es`: what was fielded and born, how
+  its robots died, who's alive where, and how their genomes have drifted
+  from the founder's, generation by generation."
+  [es line]
+  (let [recs    (keep (fn [e] (some-> (world/line-record (environments/world-of es e) line) (assoc :world e)))
+                      (environments/ids es))
+        founder (some :founder recs)
+        fprots  (set (map pr-str (some :founder-proteins recs)))
+        living  (mapcat (fn [r] (map #(assoc % :world (:world r)) (:living r))) recs)
+        same?   #(= founder (vec (:genome %)))
+        diff    (fn [hs]
+                  (let [sets (map proteins-of hs)]
+                    {:lost   (shares (map #(set/difference fprots %) sets) fprots 0 99)
+                     ;; Only what's caught on: one-off mutations are noise.
+                     :gained (shares (map #(set/difference % fprots) sets) (reduce set/union #{} sets) 0.2 8)}))
+        gens    (vec (for [[g hs] (sort-by key (group-by #(:line-gen % 0) living))]
+                       (merge {:generation g :alive (count hs)
+                               :upkeep_share (/ (Math/round (* 100.0 (battle/calibrated-upkeep {:line-gen g}))) 100.0)
+                               :mean_energy (/ (Math/round (* 10.0 (/ (reduce + (map :energy hs)) (count hs)))) 10.0)
+                               :mean_length (Math/round (double (/ (reduce + (map #(count (:genome %)) hs)) (count hs))))
+                               :founders_genome (count (filter same? hs))}
+                              (when founder (diff hs)))))]
+    (when (seq recs)
+      {:line line
+       :fielded (reduce + (keep :fielded recs))
+       :births (reduce + (keep :births recs))
+       :deaths (apply merge-with + (keep :deaths recs))
+       :deepest_generation (reduce max 0 (concat (keep :deepest recs) (map #(:line-gen % 0) living)))
+       :alive (count living)
+       :alive_by_world (frequencies (map :world living))
+       :founder (when founder {:length (count founder) :proteins (sort fprots)})
+       :headline (when founder (headline gens))
+       :generations gens
+       :variants (when founder
+                   (vec (for [[_ hs] (take 3 (sort-by (comp - count val) (group-by (comp vec :genome) (remove same? living))))
+                              :let [ps (proteins-of (first hs))]]
+                          {:alive (count hs)
+                           :generations (vec (sort (distinct (map #(:line-gen % 0) hs))))
+                           :lost (vec (sort (set/difference fprots ps)))
+                           :gained (vec (sort (set/difference ps fprots)))
+                           :example (:id (first hs))})))
+       :members (vec (for [h (take 12 (sort-by (juxt #(:line-gen % 0) :id) living))]
+                       (cond-> {:id (:id h) :name (:name h) :world (:world h) :generation (:line-gen h 0)
+                                :energy (Math/round (double (:energy h)))}
+                         (:pilot h) (assoc :driver (get-in h [:pilot :name])))))})))
+
+(defn- lines-of
+  "The names of the lines player `player` founded, in any world of `es`."
+  [es player]
+  (let [mark (str " (" (:name player) ")")]
+    (sort (distinct (for [e (environments/ids es)
+                          l (keys (:lines (world/state (environments/world-of es e))))
+                          :when (str/ends-with? l mark)]
+                      l)))))
+
 (defn field-guide
   "The rules a robot lives and fights by, with the live numbers of every
   world in `es`."
@@ -567,6 +666,22 @@
 
       "field_guide"
       {:data (field-guide es)}
+
+      "pilot_lineage"
+      (let [mine  (lines-of es player)
+            given (some-> (:line args) str str/trim not-empty)
+            line  (when given
+                    (or (some #{given} mine)
+                        (some #(when (str/starts-with? % (str given " (")) %) mine)
+                        given))]
+        (cond
+          line (if-let [d (lineage es line)]
+                 {:data d}
+                 (fail (str "there's no line " (pr-str line) " here"
+                            (when (seq mine) (str "; yours are " (str/join ", " mine))))))
+          (empty? mine) {:data {:lines [] :note "You haven't founded a line yet: design a robot and `pilot_field` it."}}
+          :else {:data {:lines (vec (for [l mine :let [d (lineage es l)]]
+                                      (select-keys d [:line :alive :fielded :births :deepest_generation :alive_by_world])))}}))
 
       "pilot_field"
       (let [{:keys [genome n line]} args
