@@ -677,6 +677,22 @@
         (< (spendable s faction) cost) [s "energy"]
         :else [(-> s (pay faction cost) (assoc-in [:gate-spots to] [(double x) (double y)])) nil]))))
 
+(def field-cost
+  "Energy a side pays for each robot its player's agent fields from a
+  genome it designed (see gensymbiosis.pilot)."
+  15.0)
+
+(defn field
+  "Side `faction` pays for `n` new robots of its agent's design on its own
+  planet `s`. -> [s' nil], or [s why]: \"world\" (not its own planet) or
+  \"energy\" (it can't afford them)."
+  [s faction n]
+  (let [cost (* n field-cost)]
+    (cond
+      (or (station? s) (not= faction (:faction s "home"))) [s "world"]
+      (< (spendable s faction) cost) [s "energy"]
+      :else [(pay s faction cost) nil])))
+
 (defn unbuild
   "Side `faction` takes down its build `id` in `s` (no energy back)."
   [s faction id]
@@ -1241,9 +1257,10 @@
                   (-> h
                       (assoc :order (cond-> {:mode (or mode (if target :hunt :guard)) :pilot? true
                                              ;; With no spot, a retreat falls back to
-                                             ;; where its side comes in (see `wants`);
-                                             ;; anything else stays about here.
-                                             :to (or to (when-not (= mode :retreat) (:pos h)))}
+                                             ;; where its side comes in (see `wants`),
+                                             ;; a hunt goes anywhere, as the page's
+                                             ;; hunt does; anything else stays about here.
+                                             :to (or to (when-not (#{:retreat :hunt} mode) (:pos h)))}
                                       target       (assoc :target target)
                                       (false? fire) (assoc :fire false)))
                       (assoc-in [:pilot :at] (:frame s 0)))))
