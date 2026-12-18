@@ -15,10 +15,10 @@
     (testing "a second later it's slower, further round, and has made energy"
       (is (< 0 (:omega later) 20))
       (is (> (:angle later) 10))
-      (is (< 1 (:made later) fw/top-rate)))
-    (testing "in the end it stops, having made a few seconds' worth"
+      (is (< (* 0.5 fw/top-rate) (:made later) fw/top-rate)))
+    (testing "in the end it stops, having made only a couple of seconds' worth"
       (is (zero? (:omega end)))
-      (is (< 3 (:made end) 10)))))
+      (is (< 1 (/ (:made end) fw/top-rate) 3)))))
 
 (deftest turns-are-measured-the-short-way-round
   (is (< (js/Math.abs (- (fw/turned 3.1 -3.1) 0.0832)) 0.001))

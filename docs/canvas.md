@@ -69,9 +69,10 @@ from your best-fed robots first, leaving each 2.
 
 **Spin** opens the flywheel: swipe round it, flick it or scroll on it,
 and it fills your side's battery, which building and charging gates draw
-from before your robots. The faster it turns the more it makes, up to 2
-energy a second for one player; once you've given 40 (a turret's worth)
-your wheel cools for 5 minutes. The battery holds 200. The numbers are
+from before your robots. The faster it turns the more it makes, up to 1
+energy a second for one player, and it slows fast, so you have to keep
+spinning; once you've given 60 (about a minute of steady spinning) your
+wheel cools for 5 minutes. The battery holds 200. The numbers are
 in `gensymbiosis.battle/flywheel`, and the Galaxy charts each side's
 battery.
 

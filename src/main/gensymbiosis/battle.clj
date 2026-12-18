@@ -557,9 +557,11 @@
   which building and charging gates draw from before the robots. :rate
   is the most energy one player adds a second (a little can be saved up,
   to twice that); :cap the most one player adds before their wheel cools
-  (about a turret's worth); :cool-ms how long it cools; :battery the
-  most a side's battery holds."
-  {:rate 2.0 :cap 40.0 :cool-ms 300000 :battery 200.0})
+  (a turret and a half); :cool-ms how long it cools; :battery the
+  most a side's battery holds. At :rate 1 and :cap 60, filling your
+  share takes about a minute of steady spinning (the page's top-rate and
+  friction in gensymbiosis.ui.page.flywheel go with these)."
+  {:rate 1.0 :cap 60.0 :cool-ms 300000 :battery 200.0})
 
 (defn battery
   "What's in side `faction`'s battery, kept on its own world `s`."

@@ -152,7 +152,7 @@ try {
     await bar.getByTestId('flywheel-open').click();
     const wheel = page.getByTestId('flywheel-wheel');
     await wheel.hover();
-    for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, 150); await page.waitForTimeout(40); }
+    for (let i = 0; i < 20; i++) { await page.mouse.wheel(0, 150); await page.waitForTimeout(40); }
     const charged = await page.waitForFunction(
       () => /🔋 [1-9]/.test(document.querySelector('[data-testid=flywheel-battery]')?.textContent || ''),
       null, { timeout: 10000 }).then(() => true, () => false);
