@@ -45,13 +45,13 @@
         that rival planet; its far end opens on that planet's edge
         (gensymbiosis.battle/build-gate)
     {\"type\": \"spin\", \"energy\": 1.5}  the flywheel: offer energy to your
-        side's battery, which building draws from first
+        side's store, which building draws on
         (gensymbiosis.battle/spin; energy 0 only asks). Answered {\"type\":
         \"spun\", \"took\", \"given\", \"left\", \"cool-s\", \"battery\", \"cap\"}, with
         \"why\" and \"error\" when nothing went in
     {\"type\": \"unbuild\", \"id\": \"b3\"}  take one of your side's builds down
     {\"type\": \"power\", \"to\": \"marsh\"}  fill your world's gate to the marsh with
-        power, paid with your robots' energy (gensymbiosis.battle/power-gate);
+        power, paid from your side's store (gensymbiosis.battle/power-gate);
         answered like build
   and, with the token first:
     {\"type\": \"auth\", \"token\": \"...\"}
@@ -415,7 +415,7 @@
                           (not (and (number? x) (number? y) (<= 0 x 1) (<= 0 y 1)))
                           (refuse "x and y should be numbers from 0 to 1")
                           :else
-                          (if-let [why (world/move-gate! w side id (double x) (double y))]
+                          (if-let [why (world/move-gate! w (envs/world-of es side) side id (double x) (double y))]
                             (send-json! socket {:type "built" :ok false :why why :kind "move"
                                                 :error (move-gate-refusals why why)})
                             (send-json! socket {:type "built" :ok true :kind "move"}))))))

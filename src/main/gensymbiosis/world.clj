@@ -598,6 +598,23 @@
   [p host]
   (+ 1.0 (* (:stress-mutation p 0) (min 1.0 (:stress host 0.0)))))
 
+(defn- bank-surplus
+  "`s` with some of `host`'s energy, which would have gone to its young,
+  put into its side's store instead, when `s` is the side's own planet:
+  at most the store's :rate a second (gensymbiosis.contest :store), and
+  only what fits under its cap. Robots away from home keep theirs."
+  [s host]
+  (let [f    (:faction host)
+        per  (* (get-in contest/config [:store :rate]) (/ (:tick-ms (:params s) 500) 1000.0))
+        done (if (= (:tick s) (:banked-tick s)) (:banked s 0.0) 0.0)
+        give (min (- per done) (* 0.5 (:energy host)))]
+    (if (and (= f (:faction s "home")) (contest/contender? f) (pos? give))
+      (let [[s took] (battle/bank s give)]
+        (cond-> s
+          (pos? took) (-> (update-in [:hosts (:id host) :energy] - took)
+                          (assoc :banked-tick (:tick s) :banked (+ done took)))))
+      s)))
+
 (defn- divide [p s host]
   (let [mate  (when (< (rand) (:mate p))
                 (some-> (vals (:hosts s)) seq rand-nth :genome))
@@ -990,7 +1007,12 @@
                    (:line child) (update-in [:lines (:line child)]
                                             #(-> % (update :births (fnil inc 0))
                                                  (update :deepest (fnil max 0) (:line-gen child))))))
-               s)))))
+               ;; A robot ready to divide that can't, because its side is
+               ;; as big as it can get here, puts what dividing would have
+               ;; cost into its side's store instead (`bank-surplus`).
+               (if (and divide? (>= (:energy host) (:divide-at p)))
+                 (bank-surplus s host)
+                 s))))))
      s
      @events)))
 
@@ -1540,7 +1562,7 @@
 
 (defn build-gate!
   "Side `faction` puts its end of a new gate to rival planet `to` at x, y
-  (0-1) here, paid with its robots' energy (gensymbiosis.battle/build-gate).
+  (0-1) here, paid from its side's store (gensymbiosis.battle/build-gate).
   Returns nil, or why not."
   [w faction to x y]
   (let [why (volatile! nil)]
@@ -1657,7 +1679,7 @@
 
 (defn build!
   "Side `faction` builds a `kind` (:turret or :wall) at x, y (0-1) here,
-  paid with its robots' energy (gensymbiosis.battle/build). Returns nil,
+  paid from its side's store (gensymbiosis.battle/build). Returns nil,
   or why not."
   [w faction kind x y]
   (let [why (volatile! nil)]
@@ -1665,15 +1687,26 @@
     @why))
 
 (defn move-gate!
-  "Side `faction` moves its gate end `id` here to x, y (0-1), paid with
-  its energy here (gensymbiosis.battle/move-gate). Returns nil, or why
-  not."
-  [w faction id x y]
-  (swap-why! w battle/move-gate faction id [x y]))
+  "Side `faction` moves its gate end `id` here to x, y (0-1), paid from
+  its store (gensymbiosis.battle/move-gate). The store is on the side's
+  own world `own`: moving a far end pays there first, and gets it back if
+  the move doesn't go through. Returns nil, or why not."
+  ([w faction id x y] (move-gate! w w faction id x y))
+  ([w own faction id x y]
+   (let [far? (get-in (state w) [:builds (str id) :far])
+         cost (:move-cost battle/player-gate)]
+     (if (and far? own (not= w own))
+       (or (swap-why! own battle/pay-store faction cost)
+           (when-let [why (swap-why! w battle/move-gate faction id [x y])]
+             (swap! (:state own) #(first (battle/bank % cost)))
+             why))
+       (if (and far? (nil? own))
+         "energy"
+         (swap-why! w battle/move-gate faction id [x y]))))))
 
 (defn power-gate!
-  "Side `faction` fills its gate to world `to` with power, paid with its
-  robots' energy here (gensymbiosis.battle/power-gate). Returns nil, or
+  "Side `faction` fills its gate to world `to` with power, paid from its
+  side's store (gensymbiosis.battle/power-gate). Returns nil, or
   why not."
   [w faction to]
   (let [why (volatile! nil)]

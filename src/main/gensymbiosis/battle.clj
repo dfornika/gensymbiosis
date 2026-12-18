@@ -25,7 +25,7 @@
   it recovers and the viral bytes are cut out.
 
   Builds: a side can build turrets and walls on its own world, paid
-  with its robots' energy there (`build`). Turrets shoot at enemy robots
+  from its store (`battery`, `build`). Turrets shoot at enemy robots
   in range; walls stop robots and lasers. Enemy robots that find a build
   with nothing better to fight attack it.
 
@@ -562,39 +562,55 @@
   (/ 100.0 12000))
 
 (def ^:private keep-energy
-  "What each robot keeps of its energy when its side builds."
+  "What each robot's energy counts from, as its side's energy (`energy-of`)."
   2.0)
 
 (defn energy-of
-  "How much energy `faction`'s robots in `s` could spend on building."
+  "How much energy `faction`'s robots in `s` have between them, past what
+  each keeps (`keep-energy`). Theirs to live on: a side builds from its
+  store (`battery`), never from its robots."
   [s faction]
   (reduce + 0.0 (keep #(when (and (= faction (:faction %)) (not (:pilot %))) (max 0.0 (- (:energy % 0) keep-energy)))
                       (vals (:hosts s)))))
 
 ;; ---------------------------------------------------------------------------
-;; The flywheel
+;; The store and the flywheel
+
+(defn store-cap
+  "The most a side's store holds (gensymbiosis.contest :store)."
+  []
+  (double (get-in contest/config [:store :cap])))
 
 (def flywheel
-  "Players spin a flywheel on their page to fill their side's battery,
-  which building and charging gates draw from before the robots. :rate
-  is the most energy one player adds a second (a little can be saved up,
-  to twice that); :cap the most one player adds before their wheel cools
-  (a turret and a half); :cool-ms how long it cools; :battery the
-  most a side's battery holds. At :rate 1 and :cap 60, filling your
-  share takes about a minute of steady spinning (the page's top-rate and
-  friction in gensymbiosis.ui.page.flywheel go with these)."
-  {:rate 1.0 :cap 60.0 :cool-ms 300000 :battery 200.0})
+  "Players spin a flywheel on their page to fill their side's store, which
+  building, charging gates and moving them draw from. :rate is the most
+  energy one player adds a second (a little can be saved up, to twice
+  that); :cap the most one player adds before their wheel cools (a turret
+  and a half); :cool-ms how long it cools. At :rate 1 and :cap 60, filling
+  your share takes about a minute of steady spinning (the page's top-rate
+  and friction in gensymbiosis.ui.page.flywheel go with these). The store
+  also fills by itself from its robots' surplus (`bank`), up to
+  `store-cap`."
+  {:rate 1.0 :cap 60.0 :cool-ms 300000})
 
 (defn battery
-  "What's in side `faction`'s battery, kept on its own world `s`."
+  "What's in side `faction`'s store, kept on its own world `s` (as
+  :battery, from when only the flywheel filled it)."
   [s faction]
   (if (= faction (:faction s "home")) (:battery s 0.0) 0.0))
 
 (defn spendable
-  "What side `faction` could spend on building in `s`: its battery and
-  its robots' energy."
+  "What side `faction` could spend in `s`: its store, on its own world."
   [s faction]
-  (+ (battery s faction) (energy-of s faction)))
+  (battery s faction))
+
+(defn bank
+  "`s`, its own side's world, with `amount` more in the store, up to
+  `store-cap`. -> [s took]."
+  [s amount]
+  (let [level (:battery s 0.0)
+        took  (max 0.0 (min (double amount) (- (store-cap) level)))]
+    [(assoc s :battery (+ level took)) took]))
 
 (defn spin
   "Player `who` of side `faction` spins the flywheel at `now` (ms),
@@ -605,7 +621,8 @@
   :cool-ms :battery} and, if nothing could go in, :why: \"world\",
   \"cool\" or \"full\". An amount of 0 only asks how things stand."
   [s faction who amount now]
-  (let [{:keys [rate cap cool-ms] full :battery} flywheel
+  (let [{:keys [rate cap cool-ms]} flywheel
+        full  (store-cap)
         k     (str who)
         fresh {:given 0.0 :bank rate :at now}
         me    (let [m (get-in s [:spinners k])]
@@ -629,17 +646,17 @@
          (info took me')]))))
 
 (defn- pay
-  "`s` with `cost` energy taken from `faction`'s battery first, then its
-  robots, the richest first."
+  "`s` with `cost` energy taken from `faction`'s store (see `spendable`)."
   [s faction cost]
-  (let [b    (battery s faction)
-        from (min b cost)
-        s    (cond-> s (pos? from) (assoc :battery (- b from)))]
-    (loop [s s owed (- cost from) [h & more] (sort-by #(- (:energy % 0)) (filter #(and (= faction (:faction %)) (not (:pilot %))) (vals (:hosts s))))]
-      (if (or (nil? h) (<= owed 0))
-        s
-        (let [t (min owed (max 0.0 (- (:energy h 0) keep-energy)))]
-          (recur (update-in s [:hosts (:id h) :energy] - t) (- owed t) more))))))
+  (let [b (battery s faction)]
+    (cond-> s (pos? cost) (assoc :battery (max 0.0 (- b cost))))))
+
+(defn pay-store
+  "Side `faction` pays `cost` from its store on its own world `s`, for
+  something elsewhere (moving its gate's far end). -> [s nil], or [s
+  \"energy\"]."
+  [s faction cost]
+  (if (< (spendable s faction) cost) [s "energy"] [(pay s faction cost) nil]))
 
 (defn- build-sized [s faction kind [x y :as p]]
   (let [{:keys [cost hp radius most]} (build-kinds kind)
@@ -662,7 +679,7 @@
 
 (defn build
   "Side `faction` builds a `kind` (a key of `build-kinds`) at [x y] (0-1)
-  on its own world `s`, paid with its robots' energy here. Not on another
+  on its own world `s`, paid from its store. Not on another
   side's world, too near a gate or another build, off the station's
   floor, or past the most a world holds. -> [s nil], or [s why not]:
   \"kind\" \"world\" \"full\" \"place\" \"gate\" \"taken\" \"energy\"."
@@ -679,7 +696,7 @@
 
 (defn build-gate
   "Side `faction` puts the near end of a new gate to rival planet `to` at
-  [x y] (0-1) on its own planet `s`, paid with its robots' energy here.
+  [x y] (0-1) on its own planet `s`, paid from its store.
   The far end opens on `to`'s edge once the link is made
   (gensymbiosis.environments/link!). Only that side can use it. ->
   [s nil], or [s why not]: \"world\" (not your planet), \"to\" (not a
@@ -722,14 +739,16 @@
 (defn move-gate
   "Side `faction` moves its gate end `id` in `s` to [x y] (0-1): its near
   end on its own planet (\"g-<to>\"), or the far end of its gate on
-  someone else's planet (\"f-<faction>\"), paid with its energy here
-  (:move-cost of `player-gate`). Not its gate to the station. -> [s nil],
-  or [s why not]: \"gate\" (no gate of yours there) \"home\" (your
+  someone else's planet (\"f-<faction>\"), for :move-cost of
+  `player-gate` from its store. A near end is paid for here; a far end's
+  store is on another world, so whoever moves it pays first (`pay-store`,
+  gensymbiosis.world/move-gate!). Not its gate to the station. -> [s
+  nil], or [s why not]: \"gate\" (no gate of yours there) \"home\" (your
   gate to the station stays put) \"place\" \"taken\" \"energy\"."
   [s faction id [x y :as p]]
   (sized s
     (let [b    (get-in s [:builds (str id)])
-          cost (:move-cost player-gate)]
+          cost (if (:far b) 0.0 (:move-cost player-gate))]
       (cond
         (not (and b (= :gate (:kind b)) (= (str faction) (str (:faction b))))) [s "gate"]
         (home-gate? s b) [s "home"]
@@ -902,7 +921,7 @@
 
 (defn power-gate
   "Side `faction` fills its gate to world `to` in `s` with power (and
-  mends it), paid with its robots' energy here. -> [s nil] or [s why
+  mends it), paid from its store. -> [s nil] or [s why
   not]: \"world\" \"gate\" \"full\" \"energy\"."
   [s faction to]
   (let [{:keys [full cost gives mends]} gate-power
@@ -1250,7 +1269,8 @@
      ;; A shot-down Replicator: [seconds until it's back, seconds it's
      ;; down in all] (nil while it stands).
      :rep-down (some-> (replicator-back-in s) (vector (get-in contest/config [:replicator :down-s])))
-     ;; What each side here could spend on building: {faction energy}.
+     ;; What each side's robots here have over what they keep:
+     ;; {faction energy} (only shown; building draws on the store).
      :energy (into {} (for [[f hs] (group-by :faction hs)]
                         [(faction-index f)
                          (Math/round (reduce + 0.0 (map #(max 0.0 (- (:energy % 0) keep-energy)) hs)))]))}))

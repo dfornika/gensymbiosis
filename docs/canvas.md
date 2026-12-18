@@ -43,8 +43,8 @@ round some), then hold, guard, swarm or hunt, or tap the ground to send
 them there (`gensymbiosis.battle/modes`). An order lasts until "Let go".
 
 Building: on your own world, "Build" places turrets (they shoot enemy
-robots in range) and walls (they stop robots and lasers), paid with your
-robots' energy there. Enemy robots with nobody to fight attack them.
+robots in range) and walls (they stop robots and lasers), paid from your
+side's store. Enemy robots with nobody to fight attack them.
 
 Gates: each planet starts with one gate, to the station; any others its
 side builds. A gate has two ends, one at home and one on the far world, and
@@ -56,8 +56,8 @@ with energy. A gate you built is gone when it runs out, or when enemies
 shoot down either end; your gate to the station only shuts until you
 charge it, or for a minute when its end on the station is shot. An
 enemy's far end on your world is how they get in: shoot it down or wall
-it in. Drag either end of a gate you built to move it (10 energy, paid
-by your robots on that world). The bars under a gate show its charge
+it in. Drag either end of a gate you built to move it (10 energy from
+your side's store). The bars under a gate show its charge
 (blue, home ends only) and health.
 
 "Gate" in the build tools makes a new one: pick a rival planet, then tap
@@ -69,18 +69,19 @@ Replicator on a rival planet, fighting on the way. Your gates go both ways for y
 world, pick your robots and press Home to march them back. Hunters, and robots left to themselves, go after
 the enemy's robots before its gates.
 
-Energy (the ⚡ number when building) is the food your robots on that
-world have eaten, plus 6 for each enemy they destroy. Building takes it
-from your best-fed robots first, leaving each 2.
+Energy (the ⚡ number, as store/cap) is your side's store: what building,
+charging gates and moving them draw on. When your planet is full (40
+robots), robots there that are ready to divide put that energy into the
+store instead, up to 0.4 a second, and it holds 250. Robots keep their
+own energy to live on.
 
 **Spin** opens the flywheel: swipe round it, flick it or scroll on it,
-and it fills your side's battery, which building and charging gates draw
-from before your robots. The faster it turns the more it makes, up to 1
-energy a second for one player, and it slows fast, so you have to keep
-spinning; once you've given 60 (about a minute of steady spinning) your
-wheel cools for 5 minutes. The battery holds 200. The numbers are
-in `gensymbiosis.battle/flywheel`, and the Galaxy charts each side's
-battery.
+and it tops up the same store. The faster it turns the more it makes, up
+to 1 energy a second for one player, and it slows fast, so you have to
+keep spinning; once you've given 60 (about a minute of steady spinning)
+your wheel cools for 5 minutes. The numbers are in
+`gensymbiosis.contest/config` (`:store`) and
+`gensymbiosis.battle/flywheel`, and the Galaxy charts each side's store.
 
 **The Replicator and the Command Deck.** Each planet has a Replicator in
 its middle, where its side's robots come from; invaders make for it. Shot

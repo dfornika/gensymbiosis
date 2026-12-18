@@ -157,6 +157,10 @@ try {
     console.log(`squad shot failed: ${e.message.split('\n')[0]}`);
   }
   try {
+    // Building draws on the side's store, which fills slowly by itself:
+    // fill it, as if Marsh's players had spun their flywheels.
+    await evalCode('(do (in-env! "marsh") (fill-battery!) (in-env! "home"))');
+    await page.waitForTimeout(1500);
     await page.getByTestId('build-open').click();
     await page.getByTestId('build-energy').waitFor({ timeout: 3000 });
     // Tap open ground with the turret picked, then a wall beside it.
@@ -197,7 +201,7 @@ try {
   }
   try {
     // A new gate from your planet to a rival's (Build > Gate), then a raid
-    // through it. The battery is filled first, so there's energy to build.
+    // through it. The store is filled first, so there's energy to build.
     const tapAt = async (fx, fy) => page.evaluate(([fx, fy]) => {
       const canvas = document.querySelector('[data-testid="stage"] canvas');
       const r = canvas.getBoundingClientRect();
@@ -331,7 +335,7 @@ try {
     for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, 150); await page.waitForTimeout(40); }
     await page.waitForTimeout(5000);
     console.log(`flywheel: ${await page.getByTestId('flywheel-battery').textContent()}, ${await page.getByTestId('flywheel-given').textContent()}`);
-    await shot('17a-flywheel-battery', 'the flywheel after some spinning: the battery, what you gave of your share, and the battery over time');
+    await shot('17a-flywheel-battery', 'the flywheel after some spinning: the store, what you gave of your share, and the store over time');
     await page.getByTestId('flywheel').screenshot({ path: `${dir}/17b-flywheel-close.png` });
     console.log('shot - 17b-flywheel-close: the flywheel card close up');
     await page.getByTestId('flywheel-close').click();
@@ -491,7 +495,7 @@ try {
   console.log(`galaxy deck: ${await page.getByTestId('galaxy-deck').innerText().catch(() => 'none')}`);
   await page.getByTestId('galaxy-deck').screenshot({ path: `${dir}/02e-galaxy-deck.png` }).catch(() => {});
   console.log('shot - 02e-galaxy-deck: the Command Deck leaderboard on the Galaxy');
-  await shot('02-galaxy-marsh', 'the Galaxy, marsh picked: the map, the charts (battery among them) and marsh in detail');
+  await shot('02-galaxy-marsh', 'the Galaxy, marsh picked: the map, the charts (the store among them) and marsh in detail');
   await page.locator('.galaxy-top').screenshot({ path: `${dir}/02a-galaxy-top.png` });
   console.log('shot - 02a-galaxy-top: the Galaxy map and its four charts');
   await page.setViewportSize({ width: 390, height: 844 });

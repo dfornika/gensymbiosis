@@ -516,6 +516,8 @@
                    (assoc :take-s (get-in contest/config [:deck :take-s])))
    ;; The galaxy over the last while, a sample every ten seconds, oldest
    ;; first (see `sample-galaxy!`).
+   ;; How much a side's store holds (gensymbiosis.contest :store).
+   :store  {:cap (battle/store-cap)}
    :galaxy {:every-s (/ (* galaxy-every migrate-ms) 1000) :points (:galaxy @(:state es) [])}
    :envs   (vec (for [{:keys [id about params food census]} (describe es)
                       :let [s  (world/state (world-of es id))
