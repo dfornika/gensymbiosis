@@ -1,48 +1,52 @@
 /*! Parts of Evangelion UI, MIT: see vendor/eva-ui/LICENSE */
-var he = Object.defineProperty, ga = Object.defineProperties, ma = Object.getOwnPropertyDescriptor, ha = Object.getOwnPropertyDescriptors, ba = Object.getOwnPropertyNames, me = Object.getOwnPropertySymbols;
-var Me = Object.prototype.hasOwnProperty, Ye = Object.prototype.propertyIsEnumerable;
-var $e = (e, a, t) => a in e ? he(e, a, { enumerable: !0, configurable: !0, writable: !0, value: t }) : e[a] = t, C = (e, a) => {
-  for (var t in a || (a = {}))
-    Me.call(a, t) && $e(e, t, a[t]);
-  if (me)
-    for (var t of me(a))
-      Ye.call(a, t) && $e(e, t, a[t]);
+var ea = Object.defineProperty, Ha = Object.defineProperties, Fa = Object.getOwnPropertyDescriptor, Wa = Object.getOwnPropertyDescriptors, Oa = Object.getOwnPropertyNames, Qe = Object.getOwnPropertySymbols;
+var na = Object.prototype.hasOwnProperty, fa = Object.prototype.propertyIsEnumerable;
+var pa = (e, t, r) => t in e ? ea(e, t, { enumerable: !0, configurable: !0, writable: !0, value: r }) : e[t] = r, Ae = (e, t) => {
+  for (var r in t || (t = {}))
+    na.call(t, r) && pa(e, r, t[r]);
+  if (Qe)
+    for (var r of Qe(t))
+      fa.call(t, r) && pa(e, r, t[r]);
   return e;
-}, be = (e, a) => ga(e, ha(a));
-var ve = (e, a) => {
-  var t = {};
-  for (var r in e)
-    Me.call(e, r) && a.indexOf(r) < 0 && (t[r] = e[r]);
-  if (e != null && me)
-    for (var r of me(e))
-      a.indexOf(r) < 0 && Ye.call(e, r) && (t[r] = e[r]);
-  return t;
+}, aa = (e, t) => Ha(e, Wa(t));
+var ta = (e, t) => {
+  var r = {};
+  for (var i in e)
+    na.call(e, i) && t.indexOf(i) < 0 && (r[i] = e[i]);
+  if (e != null && Qe)
+    for (var i of Qe(e))
+      t.indexOf(i) < 0 && fa.call(e, i) && (r[i] = e[i]);
+  return r;
 };
-var va = (e, a) => {
-  for (var t in a)
-    he(e, t, { get: a[t], enumerable: !0 });
-}, xa = (e, a, t, r) => {
-  if (a && typeof a == "object" || typeof a == "function")
-    for (let l of ba(a))
-      !Me.call(e, l) && l !== t && he(e, l, { get: () => a[l], enumerable: !(r = ma(a, l)) || r.enumerable });
+var qa = (e, t) => {
+  for (var r in t)
+    ea(e, r, { get: t[r], enumerable: !0 });
+}, Ga = (e, t, r, i) => {
+  if (t && typeof t == "object" || typeof t == "function")
+    for (let p of Oa(t))
+      !na.call(e, p) && p !== r && ea(e, p, { get: () => t[p], enumerable: !(i = Fa(t, p)) || i.enumerable });
   return e;
 };
-var ya = (e) => xa(he({}, "__esModule", { value: !0 }), e);
+var _a = (e) => Ga(ea({}, "__esModule", { value: !0 }), e);
 
 // vendor/eva-ui/src/index.ts
-var ja = {};
-va(ja, {
-  EvaAlertFlash: () => la,
-  EvaShell: () => aa,
-  EvaStatTile: () => da,
-  EvaStatusPlate: () => ua,
-  EvaWaveform: () => na
+var ut = {};
+qa(ut, {
+  EvaAlertFlash: () => Ta,
+  EvaAreaChart: () => Ra,
+  EvaBarChart: () => Ba,
+  EvaLevelBars: () => $a,
+  EvaLineChart: () => Ca,
+  EvaShell: () => xa,
+  EvaStatTile: () => Sa,
+  EvaStatusPlate: () => Aa,
+  EvaWaveform: () => Ea
 });
-module.exports = ya(ja);
+module.exports = _a(ut);
 
 // vendor/eva-ui/src/theme.tsx
-var v = require("react"), ea = require("react/jsx-runtime");
-var Re = {
+var he = require("react"), va = require("react/jsx-runtime");
+var ia = {
   original: {
     bg: "#060405",
     cross: "rgba(244, 232, 220, 0.72)",
@@ -85,276 +89,276 @@ var Re = {
     scale: "#9c9c9c",
     font: "500 9px {wide}, sans-serif"
   }
-}, Ke = (0, v.createContext)("original"), Ze = Ke.Provider, Qe = () => (0, v.useContext)(Ke);
-var wa = (0, v.createContext)(null);
-function Je({
+}, ma = (0, he.createContext)("original"), ha = ma.Provider, ga = () => (0, he.useContext)(ma);
+var Va = (0, he.createContext)(null);
+function ba({
   enabled: e,
-  defaultEnabled: a = !0,
-  onEnabledChange: t,
-  children: r
+  defaultEnabled: t = !0,
+  onEnabledChange: r,
+  children: i
 }) {
-  let [l, f] = (0, v.useState)(a), p = e != null ? e : l, u = (0, v.useCallback)(
-    (y) => {
-      e === void 0 && f(y), t == null || t(y);
+  let [p, E] = (0, he.useState)(t), n = e != null ? e : p, N = (0, he.useCallback)(
+    ($) => {
+      e === void 0 && E($), r == null || r($);
     },
-    [e, t]
-  ), s = (0, v.useCallback)(() => {
-    u(!p);
-  }, [p, u]), c = (0, v.useMemo)(
-    () => ({ enabled: p, setEnabled: u, toggle: s }),
-    [p, u, s]
+    [e, r]
+  ), y = (0, he.useCallback)(() => {
+    N(!n);
+  }, [n, N]), T = (0, he.useMemo)(
+    () => ({ enabled: n, setEnabled: N, toggle: y }),
+    [n, N, y]
   );
-  return /* @__PURE__ */ (0, ea.jsx)(wa.Provider, { value: c, children: r });
+  return /* @__PURE__ */ (0, va.jsx)(Va.Provider, { value: T, children: i });
 }
 
 // vendor/eva-ui/src/shell.tsx
-var ie = require("react/jsx-runtime");
-function aa({
+var Ge = require("react/jsx-runtime");
+function xa({
   theme: e = "original",
-  postProcessing: a = !0,
-  className: t,
-  children: r
+  postProcessing: t = !0,
+  className: r,
+  children: i
 }) {
-  return /* @__PURE__ */ (0, ie.jsx)("div", { className: `eva-root ${""}`, children: /* @__PURE__ */ (0, ie.jsx)(
+  return /* @__PURE__ */ (0, Ge.jsx)("div", { className: `eva-root ${""}`, children: /* @__PURE__ */ (0, Ge.jsx)(
     "div",
     {
-      className: t ? `eu-shell ${t}` : "eu-shell",
+      className: r ? `eu-shell ${r}` : "eu-shell",
       "data-theme": e === "original" ? "amber" : e,
       "data-fui": e === "original" ? void 0 : "",
-      "data-halation": !a || e === "mono" ? "off" : "on",
-      children: /* @__PURE__ */ (0, ie.jsx)(Ze, { value: e, children: /* @__PURE__ */ (0, ie.jsx)(Je, { enabled: a, children: r }) })
+      "data-halation": !t || e === "mono" ? "off" : "on",
+      children: /* @__PURE__ */ (0, Ge.jsx)(ha, { value: e, children: /* @__PURE__ */ (0, Ge.jsx)(ba, { enabled: t, children: i }) })
     }
   ) });
 }
 
 // vendor/eva-ui/src/waveform.tsx
-var T = require("react");
+var we = require("react");
 
 // vendor/eva-ui/src/post-sync.ts
-var ta = /* @__PURE__ */ new Map(), Ce = /* @__PURE__ */ new Set(), Ea = /* @__PURE__ */ new Set(), Na = /* @__PURE__ */ new Set();
-function ra(e, a) {
-  return ta.set(e, a), Ce.add(e), Ea.forEach((t) => t()), () => {
-    ta.delete(e), Ce.delete(e);
+var ya = /* @__PURE__ */ new Map(), sa = /* @__PURE__ */ new Set(), Xa = /* @__PURE__ */ new Set(), Ua = /* @__PURE__ */ new Set();
+function wa(e, t) {
+  return ya.set(e, t), sa.add(e), Xa.forEach((r) => r()), () => {
+    ya.delete(e), sa.delete(e);
   };
 }
-function oa(e) {
-  Ce.add(e), Na.forEach((a) => a());
+function ka(e) {
+  sa.add(e), Ua.forEach((t) => t());
 }
 
 // vendor/eva-ui/src/waveform.tsx
-var g = require("react/jsx-runtime"), ia = (e) => e === void 0 ? [] : typeof e == "string" ? [e, e] : e, Ta = (e) => e === void 0 ? [] : typeof e == "string" ? [e, e, e] : e;
-function Sa(e) {
+var oe = require("react/jsx-runtime"), Na = (e) => e === void 0 ? [] : typeof e == "string" ? [e, e] : e, Ya = (e) => e === void 0 ? [] : typeof e == "string" ? [e, e, e] : e;
+function Ka(e) {
   if (!e) return {};
-  let a = {
+  let t = {
     "--wf-bg": e.background,
     "--wf-grid": e.grid,
     "--wf-back": e.carrier,
     "--wf-rail": e.rail,
     "--wf-scale": e.scale
-  }, [t, r, l] = Ta(e.signal), [f, p] = ia(e.offset), [u, s] = ia(e.reference);
-  return Object.assign(a, {
-    "--wf-main-1": t,
-    "--wf-main-2": r,
-    "--wf-main-3": l,
-    "--wf-offset": f,
-    "--wf-offset-alert": p,
-    "--wf-ref-1": u,
-    "--wf-ref-2": s
-  }), Object.fromEntries(Object.entries(a).filter((c) => !!c[1]));
+  }, [r, i, p] = Ya(e.signal), [E, n] = Na(e.offset), [N, y] = Na(e.reference);
+  return Object.assign(t, {
+    "--wf-main-1": r,
+    "--wf-main-2": i,
+    "--wf-main-3": p,
+    "--wf-offset": E,
+    "--wf-offset-alert": n,
+    "--wf-ref-1": N,
+    "--wf-ref-2": y
+  }), Object.fromEntries(Object.entries(t).filter((T) => !!T[1]));
 }
-function Ma(e, a) {
-  let t = getComputedStyle(e), r = (f, p) => t.getPropertyValue(f).trim() || p, l = t.getPropertyValue("--eva-wide").trim() || "sans-serif";
+function Za(e, t) {
+  let r = getComputedStyle(e), i = (E, n) => r.getPropertyValue(E).trim() || n, p = r.getPropertyValue("--eva-wide").trim() || "sans-serif";
   return {
-    crossWidth: a.crossWidth,
-    strand: a.strand,
-    railHeight: a.railHeight,
-    bg: r("--wf-bg", a.bg),
-    cross: r("--wf-grid", a.cross),
-    back: r("--wf-back", a.back),
-    signal: [r("--wf-main-1", a.main[0]), r("--wf-main-2", a.main[1]), r("--wf-main-3", a.main[2])],
-    ref: [r("--wf-ref-1", a.dummy[0]), r("--wf-ref-2", a.dummy[1])],
-    offset: [r("--wf-offset", a.trim[0]), r("--wf-offset-alert", a.trim[1])],
-    rail: r("--wf-rail", a.rail),
-    scale: r("--wf-scale", a.scale),
-    font: r("--wf-font", a.font).replace("{wide}", l)
+    crossWidth: t.crossWidth,
+    strand: t.strand,
+    railHeight: t.railHeight,
+    bg: i("--wf-bg", t.bg),
+    cross: i("--wf-grid", t.cross),
+    back: i("--wf-back", t.back),
+    signal: [i("--wf-main-1", t.main[0]), i("--wf-main-2", t.main[1]), i("--wf-main-3", t.main[2])],
+    ref: [i("--wf-ref-1", t.dummy[0]), i("--wf-ref-2", t.dummy[1])],
+    offset: [i("--wf-offset", t.trim[0]), i("--wf-offset-alert", t.trim[1])],
+    rail: i("--wf-rail", t.rail),
+    scale: i("--wf-scale", t.scale),
+    font: i("--wf-font", t.font).replace("{wide}", p)
   };
 }
-var Ae = (e) => e > 0 ? `+${e}` : `${e}`;
-function Ra(e, a, t) {
+var la = (e) => e > 0 ? `+${e}` : `${e}`;
+function Ja(e, t, r) {
   switch (e) {
     case "offset":
-      return t ? `var(--wf-offset-alert, ${a.trim[1]})` : `var(--wf-offset, ${a.trim[0]})`;
+      return r ? `var(--wf-offset-alert, ${t.trim[1]})` : `var(--wf-offset, ${t.trim[0]})`;
     case "carrier":
-      return `var(--wf-back, ${a.back})`;
+      return `var(--wf-back, ${t.back})`;
     case "reference":
-      return `var(--wf-ref-1, ${a.dummy[0]})`;
+      return `var(--wf-ref-1, ${t.dummy[0]})`;
     default:
-      return `var(--wf-main-2, ${a.main[1]})`;
+      return `var(--wf-main-2, ${t.main[1]})`;
   }
 }
-function na({
+function Ea({
   phase: e = 12,
-  tolerance: a = 22,
-  reference: t = !1,
-  amplitude: r = 0.36,
-  speed: l = 1,
-  cycles: f = 1.25,
-  paused: p = !1,
-  axis: u = !0,
-  ticks: s,
-  grid: c = !0,
-  rails: y = !0,
-  title: A,
-  subtitle: B,
-  readout: w,
-  legend: F,
-  header: se = !0,
-  colors: z,
-  height: G,
-  ariaLabel: Y,
-  className: xe,
-  style: ye
+  tolerance: t = 22,
+  reference: r = !1,
+  amplitude: i = 0.36,
+  speed: p = 1,
+  cycles: E = 1.25,
+  paused: n = !1,
+  axis: N = !0,
+  ticks: y,
+  grid: T = !0,
+  rails: $ = !0,
+  title: K,
+  subtitle: F,
+  readout: A,
+  legend: W,
+  header: Q = !0,
+  colors: O,
+  height: Z,
+  ariaLabel: v,
+  className: ee,
+  style: H
 }) {
-  var Le, je, Pe, Ie, qe;
-  let V = (0, T.useRef)(null), U = (0, T.useRef)(null), P = (0, T.useRef)(null), X = Qe(), we = Re[X], S = {
+  var V, D, o, ie, de;
+  let j = (0, we.useRef)(null), P = (0, we.useRef)(null), B = (0, we.useRef)(null), ae = ga(), u = ia[ae], z = {
     phase: e,
-    tolerance: a,
-    reference: t,
-    amplitude: r,
-    speed: l,
-    cycles: f,
-    paused: p,
-    axis: u,
-    grid: c,
-    rails: y,
-    tickMin: (Le = s == null ? void 0 : s.min) != null ? Le : -5,
-    tickMax: (je = s == null ? void 0 : s.max) != null ? je : 5,
-    tickStep: (Pe = s == null ? void 0 : s.step) != null ? Pe : 1,
-    tickFormat: (Ie = s == null ? void 0 : s.format) != null ? Ie : Ae,
-    theme: X,
-    colorKey: JSON.stringify(z != null ? z : null)
-  }, m = (0, T.useRef)(S), L = (0, T.useRef)(() => {
+    tolerance: t,
+    reference: r,
+    amplitude: i,
+    speed: p,
+    cycles: E,
+    paused: n,
+    axis: N,
+    grid: T,
+    rails: $,
+    tickMin: (V = y == null ? void 0 : y.min) != null ? V : -5,
+    tickMax: (D = y == null ? void 0 : y.max) != null ? D : 5,
+    tickStep: (o = y == null ? void 0 : y.step) != null ? o : 1,
+    tickFormat: (ie = y == null ? void 0 : y.format) != null ? ie : la,
+    theme: ae,
+    colorKey: JSON.stringify(O != null ? O : null)
+  }, f = (0, we.useRef)(z), Y = (0, we.useRef)(() => {
   });
-  (0, T.useEffect)(() => {
-    m.current = S;
-  }), (0, T.useEffect)(() => {
-    let D = V.current, I = U.current, M = P.current;
-    if (!D || !I || !M) return;
-    let o = M.getContext("2d");
-    if (!o) return;
-    let Ee = window.matchMedia("(prefers-reduced-motion: reduce)"), We = Ee.matches, k = 600, K = 240, Z = 1, Ne = null, He = 0, Oe = () => {
-      Ne = Ma(D, Re[m.current.theme]), He = performance.now();
-    }, Q = !0, J = !document.hidden, j = 0, ee = 0, de = 0, ue = (R) => {
-      let n = m.current;
-      (!Ne || performance.now() - He > 1e3) && Oe();
-      let d = Ne;
-      o.save(), o.setTransform(Z, 0, 0, Z, 0, 0), o.clearRect(0, 0, k, K), d.bg !== "transparent" && (o.fillStyle = d.bg, o.fillRect(0, 0, k, K));
-      let fe = n.rails ? 24 : 12, q = K - (n.axis ? 30 : n.rails ? 14 : 12), pe = (fe + q) * 0.5, Se = (q - fe) * Math.max(0, Math.min(0.5, n.amplitude)), De = n.reference ? 0 : n.phase / 50 * 1.15, _e = Math.PI * 2 * n.cycles;
-      if (n.grid) {
-        o.strokeStyle = d.cross, o.lineWidth = d.crossWidth;
-        for (let h = 1; h <= 4; h++) {
-          let E = k * h / 5;
-          for (let N of [fe + 20, pe, q - 20])
-            o.beginPath(), o.moveTo(E - 6, N), o.lineTo(E + 6, N), o.moveTo(E, N - 6), o.lineTo(E, N + 6), o.stroke();
+  (0, we.useEffect)(() => {
+    f.current = z;
+  }), (0, we.useEffect)(() => {
+    let re = j.current, a = P.current, m = B.current;
+    if (!re || !a || !m) return;
+    let s = m.getContext("2d");
+    if (!s) return;
+    let J = window.matchMedia("(prefers-reduced-motion: reduce)"), ce = J.matches, q = 600, G = 240, ue = 1, X = null, R = 0, C = () => {
+      X = Za(re, ia[f.current.theme]), R = performance.now();
+    }, pe = !0, fe = !document.hidden, U = 0, ke = 0, me = 0, Le = (ve) => {
+      let L = f.current;
+      (!X || performance.now() - R > 1e3) && C();
+      let I = X;
+      s.save(), s.setTransform(ue, 0, 0, ue, 0, 0), s.clearRect(0, 0, q, G), I.bg !== "transparent" && (s.fillStyle = I.bg, s.fillRect(0, 0, q, G));
+      let Ie = L.rails ? 24 : 12, Te = G - (L.axis ? 30 : L.rails ? 14 : 12), $e = (Ie + Te) * 0.5, We = (Te - Ie) * Math.max(0, Math.min(0.5, L.amplitude)), Ke = L.reference ? 0 : L.phase / 50 * 1.15, Ze = Math.PI * 2 * L.cycles;
+      if (L.grid) {
+        s.strokeStyle = I.cross, s.lineWidth = I.crossWidth;
+        for (let se = 1; se <= 4; se++) {
+          let h = q * se / 5;
+          for (let g of [Ie + 20, $e, Te - 20])
+            s.beginPath(), s.moveTo(h - 6, g), s.lineTo(h + 6, g), s.moveTo(h, g - 6), s.lineTo(h, g + 6), s.stroke();
         }
       }
-      let ge = (h, E, N, _, te) => {
-        for (let W = 0; W < _; W++) {
-          let re = W / Math.max(1, _ - 1);
-          o.beginPath();
-          for (let H = 0; H <= 96; H++) {
-            let $ = H / 96, oe = pe + Math.sin($ * _e - R * 1.55 + h + re * 1.25) * Se;
-            H === 0 ? o.moveTo($ * k, oe) : o.lineTo($ * k, oe);
+      let Ce = (se, h, g, _, le) => {
+        for (let Se = 0; Se < _; Se++) {
+          let Oe = Se / Math.max(1, _ - 1);
+          s.beginPath();
+          for (let Pe = 0; Pe <= 96; Pe++) {
+            let He = Pe / 96, qe = $e + Math.sin(He * Ze - ve * 1.55 + se + Oe * 1.25) * We;
+            Pe === 0 ? s.moveTo(He * q, qe) : s.lineTo(He * q, qe);
           }
-          o.strokeStyle = E(re), o.lineWidth = N * d.strand, o.stroke();
+          s.strokeStyle = h(Oe), s.lineWidth = g * I.strand, s.stroke();
         }
-        if (te > 0) {
-          o.lineWidth = 1;
-          for (let W = 0; W <= 96; W += te) {
-            let re = W / 96, H = re * _e - R * 1.55 + h, $ = pe + Math.sin(H) * Se, oe = pe + Math.sin(H + 1.25) * Se;
-            o.strokeStyle = E(0.5), o.beginPath(), o.ellipse(re * k, ($ + oe) * 0.5, 6, Math.max(3, Math.abs(oe - $) * 0.5), 0, 0, Math.PI * 2), o.stroke();
+        if (le > 0) {
+          s.lineWidth = 1;
+          for (let Se = 0; Se <= 96; Se += le) {
+            let Oe = Se / 96, Pe = Oe * Ze - ve * 1.55 + se, He = $e + Math.sin(Pe) * We, qe = $e + Math.sin(Pe + 1.25) * We;
+            s.strokeStyle = h(0.5), s.beginPath(), s.ellipse(Oe * q, (He + qe) * 0.5, 6, Math.max(3, Math.abs(qe - He) * 0.5), 0, 0, Math.PI * 2), s.stroke();
           }
         }
       };
-      if (ge(1.9 + De * 0.7, () => d.back, 1.6, 5, 0), n.reference ? ge(0, (h) => h < 0.5 ? d.ref[0] : d.ref[1], 1.5, 10, 6) : (ge(0, (h) => h < 0.35 ? d.signal[0] : h < 0.7 ? d.signal[1] : d.signal[2], 1.5, 11, 5), ge(De + 0.35, () => Math.abs(n.phase) > n.tolerance ? d.offset[1] : d.offset[0], 1.3, 6, 0)), n.rails && (o.fillStyle = d.rail, o.fillRect(0, fe - 2, k, d.railHeight), o.fillRect(0, q - 1, k, d.railHeight)), n.axis && n.tickStep > 0 && n.tickMax > n.tickMin) {
-        o.fillStyle = d.scale, o.strokeStyle = d.scale, o.font = d.font, o.textAlign = "center", o.textBaseline = "top";
-        let h = Math.min(200, Math.floor((n.tickMax - n.tickMin) / n.tickStep + 1e-9));
-        for (let E = 0; E <= h; E++) {
-          let N = +(n.tickMin + E * n.tickStep).toFixed(6), _ = k * (0.06 + (N - n.tickMin) / (n.tickMax - n.tickMin) * 0.88), te = N === 0;
-          o.lineWidth = te ? 2 : 1.2, o.beginPath(), o.moveTo(_, q + 2), o.lineTo(_, q + (te ? 10 : 6)), o.stroke(), o.fillText(n.tickFormat(N), _, q + 11);
+      if (Ce(1.9 + Ke * 0.7, () => I.back, 1.6, 5, 0), L.reference ? Ce(0, (se) => se < 0.5 ? I.ref[0] : I.ref[1], 1.5, 10, 6) : (Ce(0, (se) => se < 0.35 ? I.signal[0] : se < 0.7 ? I.signal[1] : I.signal[2], 1.5, 11, 5), Ce(Ke + 0.35, () => Math.abs(L.phase) > L.tolerance ? I.offset[1] : I.offset[0], 1.3, 6, 0)), L.rails && (s.fillStyle = I.rail, s.fillRect(0, Ie - 2, q, I.railHeight), s.fillRect(0, Te - 1, q, I.railHeight)), L.axis && L.tickStep > 0 && L.tickMax > L.tickMin) {
+        s.fillStyle = I.scale, s.strokeStyle = I.scale, s.font = I.font, s.textAlign = "center", s.textBaseline = "top";
+        let se = Math.min(200, Math.floor((L.tickMax - L.tickMin) / L.tickStep + 1e-9));
+        for (let h = 0; h <= se; h++) {
+          let g = +(L.tickMin + h * L.tickStep).toFixed(6), _ = q * (0.06 + (g - L.tickMin) / (L.tickMax - L.tickMin) * 0.88), le = g === 0;
+          s.lineWidth = le ? 2 : 1.2, s.beginPath(), s.moveTo(_, Te + 2), s.lineTo(_, Te + (le ? 10 : 6)), s.stroke(), s.fillText(L.tickFormat(g), _, Te + 11);
         }
       }
-      o.restore(), oa(M);
-    }, Te = () => !We && !m.current.paused && m.current.speed !== 0, Be = (R) => {
-      if (j = 0, !Q || !J) return;
-      let n = de === 0 ? 0.016 : Math.min(0.08, (R - de) / 1e3);
-      de = R, Te() && (ee += n * m.current.speed), ue(ee), Te() && (j = requestAnimationFrame(Be));
-    }, ae = () => {
-      !Q || !J || (de = 0, Te() ? j || (j = requestAnimationFrame(Be)) : ue(ee));
-    }, ce = () => {
-      j && (cancelAnimationFrame(j), j = 0);
-    }, Fe = () => {
-      k = Math.max(80, I.clientWidth), K = Math.max(60, I.clientHeight), Z = Math.min(window.devicePixelRatio || 1, 2), M.width = Math.round(k * Z), M.height = Math.round(K * Z), Q && J && ue(ee);
+      s.restore(), ka(m);
+    }, Ne = () => !ce && !f.current.paused && f.current.speed !== 0, Xe = (ve) => {
+      if (U = 0, !pe || !fe) return;
+      let L = me === 0 ? 0.016 : Math.min(0.08, (ve - me) / 1e3);
+      me = ve, Ne() && (ke += L * f.current.speed), Le(ke), Ne() && (U = requestAnimationFrame(Xe));
+    }, Ee = () => {
+      !pe || !fe || (me = 0, Ne() ? U || (U = requestAnimationFrame(Xe)) : Le(ke));
+    }, Me = () => {
+      U && (cancelAnimationFrame(U), U = 0);
+    }, je = () => {
+      q = Math.max(80, a.clientWidth), G = Math.max(60, a.clientHeight), ue = Math.min(window.devicePixelRatio || 1, 2), m.width = Math.round(q * ue), m.height = Math.round(G * ue), pe && fe && Le(ke);
     };
-    Fe();
-    let Ge = new ResizeObserver(Fe);
-    Ge.observe(I), L.current = () => {
-      Oe(), j || ae();
+    je();
+    let Fe = new ResizeObserver(je);
+    Fe.observe(a), Y.current = () => {
+      C(), U || Ee();
     };
-    let Ve = (R) => {
-      We = R.matches, ce(), ae();
+    let Ue = (ve) => {
+      ce = ve.matches, Me(), Ee();
     };
-    Ee.addEventListener("change", Ve);
-    let Ue = new IntersectionObserver(
-      (R) => {
-        var n, d;
-        Q = (d = (n = R[0]) == null ? void 0 : n.isIntersecting) != null ? d : !0, Q ? ae() : ce();
+    J.addEventListener("change", Ue);
+    let Ye = new IntersectionObserver(
+      (ve) => {
+        var L, I;
+        pe = (I = (L = ve[0]) == null ? void 0 : L.isIntersecting) != null ? I : !0, pe ? Ee() : Me();
       },
       { threshold: 0.02 }
     );
-    Ue.observe(I);
-    let Xe = () => {
-      J = !document.hidden, J ? ae() : ce();
+    Ye.observe(a);
+    let ye = () => {
+      fe = !document.hidden, fe ? Ee() : Me();
     };
-    document.addEventListener("visibilitychange", Xe);
-    let pa = ra(M, () => ue(ee));
-    return ae(), () => {
-      ce(), pa(), L.current = () => {
-      }, Ue.disconnect(), Ge.disconnect(), document.removeEventListener("visibilitychange", Xe), Ee.removeEventListener("change", Ve);
+    document.addEventListener("visibilitychange", ye);
+    let Be = wa(m, () => Le(ke));
+    return Ee(), () => {
+      Me(), Be(), Y.current = () => {
+      }, Ye.disconnect(), Fe.disconnect(), document.removeEventListener("visibilitychange", ye), J.removeEventListener("change", Ue);
     };
-  }, []), (0, T.useEffect)(() => {
-    L.current();
-  }, [e, a, t, r, l, f, p, u, c, y, S.tickMin, S.tickMax, S.tickStep, X, S.colorKey]);
-  let b = w === !0 ? { label: "PHASE", value: Ae(e) } : w ? { label: w.label, value: (qe = w.value) != null ? qe : Ae(e), unit: w.unit } : null, le = se && (A != null || B != null || b != null), ke = F === !0 ? t ? [{ label: "REFERENCE", tone: "reference" }, { label: "CARRIER", tone: "carrier" }] : [{ label: "SIGNAL", tone: "signal" }, { label: "OFFSET", tone: "offset" }, { label: "CARRIER", tone: "carrier" }] : Array.isArray(F) ? F : [], ca = le || ke.length > 0, ze = !t && Math.abs(e) > a, fa = Y != null ? Y : typeof A == "string" ? `${A}: live waveform` : "Live dual-phase waveform";
-  return /* @__PURE__ */ (0, g.jsxs)(
+  }, []), (0, we.useEffect)(() => {
+    Y.current();
+  }, [e, t, r, i, p, E, n, N, T, $, z.tickMin, z.tickMax, z.tickStep, ae, z.colorKey]);
+  let l = A === !0 ? { label: "PHASE", value: la(e) } : A ? { label: A.label, value: (de = A.value) != null ? de : la(e), unit: A.unit } : null, b = Q && (K != null || F != null || l != null), d = W === !0 ? r ? [{ label: "REFERENCE", tone: "reference" }, { label: "CARRIER", tone: "carrier" }] : [{ label: "SIGNAL", tone: "signal" }, { label: "OFFSET", tone: "offset" }, { label: "CARRIER", tone: "carrier" }] : Array.isArray(W) ? W : [], w = b || d.length > 0, k = !r && Math.abs(e) > t, te = v != null ? v : typeof K == "string" ? `${K}: live waveform` : "Live dual-phase waveform";
+  return /* @__PURE__ */ (0, oe.jsxs)(
     "div",
     {
-      ref: V,
-      className: ["eu-wf", xe].filter(Boolean).join(" "),
-      "data-chrome": ca || void 0,
-      "data-alert": ze || void 0,
-      style: C(C({}, Sa(z)), ye),
+      ref: j,
+      className: ["eu-wf", ee].filter(Boolean).join(" "),
+      "data-chrome": w || void 0,
+      "data-alert": k || void 0,
+      style: Ae(Ae({}, Ka(O)), H),
       children: [
-        le && /* @__PURE__ */ (0, g.jsxs)("div", { className: "eu-wf-head", children: [
-          (A != null || B != null) && /* @__PURE__ */ (0, g.jsxs)("div", { className: "eu-wf-titles", children: [
-            A != null && /* @__PURE__ */ (0, g.jsx)("div", { className: "eu-wf-title", children: A }),
-            B != null && /* @__PURE__ */ (0, g.jsx)("div", { className: "eu-wf-sub", children: B })
+        b && /* @__PURE__ */ (0, oe.jsxs)("div", { className: "eu-wf-head", children: [
+          (K != null || F != null) && /* @__PURE__ */ (0, oe.jsxs)("div", { className: "eu-wf-titles", children: [
+            K != null && /* @__PURE__ */ (0, oe.jsx)("div", { className: "eu-wf-title", children: K }),
+            F != null && /* @__PURE__ */ (0, oe.jsx)("div", { className: "eu-wf-sub", children: F })
           ] }),
-          b && /* @__PURE__ */ (0, g.jsxs)("div", { className: "eu-wf-readout", "aria-live": "polite", children: [
-            b.label != null && /* @__PURE__ */ (0, g.jsx)("span", { className: "eu-wf-readout-lbl", children: b.label }),
-            /* @__PURE__ */ (0, g.jsxs)("span", { className: "eu-wf-readout-val", children: [
-              b.value,
-              b.unit != null && /* @__PURE__ */ (0, g.jsx)("small", { children: b.unit })
+          l && /* @__PURE__ */ (0, oe.jsxs)("div", { className: "eu-wf-readout", "aria-live": "polite", children: [
+            l.label != null && /* @__PURE__ */ (0, oe.jsx)("span", { className: "eu-wf-readout-lbl", children: l.label }),
+            /* @__PURE__ */ (0, oe.jsxs)("span", { className: "eu-wf-readout-val", children: [
+              l.value,
+              l.unit != null && /* @__PURE__ */ (0, oe.jsx)("small", { children: l.unit })
             ] })
           ] })
         ] }),
-        /* @__PURE__ */ (0, g.jsx)("div", { ref: U, className: "eu-wf-plot", style: G != null ? { height: G, flex: "none" } : void 0, children: /* @__PURE__ */ (0, g.jsx)("canvas", { ref: P, className: "eu-wf-canvas", "data-bloom": !0, role: "img", "aria-label": fa }) }),
-        ke.length > 0 && /* @__PURE__ */ (0, g.jsx)("div", { className: "eu-wf-legend", children: ke.map((D, I) => {
-          var M, o;
-          return /* @__PURE__ */ (0, g.jsxs)("span", { children: [
-            /* @__PURE__ */ (0, g.jsx)("i", { style: { background: (o = D.color) != null ? o : Ra((M = D.tone) != null ? M : "signal", we, ze) }, "aria-hidden": !0 }),
-            D.label
-          ] }, I);
+        /* @__PURE__ */ (0, oe.jsx)("div", { ref: P, className: "eu-wf-plot", style: Z != null ? { height: Z, flex: "none" } : void 0, children: /* @__PURE__ */ (0, oe.jsx)("canvas", { ref: B, className: "eu-wf-canvas", "data-bloom": !0, role: "img", "aria-label": te }) }),
+        d.length > 0 && /* @__PURE__ */ (0, oe.jsx)("div", { className: "eu-wf-legend", children: d.map((re, a) => {
+          var m, s;
+          return /* @__PURE__ */ (0, oe.jsxs)("span", { children: [
+            /* @__PURE__ */ (0, oe.jsx)("i", { style: { background: (s = re.color) != null ? s : Ja((m = re.tone) != null ? m : "signal", u, k) }, "aria-hidden": !0 }),
+            re.label
+          ] }, a);
         }) })
       ]
     }
@@ -362,144 +366,798 @@ function na({
 }
 
 // vendor/eva-ui/src/alert-flash.tsx
-var ne = require("react"), sa = require("react-dom");
-var i = require("react/jsx-runtime"), Ca = {
+var _e = require("react"), Ma = require("react-dom");
+var M = require("react/jsx-runtime"), Qa = {
   emergency: { word: "EMERGENCY", jp: "\u975E\u5E38\u4E8B\u614B", tag: "EMERGENCY", speed: 0.55, rate: 2 },
   danger: { word: "DANGER", jp: "\u5371\u967A", tag: "ALERT", speed: 0.18, rate: 2 },
   alert: { word: "ALERT", jp: "\u8B66\u5831", tag: "CAUTION", speed: 0.3, rate: 1 }
-}, Aa = 3, za = () => () => {
+}, et = 3, at = () => () => {
 };
-function la({
+function Ta({
   variant: e = "emergency",
-  open: a = !0,
-  word: t,
-  jp: r,
-  tag: l,
-  speed: f,
-  align: p = "marquee",
-  rate: u,
-  duration: s,
-  onDone: c,
-  contained: y = !1,
-  className: A,
-  style: B
+  open: t = !0,
+  word: r,
+  jp: i,
+  tag: p,
+  speed: E,
+  align: n = "marquee",
+  rate: N,
+  duration: y,
+  onDone: T,
+  contained: $ = !1,
+  className: K,
+  style: F
 }) {
-  var S;
-  let w = Ca[e], F = t != null ? t : w.word, se = r != null ? r : w.jp, z = l != null ? l : w.tag, G = Math.max(0, f != null ? f : w.speed), Y = Math.min(Aa, Math.max(0.2, u != null ? u : w.rate)), xe = (0, ne.useSyncExternalStore)(za, () => !0, () => !1);
-  if ((0, ne.useEffect)(() => {
-    if (!a || !s) return;
-    let m = window.setTimeout(() => c == null ? void 0 : c(), s);
-    return () => window.clearTimeout(m);
-  }, [a, s, c]), (0, ne.useEffect)(() => {
-    if (!a || y) return;
-    let m = document.documentElement, L = m.style.overflow;
-    m.style.overflow = "hidden";
-    let b = (le) => {
-      le.key === "Escape" && (c == null || c());
+  var z;
+  let A = Qa[e], W = r != null ? r : A.word, Q = i != null ? i : A.jp, O = p != null ? p : A.tag, Z = Math.max(0, E != null ? E : A.speed), v = Math.min(et, Math.max(0.2, N != null ? N : A.rate)), ee = (0, _e.useSyncExternalStore)(at, () => !0, () => !1);
+  if ((0, _e.useEffect)(() => {
+    if (!t || !y) return;
+    let f = window.setTimeout(() => T == null ? void 0 : T(), y);
+    return () => window.clearTimeout(f);
+  }, [t, y, T]), (0, _e.useEffect)(() => {
+    if (!t || $) return;
+    let f = document.documentElement, Y = f.style.overflow;
+    f.style.overflow = "hidden";
+    let l = (b) => {
+      b.key === "Escape" && (T == null || T());
     };
-    return window.addEventListener("keydown", b), () => {
-      m.style.overflow = L, window.removeEventListener("keydown", b);
+    return window.addEventListener("keydown", l), () => {
+      f.style.overflow = Y, window.removeEventListener("keydown", l);
     };
-  }, [a, y, c]), !a) return null;
-  let ye = C({
-    "--af-blink": `${(1 / Y).toFixed(3)}s`,
-    "--af-scroll": G > 0 ? `${(1 / G).toFixed(3)}s` : "0s"
-  }, B), V = p === "center", U = Array.from({ length: V ? 1 : 6 }, (m, L) => /* @__PURE__ */ (0, i.jsx)("span", { className: "eu-af-word", "data-bloom": "text", children: F }, L)), P = (m) => Array.from({ length: m }, (L, b) => /* @__PURE__ */ (0, i.jsx)("span", { className: "eu-af-plate", "data-bloom": "text", children: se }, b)), X = /* @__PURE__ */ (0, i.jsxs)(
+  }, [t, $, T]), !t) return null;
+  let H = Ae({
+    "--af-blink": `${(1 / v).toFixed(3)}s`,
+    "--af-scroll": Z > 0 ? `${(1 / Z).toFixed(3)}s` : "0s"
+  }, F), j = n === "center", P = Array.from({ length: j ? 1 : 6 }, (f, Y) => /* @__PURE__ */ (0, M.jsx)("span", { className: "eu-af-word", "data-bloom": "text", children: W }, Y)), B = (f) => Array.from({ length: f }, (Y, l) => /* @__PURE__ */ (0, M.jsx)("span", { className: "eu-af-plate", "data-bloom": "text", children: Q }, l)), ae = /* @__PURE__ */ (0, M.jsxs)(
     "div",
     {
-      className: ["eu-af", A].filter(Boolean).join(" "),
+      className: ["eu-af", K].filter(Boolean).join(" "),
       "data-variant": e,
-      "data-contained": y ? "" : void 0,
-      "data-bloom-cover": y ? void 0 : "",
-      "data-still": G === 0 || V ? "" : void 0,
-      "data-align": V ? "center" : void 0,
+      "data-contained": $ ? "" : void 0,
+      "data-bloom-cover": $ ? void 0 : "",
+      "data-still": Z === 0 || j ? "" : void 0,
+      "data-align": j ? "center" : void 0,
       role: "alert",
-      "aria-label": `${F} ${se}`,
-      style: ye,
+      "aria-label": `${W} ${Q}`,
+      style: H,
       children: [
-        e === "emergency" && /* @__PURE__ */ (0, i.jsxs)(i.Fragment, { children: [
-          /* @__PURE__ */ (0, i.jsxs)("div", { className: "eu-af-row eu-af-row-top", children: [
-            /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-chev eu-af-blinker", "data-dir": "up" }),
-            /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-plates eu-af-drift-r", children: P(8) })
+        e === "emergency" && /* @__PURE__ */ (0, M.jsxs)(M.Fragment, { children: [
+          /* @__PURE__ */ (0, M.jsxs)("div", { className: "eu-af-row eu-af-row-top", children: [
+            /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-chev eu-af-blinker", "data-dir": "up" }),
+            /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-plates eu-af-drift-r", children: B(8) })
           ] }),
-          /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-band", "data-bloom": !0, children: /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-track", children: U }) }),
-          /* @__PURE__ */ (0, i.jsxs)("div", { className: "eu-af-row eu-af-row-bot", children: [
-            /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-chev eu-af-blinker", "data-dir": "down" }),
-            /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-plates eu-af-drift-r", children: P(8) })
+          /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-band", "data-bloom": !0, children: /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-track", children: P }) }),
+          /* @__PURE__ */ (0, M.jsxs)("div", { className: "eu-af-row eu-af-row-bot", children: [
+            /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-chev eu-af-blinker", "data-dir": "down" }),
+            /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-plates eu-af-drift-r", children: B(8) })
           ] })
         ] }),
-        e === "danger" && /* @__PURE__ */ (0, i.jsxs)(i.Fragment, { children: [
-          /* @__PURE__ */ (0, i.jsx)("span", { className: "eu-af-tag eu-af-blinker", "data-corner": "tl", children: z }),
-          /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-plates eu-af-plates-solo", children: P(1) }),
-          /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-band", "data-bloom": !0, children: /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-blinker", children: /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-track", children: U }) }) }),
-          /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-plates eu-af-plates-solo", children: P(1) }),
-          /* @__PURE__ */ (0, i.jsx)("span", { className: "eu-af-tag eu-af-blinker", "data-corner": "br", children: z })
+        e === "danger" && /* @__PURE__ */ (0, M.jsxs)(M.Fragment, { children: [
+          /* @__PURE__ */ (0, M.jsx)("span", { className: "eu-af-tag eu-af-blinker", "data-corner": "tl", children: O }),
+          /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-plates eu-af-plates-solo", children: B(1) }),
+          /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-band", "data-bloom": !0, children: /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-blinker", children: /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-track", children: P }) }) }),
+          /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-plates eu-af-plates-solo", children: B(1) }),
+          /* @__PURE__ */ (0, M.jsx)("span", { className: "eu-af-tag eu-af-blinker", "data-corner": "br", children: O })
         ] }),
-        e === "alert" && /* @__PURE__ */ (0, i.jsxs)(i.Fragment, { children: [
-          /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-tape", "data-dir": "in", "data-bloom": !0, children: /* @__PURE__ */ (0, i.jsx)("span", { className: "eu-af-diamond", "data-bloom": !0 }) }),
-          /* @__PURE__ */ (0, i.jsxs)("div", { className: "eu-af-band", "data-bloom": !0, children: [
-            /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-fader", children: /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-track", children: U }) }),
-            /* @__PURE__ */ (0, i.jsxs)("div", { className: "eu-af-caution", "aria-hidden": !0, children: [
-              /* @__PURE__ */ (0, i.jsx)("span", { className: "eu-af-caution-bar", "data-bloom": !0 }),
-              /* @__PURE__ */ (0, i.jsx)("span", { className: "eu-af-caution-tag", "data-bloom": "text", children: z })
+        e === "alert" && /* @__PURE__ */ (0, M.jsxs)(M.Fragment, { children: [
+          /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-tape", "data-dir": "in", "data-bloom": !0, children: /* @__PURE__ */ (0, M.jsx)("span", { className: "eu-af-diamond", "data-bloom": !0 }) }),
+          /* @__PURE__ */ (0, M.jsxs)("div", { className: "eu-af-band", "data-bloom": !0, children: [
+            /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-fader", children: /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-track", children: P }) }),
+            /* @__PURE__ */ (0, M.jsxs)("div", { className: "eu-af-caution", "aria-hidden": !0, children: [
+              /* @__PURE__ */ (0, M.jsx)("span", { className: "eu-af-caution-bar", "data-bloom": !0 }),
+              /* @__PURE__ */ (0, M.jsx)("span", { className: "eu-af-caution-tag", "data-bloom": "text", children: O })
             ] })
           ] }),
-          /* @__PURE__ */ (0, i.jsx)("div", { className: "eu-af-tape", "data-dir": "in", "data-bloom": !0, children: /* @__PURE__ */ (0, i.jsx)("span", { className: "eu-af-diamond", "data-bloom": !0 }) })
+          /* @__PURE__ */ (0, M.jsx)("div", { className: "eu-af-tape", "data-dir": "in", "data-bloom": !0, children: /* @__PURE__ */ (0, M.jsx)("span", { className: "eu-af-diamond", "data-bloom": !0 }) })
         ] })
       ]
     }
   );
-  if (y) return X;
-  if (!xe) return null;
-  let we = (S = document.querySelector(".eu-shell")) != null ? S : document.body;
-  return (0, sa.createPortal)(X, we);
+  if ($) return ae;
+  if (!ee) return null;
+  let u = (z = document.querySelector(".eu-shell")) != null ? z : document.body;
+  return (0, Ma.createPortal)(ae, u);
 }
 
 // vendor/eva-ui/src/sync/stat-tile.tsx
-var x = require("react/jsx-runtime");
-function da(s) {
-  var c = s, { label: e, labelJp: a, value: t, unit: r, caption: l, tone: f = "default", className: p } = c, u = ve(c, ["label", "labelJp", "value", "unit", "caption", "tone", "className"]);
-  return /* @__PURE__ */ (0, x.jsxs)("div", be(C({}, u), { className: ["eu-sync-ro", "eu-sync-part", p].filter(Boolean).join(" "), "data-tone": f, children: [
-    e != null || a != null ? /* @__PURE__ */ (0, x.jsxs)("span", { className: "eu-sync-ro-k", children: [
+var ge = require("react/jsx-runtime");
+function Sa(y) {
+  var T = y, { label: e, labelJp: t, value: r, unit: i, caption: p, tone: E = "default", className: n } = T, N = ta(T, ["label", "labelJp", "value", "unit", "caption", "tone", "className"]);
+  return /* @__PURE__ */ (0, ge.jsxs)("div", aa(Ae({}, N), { className: ["eu-sync-ro", "eu-sync-part", n].filter(Boolean).join(" "), "data-tone": E, children: [
+    e != null || t != null ? /* @__PURE__ */ (0, ge.jsxs)("span", { className: "eu-sync-ro-k", children: [
       e,
-      a != null ? /* @__PURE__ */ (0, x.jsxs)(x.Fragment, { children: [
+      t != null ? /* @__PURE__ */ (0, ge.jsxs)(ge.Fragment, { children: [
         e != null ? " " : null,
-        /* @__PURE__ */ (0, x.jsx)("i", { children: a })
+        /* @__PURE__ */ (0, ge.jsx)("i", { children: t })
       ] }) : null
     ] }) : null,
-    t != null || r != null ? /* @__PURE__ */ (0, x.jsxs)("span", { className: "eu-sync-ro-v", "data-bloom": "text", children: [
-      t != null ? /* @__PURE__ */ (0, x.jsx)("b", { children: t }) : null,
-      r != null ? /* @__PURE__ */ (0, x.jsx)("small", { children: r }) : null
+    r != null || i != null ? /* @__PURE__ */ (0, ge.jsxs)("span", { className: "eu-sync-ro-v", "data-bloom": "text", children: [
+      r != null ? /* @__PURE__ */ (0, ge.jsx)("b", { children: r }) : null,
+      i != null ? /* @__PURE__ */ (0, ge.jsx)("small", { children: i }) : null
     ] }) : null,
-    l != null ? /* @__PURE__ */ (0, x.jsx)("span", { className: "eu-sync-ro-sub", children: l }) : null
+    p != null ? /* @__PURE__ */ (0, ge.jsx)("span", { className: "eu-sync-ro-sub", children: p }) : null
   ] }));
 }
 
 // vendor/eva-ui/src/sync/status-plate.tsx
-var O = require("react/jsx-runtime"), La = {
+var ze = require("react/jsx-runtime"), tt = {
   neutral: "STANDBY",
   ok: "NOMINAL",
   warn: "WARNING",
   alert: "ALERT"
 };
-function ua(p) {
-  var u = p, { tone: e = "neutral", label: a, labelJp: t, live: r = !0, className: l } = u, f = ve(u, ["tone", "label", "labelJp", "live", "className"]);
-  let s = a === void 0 ? La[e] : a;
-  return /* @__PURE__ */ (0, O.jsxs)(
+function Aa(n) {
+  var N = n, { tone: e = "neutral", label: t, labelJp: r, live: i = !0, className: p } = N, E = ta(N, ["tone", "label", "labelJp", "live", "className"]);
+  let y = t === void 0 ? tt[e] : t;
+  return /* @__PURE__ */ (0, ze.jsxs)(
     "div",
-    be(C({
-      role: r ? "status" : void 0,
-      "aria-live": r ? "polite" : void 0
-    }, f), {
-      className: ["eu-sync-plate", "eu-sync-part", l].filter(Boolean).join(" "),
+    aa(Ae({
+      role: i ? "status" : void 0,
+      "aria-live": i ? "polite" : void 0
+    }, E), {
+      className: ["eu-sync-plate", "eu-sync-part", p].filter(Boolean).join(" "),
       "data-tone": e,
       children: [
-        s,
-        t != null ? /* @__PURE__ */ (0, O.jsxs)(O.Fragment, { children: [
-          s != null ? " " : null,
-          /* @__PURE__ */ (0, O.jsx)("i", { children: t })
+        y,
+        r != null ? /* @__PURE__ */ (0, ze.jsxs)(ze.Fragment, { children: [
+          y != null ? " " : null,
+          /* @__PURE__ */ (0, ze.jsx)("i", { children: r })
         ] }) : null
       ]
     })
+  );
+}
+
+// vendor/eva-ui/src/area-chart.tsx
+var xe = require("react");
+var S = require("react/jsx-runtime");
+function rt(e) {
+  let t = e.length;
+  if (t < 2) return "";
+  if (t === 2) return `M${e[0][0]},${e[0][1]}L${e[1][0]},${e[1][1]}`;
+  let r = [], i = [];
+  for (let n = 0; n < t - 1; n++)
+    r.push(e[n + 1][0] - e[n][0]), i.push((e[n + 1][1] - e[n][1]) / (r[n] || 1));
+  let p = [i[0]];
+  for (let n = 1; n < t - 1; n++) p.push(i[n - 1] * i[n] <= 0 ? 0 : (i[n - 1] + i[n]) / 2);
+  p.push(i[t - 2]);
+  for (let n = 0; n < t - 1; n++) {
+    if (i[n] === 0) {
+      p[n] = 0, p[n + 1] = 0;
+      continue;
+    }
+    let N = p[n] / i[n], y = p[n + 1] / i[n], T = N * N + y * y;
+    if (T > 9) {
+      let $ = 3 / Math.sqrt(T);
+      p[n] = $ * N * i[n], p[n + 1] = $ * y * i[n];
+    }
+  }
+  let E = `M${e[0][0].toFixed(1)},${e[0][1].toFixed(1)}`;
+  for (let n = 0; n < t - 1; n++) {
+    let N = r[n] / 3;
+    E += `C${(e[n][0] + N).toFixed(1)},${(e[n][1] + p[n] * N).toFixed(1)} ${(e[n + 1][0] - N).toFixed(1)},${(e[n + 1][1] - p[n + 1] * N).toFixed(1)} ${e[n + 1][0].toFixed(1)},${e[n + 1][1].toFixed(1)}`;
+  }
+  return E;
+}
+function Ve(e, t) {
+  if (t === "natural") return rt(e);
+  if (t === "step") {
+    let r = `M${e[0][0].toFixed(1)},${e[0][1].toFixed(1)}`;
+    for (let i = 1; i < e.length; i++) {
+      let p = (e[i - 1][0] + e[i][0]) / 2;
+      r += `H${p.toFixed(1)}V${e[i][1].toFixed(1)}`;
+    }
+    return r + `H${e[e.length - 1][0].toFixed(1)}`;
+  }
+  return e.map((r, i) => `${i ? "L" : "M"}${r[0].toFixed(1)},${r[1].toFixed(1)}`).join("");
+}
+function ot(e, t, r) {
+  let i = Ve(e, r), p = Ve([...t].reverse(), r).replace(/^M/, "L");
+  return `${i}${p}Z`;
+}
+var De = (e) => {
+  if (e <= 0) return 1;
+  let t = Math.pow(10, Math.floor(Math.log10(e))), r = e / t;
+  return (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * t;
+};
+function Ra({
+  data: e,
+  xKey: t,
+  series: r,
+  curve: i = "natural",
+  stacked: p = !1,
+  expanded: E = !1,
+  axes: n = !1,
+  legend: N = !1,
+  height: y = 220,
+  title: T,
+  titleJp: $,
+  description: K,
+  footer: F,
+  footerNote: A,
+  ranges: W,
+  formatX: Q = (v) => String(v),
+  formatY: O = (v) => Math.abs(v) >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : String(Math.round(v)),
+  className: Z
+}) {
+  let v = (0, xe.useRef)(null), [ee, H] = (0, xe.useState)(560), [j, P] = (0, xe.useState)(null), [B, ae] = (0, xe.useState)(W ? W[0].points : 0);
+  (0, xe.useEffect)(() => {
+    let d = v.current;
+    if (!d) return;
+    let w = new ResizeObserver(([k]) => H(Math.max(240, Math.round(k.contentRect.width))));
+    return w.observe(d), () => w.disconnect();
+  }, []);
+  let u = (0, xe.useMemo)(() => B ? e.slice(-B) : e, [e, B]), z = p || E, f = (0, xe.useMemo)(() => {
+    let d = n ? 40 : 8, w = 8, k = 10, te = 26, V = ee, D = y, o = V - d - w, ie = D - k - te, de = u.length, re = u.map((X, R) => d + (de > 1 ? R * o / (de - 1) : o / 2)), a = u.map((X) => r.map((R) => Number(X[R.key]) || 0)), m = a.map((X) => X.reduce((R, C) => R + C, 0)), s = 0;
+    a.forEach((X, R) => {
+      s = Math.max(s, z ? m[R] : Math.max(...X));
+    });
+    let J = E ? 1 : De(s * 1.05), ce = (X) => k + ie - X / J * ie, q = r.map((X, R) => {
+      let C = [], pe = [];
+      return a.forEach((fe, U) => {
+        let ke = E ? 1 / (m[U] || 1) : 1, me = z ? fe.slice(0, R).reduce((Le, Ne) => Le + Ne, 0) * ke : 0;
+        C.push([re[U], ce(me + fe[R] * ke)]), pe.push([re[U], ce(me)]);
+      }), { top: C, base: pe };
+    }), G = Array.from({ length: 5 }, (X, R) => J * R / 4), ue = Math.max(1, Math.ceil(de / Math.max(2, Math.floor(o / 72))));
+    return { W: V, H: D, padL: d, padT: k, ih: ie, iw: o, xs: re, y: ce, ticks: G, bands: q, vals: a, tot: m, every: ue };
+  }, [u, r, ee, y, n, z, E]), Y = (d) => {
+    let w = d.currentTarget.getBoundingClientRect(), k = d.clientX - w.left, te = 0, V = 1 / 0;
+    f.xs.forEach((D, o) => {
+      let ie = Math.abs(D - k);
+      ie < V && (V = ie, te = o);
+    }), P(te);
+  }, l = j != null ? f.xs[j] : 0, b = j != null && l > f.W * 0.62;
+  return /* @__PURE__ */ (0, S.jsxs)("div", { className: ["eu-ac", Z].filter(Boolean).join(" "), children: [
+    (T || W) && /* @__PURE__ */ (0, S.jsxs)("div", { className: "eu-ac-head", children: [
+      /* @__PURE__ */ (0, S.jsxs)("div", { className: "eu-ac-titles", children: [
+        T && /* @__PURE__ */ (0, S.jsxs)("div", { className: "eu-ac-title", children: [
+          T,
+          $ && /* @__PURE__ */ (0, S.jsx)("span", { className: "eu-ac-jp", children: $ })
+        ] }),
+        K && /* @__PURE__ */ (0, S.jsx)("div", { className: "eu-ac-desc", children: K })
+      ] }),
+      W && /* @__PURE__ */ (0, S.jsx)("div", { className: "eu-ac-ranges", role: "group", "aria-label": "Range", children: W.map((d) => /* @__PURE__ */ (0, S.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "eu-ac-range",
+          "aria-pressed": B === d.points,
+          onClick: () => ae(d.points),
+          children: d.label
+        },
+        d.label
+      )) })
+    ] }),
+    /* @__PURE__ */ (0, S.jsxs)("div", { className: "eu-ac-plot", ref: v, children: [
+      /* @__PURE__ */ (0, S.jsxs)(
+        "svg",
+        {
+          width: f.W,
+          height: f.H,
+          viewBox: `0 0 ${f.W} ${f.H}`,
+          "data-bloom": !0,
+          onPointerMove: Y,
+          onPointerLeave: () => P(null),
+          role: "img",
+          "aria-label": T != null ? T : "Area chart",
+          children: [
+            f.ticks.map((d, w) => /* @__PURE__ */ (0, S.jsx)("line", { className: "eu-ac-grid", x1: f.padL, x2: f.W - 8, y1: f.y(d), y2: f.y(d) }, w)),
+            n && f.ticks.map((d, w) => /* @__PURE__ */ (0, S.jsx)("text", { className: "eu-ac-tick", x: f.padL - 8, y: f.y(d), textAnchor: "end", dominantBaseline: "central", children: E ? `${Math.round(d * 100)}%` : O(d) }, w)),
+            u.map(
+              (d, w) => w % f.every === 0 ? /* @__PURE__ */ (0, S.jsx)("text", { className: "eu-ac-tick", x: f.xs[w], y: f.H - 8, textAnchor: w === 0 ? "start" : "middle", children: Q(d[t]) }, w) : null
+            ),
+            f.bands.map((d, w) => {
+              var k;
+              return /* @__PURE__ */ (0, S.jsxs)("g", { className: "eu-ac-series", "data-tone": (k = r[w].tone) != null ? k : ["amber", "blue", "red", "mint"][w % 4], children: [
+                /* @__PURE__ */ (0, S.jsx)("path", { className: "eu-ac-area", d: ot(d.top, d.base, i) }),
+                /* @__PURE__ */ (0, S.jsx)("path", { className: "eu-ac-line", d: Ve(d.top, i) })
+              ] }, r[w].key);
+            }),
+            j != null && /* @__PURE__ */ (0, S.jsxs)("g", { className: "eu-ac-cursor", children: [
+              /* @__PURE__ */ (0, S.jsx)("line", { x1: l, x2: l, y1: f.padT, y2: f.padT + f.ih }),
+              f.bands.map((d, w) => {
+                var k;
+                return /* @__PURE__ */ (0, S.jsx)("circle", { cx: l, cy: d.top[j][1], r: 3.5, "data-tone": (k = r[w].tone) != null ? k : ["amber", "blue", "red", "mint"][w % 4] }, w);
+              })
+            ] })
+          ]
+        }
+      ),
+      j != null && /* @__PURE__ */ (0, S.jsxs)(
+        "div",
+        {
+          className: "eu-ac-tip",
+          style: b ? { right: f.W - l + 12 } : { left: l + 12 },
+          children: [
+            /* @__PURE__ */ (0, S.jsx)("div", { className: "eu-ac-tip-x", children: Q(u[j][t]) }),
+            r.map((d, w) => {
+              var k;
+              return /* @__PURE__ */ (0, S.jsxs)("div", { className: "eu-ac-tip-row", "data-tone": (k = d.tone) != null ? k : ["amber", "blue", "red", "mint"][w % 4], children: [
+                /* @__PURE__ */ (0, S.jsx)("i", {}),
+                /* @__PURE__ */ (0, S.jsx)("span", { children: d.label }),
+                /* @__PURE__ */ (0, S.jsx)("b", { children: E ? `${Math.round(f.vals[j][w] / (f.tot[j] || 1) * 100)}%` : O(f.vals[j][w]) })
+              ] }, d.key);
+            })
+          ]
+        }
+      )
+    ] }),
+    N && /* @__PURE__ */ (0, S.jsx)("div", { className: "eu-ac-legend", children: r.map((d, w) => {
+      var k;
+      return /* @__PURE__ */ (0, S.jsxs)("span", { "data-tone": (k = d.tone) != null ? k : ["amber", "blue", "red", "mint"][w % 4], children: [
+        /* @__PURE__ */ (0, S.jsx)("i", {}),
+        d.label
+      ] }, d.key);
+    }) }),
+    (F || A) && /* @__PURE__ */ (0, S.jsxs)("div", { className: "eu-ac-foot", children: [
+      F && /* @__PURE__ */ (0, S.jsx)("div", { className: "eu-ac-foot-main", children: F }),
+      A && /* @__PURE__ */ (0, S.jsx)("div", { className: "eu-ac-foot-note", children: A })
+    ] })
+  ] });
+}
+
+// vendor/eva-ui/src/line-chart.tsx
+var Re = require("react");
+var x = require("react/jsx-runtime"), La = ["amber", "mint", "blue", "red"], ra = (e, t) => {
+  var r;
+  return (r = e.tone) != null ? r : La[t % La.length];
+};
+function Ca({
+  data: e,
+  xKey: t,
+  series: r,
+  curve: i = "natural",
+  limit: p,
+  alarm: E = ["NEAR LIMIT", "DANGER"],
+  status: n,
+  ticks: N = 6,
+  max: y,
+  dots: T = !1,
+  legend: $ = !1,
+  height: K = 260,
+  title: F,
+  titleJp: A,
+  description: W,
+  footer: Q,
+  footerNote: O,
+  formatX: Z = (H) => String(H),
+  formatY: v = (H) => Math.abs(H) >= 1e3 ? `${(H / 1e3).toFixed(1)}k` : Number.isInteger(H) ? String(H) : H.toFixed(1),
+  className: ee
+}) {
+  let H = (0, Re.useRef)(null), [j, P] = (0, Re.useState)(560), [B, ae] = (0, Re.useState)(null);
+  (0, Re.useEffect)(() => {
+    let l = H.current;
+    if (!l) return;
+    let b = new ResizeObserver(([d]) => P(Math.max(240, Math.round(d.contentRect.width))));
+    return b.observe(l), () => b.disconnect();
+  }, []);
+  let u = (0, Re.useMemo)(() => {
+    let k = j, te = K, V = k - 46 - 10, D = te - 10 - 26, o = 10 + D, ie = e.length, de = e.map((R, C) => 46 + (ie > 1 ? C * V / (ie - 1) : V / 2)), re = e.map((R) => r.map((C) => Number(R[C.key]) || 0)), a = y != null ? y : De(Math.max(1, p != null ? p : 0, ...re.flat()) * 1.05), m = (R) => o - Math.min(R, a) / a * D, s = r.map((R, C) => re.map((pe, fe) => [de[fe], m(pe[C])])), J = Array.from({ length: N + 1 }, (R, C) => a * C / N), ce = Array.from({ length: N * 4 + 1 }, (R, C) => o - C * D / (N * 4)), q = Array.from({ length: 5 }, (R, C) => 46 + C * V / 4), G = Array.from({ length: 8 }, (R, C) => 46 + (C + 0.5) * V / 8), ue = Math.max(1, Math.ceil(ie / Math.max(2, Math.floor(V / 64)))), X = p != null && re.some((R) => R.some((C) => C >= p));
+    return { W: k, H: te, padL: 46, padT: 10, iw: V, ih: D, base: o, xs: de, y: m, lines: s, yTicks: J, minor: ce, cols: q, crossX: G, every: ue, vals: re, tripped: X };
+  }, [e, r, j, K, p, N, y]), z = (l) => {
+    let b = l.currentTarget.getBoundingClientRect(), d = l.clientX - b.left, w = 0, k = 1 / 0;
+    u.xs.forEach((te, V) => {
+      let D = Math.abs(te - d);
+      D < k && (k = D, w = V);
+    }), ae(w);
+  }, f = B != null ? u.xs[B] : 0, Y = B != null && f > u.W * 0.62;
+  return /* @__PURE__ */ (0, x.jsxs)("div", { className: ["eu-ac eu-lc", ee].filter(Boolean).join(" "), children: [
+    (F || n) && /* @__PURE__ */ (0, x.jsxs)("div", { className: "eu-ac-head", children: [
+      /* @__PURE__ */ (0, x.jsxs)("div", { className: "eu-ac-titles", children: [
+        F && /* @__PURE__ */ (0, x.jsxs)("div", { className: "eu-ac-title", children: [
+          F,
+          A && /* @__PURE__ */ (0, x.jsx)("span", { className: "eu-ac-jp", children: A })
+        ] }),
+        W && /* @__PURE__ */ (0, x.jsx)("div", { className: "eu-ac-desc", children: W })
+      ] }),
+      n && n.length > 0 && /* @__PURE__ */ (0, x.jsx)("ul", { className: "eu-chart-status", "aria-label": "Status", children: n.map((l, b) => {
+        var d;
+        return /* @__PURE__ */ (0, x.jsxs)("li", { "data-tone": (d = l.tone) != null ? d : "amber", style: { "--i": b }, children: [
+          /* @__PURE__ */ (0, x.jsx)("span", { children: l.label }),
+          /* @__PURE__ */ (0, x.jsx)("b", { children: l.value })
+        ] }, l.label);
+      }) })
+    ] }),
+    /* @__PURE__ */ (0, x.jsxs)("div", { className: "eu-ac-plot", ref: H, children: [
+      /* @__PURE__ */ (0, x.jsxs)(
+        "svg",
+        {
+          width: u.W,
+          height: u.H,
+          viewBox: `0 0 ${u.W} ${u.H}`,
+          "data-bloom": !0,
+          onPointerMove: z,
+          onPointerLeave: () => ae(null),
+          role: "img",
+          "aria-label": F != null ? F : "Line chart",
+          children: [
+            u.yTicks.map((l, b) => /* @__PURE__ */ (0, x.jsx)("line", { className: "eu-ac-grid eu-lc-row", x1: u.padL, x2: u.W - 10, y1: u.y(l), y2: u.y(l) }, b)),
+            /* @__PURE__ */ (0, x.jsx)("g", { className: "eu-lc-cols", children: u.cols.map((l) => /* @__PURE__ */ (0, x.jsx)("line", { x1: l, x2: l, y1: u.padT - 6, y2: u.base }, l)) }),
+            /* @__PURE__ */ (0, x.jsx)("g", { className: "eu-lc-cross", children: u.crossX.map(
+              (l) => u.yTicks.slice(1).map((b) => {
+                let d = u.y(b);
+                return /* @__PURE__ */ (0, x.jsx)("path", { d: `M${l - 4},${d}H${l + 4}M${l},${d - 4}V${d + 4}` }, `${l}-${b}`);
+              })
+            ) }),
+            /* @__PURE__ */ (0, x.jsxs)("g", { className: "eu-lc-ruler", children: [
+              /* @__PURE__ */ (0, x.jsx)("line", { className: "eu-lc-ruler-spine", x1: u.padL - 8, x2: u.padL - 8, y1: u.padT - 6, y2: u.base }),
+              u.minor.map((l, b) => /* @__PURE__ */ (0, x.jsx)("line", { className: "eu-lc-ruler-tick", x1: u.padL - 12, x2: u.padL - 8, y1: l, y2: l }, b))
+            ] }),
+            u.yTicks.map((l, b) => /* @__PURE__ */ (0, x.jsx)("text", { className: "eu-ac-tick eu-lc-ylabel", x: u.padL - 14, y: u.y(l), textAnchor: "end", dominantBaseline: "central", children: v(l) }, b)),
+            /* @__PURE__ */ (0, x.jsx)("line", { className: "eu-lc-floor", x1: u.padL - 8, x2: u.W - 10, y1: u.base, y2: u.base }),
+            e.map(
+              (l, b) => b % u.every === 0 ? /* @__PURE__ */ (0, x.jsx)("text", { className: "eu-ac-tick eu-lc-xlabel", x: u.xs[b], y: u.H - 6, textAnchor: b === 0 ? "start" : "middle", children: Z(l[t]) }, b) : null
+            ),
+            p != null && /* @__PURE__ */ (0, x.jsx)("line", { className: "eu-lc-limit", x1: u.padL, x2: u.W - 10, y1: u.y(p), y2: u.y(p) }),
+            u.lines.map((l, b) => /* @__PURE__ */ (0, x.jsxs)("g", { className: "eu-ac-series", "data-tone": ra(r[b], b), children: [
+              /* @__PURE__ */ (0, x.jsx)("path", { className: "eu-lc-line", d: Ve(l, i), pathLength: 1, style: { "--k": b } }),
+              T && l.map(([d, w], k) => /* @__PURE__ */ (0, x.jsx)("circle", { className: "eu-lc-dot", cx: d, cy: w, r: 3 }, k))
+            ] }, r[b].key)),
+            B != null && /* @__PURE__ */ (0, x.jsxs)("g", { className: "eu-ac-cursor", children: [
+              /* @__PURE__ */ (0, x.jsx)("line", { x1: f, x2: f, y1: u.padT, y2: u.base }),
+              u.lines.map((l, b) => /* @__PURE__ */ (0, x.jsx)("circle", { cx: f, cy: l[B][1], r: 3.5, "data-tone": ra(r[b], b) }, b))
+            ] })
+          ]
+        }
+      ),
+      /* @__PURE__ */ (0, x.jsx)("div", { className: "eu-lc-alarm", "aria-live": "polite", children: u.tripped && E.map((l) => /* @__PURE__ */ (0, x.jsx)("span", { children: l }, l)) }),
+      B != null && /* @__PURE__ */ (0, x.jsxs)("div", { className: "eu-ac-tip", style: Y ? { right: u.W - f + 12 } : { left: f + 12 }, children: [
+        /* @__PURE__ */ (0, x.jsx)("div", { className: "eu-ac-tip-x", children: Z(e[B][t]) }),
+        r.map((l, b) => /* @__PURE__ */ (0, x.jsxs)("div", { className: "eu-ac-tip-row", "data-tone": ra(l, b), children: [
+          /* @__PURE__ */ (0, x.jsx)("i", {}),
+          /* @__PURE__ */ (0, x.jsx)("span", { children: l.label }),
+          /* @__PURE__ */ (0, x.jsx)("b", { children: v(u.vals[B][b]) })
+        ] }, l.key))
+      ] })
+    ] }),
+    $ && /* @__PURE__ */ (0, x.jsx)("div", { className: "eu-ac-legend", children: r.map((l, b) => /* @__PURE__ */ (0, x.jsxs)("span", { "data-tone": ra(l, b), children: [
+      /* @__PURE__ */ (0, x.jsx)("i", {}),
+      l.label
+    ] }, l.key)) }),
+    (Q || O) && /* @__PURE__ */ (0, x.jsxs)("div", { className: "eu-ac-foot", children: [
+      Q && /* @__PURE__ */ (0, x.jsx)("div", { className: "eu-ac-foot-main", children: Q }),
+      O && /* @__PURE__ */ (0, x.jsx)("div", { className: "eu-ac-foot-note", children: O })
+    ] })
+  ] });
+}
+
+// vendor/eva-ui/src/bar-chart.tsx
+var ne = require("react");
+var c = require("react/jsx-runtime"), Pa = ["mint", "blue", "amber", "red"], ua = 150, nt = 150, za = 40, it = 83, ja = { phase: "rest", t: 0, tick: 0 }, st = (e, t) => {
+  if (!t) return 0.5;
+  let r = Math.sin(e * 12.9898 + t * 78.233) * 43758.5453;
+  return r - Math.floor(r);
+}, lt = ["mint", "blue", "amber", "red", "grey"], oa = (e, t) => {
+  var r;
+  return (r = e.tone) != null ? r : Pa[t % Pa.length];
+};
+function Ba({
+  data: e,
+  xKey: t,
+  series: r,
+  highlight: i = [],
+  warn: p,
+  alert: E,
+  spike: n,
+  spikeScale: N = 2.8,
+  status: y,
+  tags: T,
+  axes: $ = !1,
+  legend: K = !1,
+  height: F = 240,
+  title: A,
+  titleJp: W,
+  description: Q,
+  footer: O,
+  footerNote: Z,
+  ranges: v,
+  formatX: ee = (P) => String(P),
+  formatY: H = (P) => Math.abs(P) >= 1e3 ? `${(P / 1e3).toFixed(1)}k` : String(Math.round(P)),
+  className: j
+}) {
+  let P = (0, ne.useId)().replace(/:/g, ""), B = (0, ne.useRef)(null), [ae, u] = (0, ne.useState)(560), [z, f] = (0, ne.useState)(null), [Y, l] = (0, ne.useState)(v ? v[0].points : 0);
+  (0, ne.useEffect)(() => {
+    let a = B.current;
+    if (!a) return;
+    let m = new ResizeObserver(([s]) => u(Math.max(240, Math.round(s.contentRect.width))));
+    return m.observe(a), () => m.disconnect();
+  }, []);
+  let b = (0, ne.useMemo)(() => Y ? e.slice(-Y) : e, [e, Y]), d = b.length, w = Math.min(26, nt / Math.max(1, d - 1)), [k, te] = (0, ne.useState)(ja);
+  (0, ne.useEffect)(() => {
+    let a = 0, m = 0;
+    if (!n)
+      return a = requestAnimationFrame(() => te(ja)), () => cancelAnimationFrame(a);
+    let s = () => {
+      te({ phase: "live", t: 1 / 0, tick: 0 });
+      let G = 0;
+      m = window.setInterval(() => te({ phase: "live", t: 1 / 0, tick: ++G }), it);
+    };
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      return a = requestAnimationFrame(() => te({ phase: "live", t: 1 / 0, tick: 0 })), () => cancelAnimationFrame(a);
+    let J = performance.now(), ce = (d - 1) * w + ua + za, q = () => {
+      let G = performance.now() - J;
+      if (G >= ce) return s();
+      te({ phase: "rise", t: G, tick: 0 }), a = requestAnimationFrame(q);
+    };
+    return a = requestAnimationFrame(q), () => {
+      cancelAnimationFrame(a), window.clearInterval(m);
+    };
+  }, [n, d, w]);
+  let V = e.length - b.length, D = (0, ne.useMemo)(() => new Set(i.map((a) => a - V)), [i, V]), o = (0, ne.useMemo)(() => {
+    let a = $ ? 40 : 6, m = 6, s = 6, J = 40, ce = ae, q = F, G = ce - a - m, ue = q - s - J, X = s + ue, R = b.length, C = G / Math.max(1, R), pe = b.map((h) => r.map((g) => Number(h[g.key]) || 0)), fe = (h) => h.reduce((g, _) => g + _, 0), U = pe.map(fe), me = n !== void 0 ? Math.max(1, ...U) * Math.max(1.2, N) : De(Math.max(1, ...U) * 1.08), Le = (h) => 0.94 + h * 37 % 11 / 80, Ne = U.map((h, g) => Le(g) * me), Xe = (h) => k.phase === "live" ? 1 : k.phase === "rise" ? Math.min(1, Math.max(0, (k.t - h * w) / ua)) : 0, Ee = U.map((h, g) => !n || k.phase === "rest" ? h : k.phase === "rise" ? h + (Ne[g] - h) * Xe(g) : Ne[g] * (1 + (st(g, k.tick) - 0.5) * 0.07)), Me = pe.map(
+      (h, g) => Ee[g] === U[g] ? h : h.map((_) => U[g] ? _ * Ee[g] / U[g] : Ee[g] / h.length)
+    ), je = Me.map(fe), Fe = n && k.phase === "live" ? Ne : je, Ue = (h) => E != null && Fe[h] >= E ? "alert" : p != null && Fe[h] >= p ? "warn" : void 0, Ye = (h) => {
+      let g = k.t - (h * w + ua);
+      return !!n && k.phase === "rise" && g >= 0 && g < za;
+    }, ye = (h) => X - h / me * ue, Be = (h) => a + h * C, ve = Me.map((h, g) => {
+      let _ = 0;
+      return h.map((le) => {
+        let Je = { x: Be(g) + C * 0.16, w: C * 0.68, y: ye(_ + le), h: ye(_) - ye(_ + le) };
+        return _ += le, Je;
+      });
+    }), L = Me.flatMap((h, g) => {
+      if (D.has(g)) return [];
+      let _ = 0;
+      return h.map((le, Je) => {
+        let Se = { i: g, k: Je, x: Be(g) - 0.3, w: C + 0.6, y: ye(_ + le), h: ye(_) - ye(_ + le) };
+        return _ += le, Se;
+      });
+    }), I = 15, Ie = [...D].filter((h) => h >= 0 && h < R).map((h) => {
+      let g = Math.max(1, Math.round(je[h] / me * (ue / I)));
+      return {
+        i: h,
+        pills: Array.from({ length: g }, (_, le) => ({
+          x: Be(h) + C * 0.06,
+          w: C * 0.88,
+          y: X - (le + 1) * I + 2,
+          h: I - 4
+        }))
+      };
+    }), Te = Array.from({ length: Math.floor(G / 9) }, (h, g) => ({
+      x: a + 4 + g * 9,
+      major: g % 6 === 0,
+      skip: g % 12 === 11
+    })), $e = Array.from({ length: Math.floor(G / 6) + 1 }, (h, g) => ({
+      x: a + g * 6,
+      major: g % 5 === 0
+    })), We = Array.from({ length: Math.ceil(G / 36) + 2 }, (h, g) => a + g * 36), Ke = Array.from({ length: 5 }, (h, g) => me * g / 4), Ze = Math.max(1, Math.ceil(R / Math.max(2, Math.floor(G / 56)))), Ce = je.map((h, g) => g).filter(Ye), se = Ce.length > 0;
+    return { W: ce, H: q, padL: a, padT: s, iw: G, ih: ue, base: X, band: C, x0: Be, y: ye, bars: ve, plate: L, level: Ue, impacts: Ce, ceilingHit: se, caps: Ie, topTicks: Te, axisTicks: $e, guides: We, yTicks: Ke, every: Ze, vals: Me, n: R };
+  }, [b, r, ae, F, $, D, p, E, n, N, k, w]), ie = (a) => {
+    let m = a.currentTarget.getBoundingClientRect(), s = Math.floor((a.clientX - m.left - o.padL) / o.band);
+    f(s >= 0 && s < o.n ? s : null);
+  }, de = z != null ? o.x0(z) + o.band / 2 : 0, re = z != null && de > o.W * 0.62;
+  return /* @__PURE__ */ (0, c.jsxs)("div", { className: ["eu-ac eu-bc", j].filter(Boolean).join(" "), "data-spike": n ? "" : void 0, children: [
+    (A || v || y) && /* @__PURE__ */ (0, c.jsxs)("div", { className: "eu-ac-head", children: [
+      /* @__PURE__ */ (0, c.jsxs)("div", { className: "eu-ac-titles", children: [
+        A && /* @__PURE__ */ (0, c.jsxs)("div", { className: "eu-ac-title", children: [
+          A,
+          W && /* @__PURE__ */ (0, c.jsx)("span", { className: "eu-ac-jp", children: W })
+        ] }),
+        Q && /* @__PURE__ */ (0, c.jsx)("div", { className: "eu-ac-desc", children: Q })
+      ] }),
+      y && y.length > 0 && /* @__PURE__ */ (0, c.jsx)("ul", { className: "eu-chart-status", "aria-label": "Status", children: y.map((a, m) => {
+        var s;
+        return /* @__PURE__ */ (0, c.jsxs)("li", { "data-tone": (s = a.tone) != null ? s : "amber", style: { "--i": m }, children: [
+          /* @__PURE__ */ (0, c.jsx)("span", { children: a.label }),
+          /* @__PURE__ */ (0, c.jsx)("b", { children: a.value })
+        ] }, a.label);
+      }) }),
+      v && /* @__PURE__ */ (0, c.jsx)("div", { className: "eu-ac-ranges", role: "group", "aria-label": "Range", children: v.map((a) => /* @__PURE__ */ (0, c.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "eu-ac-range",
+          "aria-pressed": Y === a.points,
+          onClick: () => l(a.points),
+          children: a.label
+        },
+        a.label
+      )) })
+    ] }),
+    /* @__PURE__ */ (0, c.jsxs)("div", { className: "eu-ac-plot", ref: B, children: [
+      /* @__PURE__ */ (0, c.jsxs)(
+        "svg",
+        {
+          width: o.W,
+          height: o.H,
+          viewBox: `0 0 ${o.W} ${o.H}`,
+          "data-bloom": !0,
+          onPointerMove: ie,
+          onPointerLeave: () => f(null),
+          role: "img",
+          "aria-label": A != null ? A : "Bar chart",
+          children: [
+            /* @__PURE__ */ (0, c.jsxs)("defs", { children: [
+              /* @__PURE__ */ (0, c.jsx)("clipPath", { id: `${P}-clip`, children: /* @__PURE__ */ (0, c.jsx)("rect", { x: o.padL, y: 0, width: o.iw, height: o.base }) }),
+              lt.map((a) => /* @__PURE__ */ (0, c.jsxs)("linearGradient", { id: `${P}-${a}`, x1: "0", y1: "0", x2: "0", y2: "1", children: [
+                /* @__PURE__ */ (0, c.jsx)("stop", { offset: "0", className: "eu-bc-stop-top", "data-tone": a }),
+                /* @__PURE__ */ (0, c.jsx)("stop", { offset: "1", className: "eu-bc-stop-low", "data-tone": a })
+              ] }, a))
+            ] }),
+            o.yTicks.map((a, m) => /* @__PURE__ */ (0, c.jsx)("line", { className: "eu-ac-grid", x1: o.padL, x2: o.W - 6, y1: o.y(a), y2: o.y(a) }, m)),
+            $ && o.yTicks.map((a, m) => /* @__PURE__ */ (0, c.jsx)("text", { className: "eu-ac-tick", x: o.padL - 8, y: o.y(a), textAnchor: "end", dominantBaseline: "central", children: H(a) }, m)),
+            z != null && /* @__PURE__ */ (0, c.jsx)("rect", { className: "eu-bc-hover", x: o.x0(z), y: o.padT, width: o.band, height: o.ih }),
+            /* @__PURE__ */ (0, c.jsxs)("g", { className: "eu-bc-bars", children: [
+              o.bars.map(
+                (a, m) => a.map((s, J) => /* @__PURE__ */ (0, c.jsx)(
+                  "rect",
+                  {
+                    className: "eu-bc-bar",
+                    "data-tone": D.has(m) ? "amber" : oa(r[J], J),
+                    "data-level": o.level(m),
+                    "data-top": J === a.length - 1 ? "" : void 0,
+                    x: s.x,
+                    width: s.w,
+                    rx: J === a.length - 1 ? 4 : 0,
+                    style: { y: s.y, height: Math.max(0, s.h), "--i": m }
+                  },
+                  `${m}-${J}`
+                ))
+              ),
+              o.impacts.map((a) => /* @__PURE__ */ (0, c.jsx)("rect", { className: "eu-bc-impact", x: o.bars[a][0].x, width: o.bars[a][0].w, y: 0, height: o.padT + o.ih * 0.08 }, `hit-${a}`))
+            ] }),
+            /* @__PURE__ */ (0, c.jsx)("g", { className: "eu-bc-plate", clipPath: `url(#${P}-clip)`, children: /* @__PURE__ */ (0, c.jsxs)("g", { children: [
+              /* @__PURE__ */ (0, c.jsx)("g", { className: "eu-bc-guides", children: o.guides.map((a) => /* @__PURE__ */ (0, c.jsx)("line", { x1: a, x2: a, y1: o.padT + 16, y2: o.base }, a)) }),
+              /* @__PURE__ */ (0, c.jsx)("g", { className: "eu-bc-ruler", children: o.topTicks.map(
+                (a) => a.skip ? null : /* @__PURE__ */ (0, c.jsx)("line", { "data-major": a.major ? "" : void 0, x1: a.x, x2: a.x, y1: o.padT, y2: o.padT + (a.major ? 11 : 8) }, a.x)
+              ) }),
+              /* @__PURE__ */ (0, c.jsx)("g", { className: "eu-bc-rise", children: o.plate.map((a) => {
+                let m = o.level(a.i), s = m === "alert" ? "red" : m === "warn" ? "amber" : oa(r[a.k], a.k);
+                return /* @__PURE__ */ (0, c.jsx)(
+                  "rect",
+                  {
+                    className: "eu-bc-step",
+                    "data-level": m,
+                    x: a.x,
+                    width: a.w,
+                    fill: `url(#${P}-${s})`,
+                    style: { y: a.y, height: Math.max(0, a.h), "--i": a.i }
+                  },
+                  `${a.i}-${a.k}`
+                );
+              }) }),
+              o.impacts.map((a) => /* @__PURE__ */ (0, c.jsx)("rect", { className: "eu-bc-impact", x: o.x0(a) - 0.3, width: o.band + 0.6, y: 0, height: o.padT + o.ih * 0.08 }, `hit-${a}`)),
+              /* @__PURE__ */ (0, c.jsx)("g", { className: "eu-bc-caps", children: o.caps.map(
+                (a) => a.pills.map((m, s) => /* @__PURE__ */ (0, c.jsx)(
+                  "rect",
+                  {
+                    className: "eu-bc-cap",
+                    x: m.x,
+                    y: m.y,
+                    width: m.w,
+                    height: m.h,
+                    rx: m.h / 2,
+                    style: { "--j": s }
+                  },
+                  `${a.i}-${s}`
+                ))
+              ) })
+            ] }) }),
+            n !== void 0 && /* @__PURE__ */ (0, c.jsx)(
+              "line",
+              {
+                className: "eu-bc-ceiling",
+                "data-hit": o.ceilingHit ? "" : void 0,
+                x1: o.padL,
+                x2: o.padL + o.iw,
+                y1: o.padT,
+                y2: o.padT
+              }
+            ),
+            /* @__PURE__ */ (0, c.jsxs)("g", { className: "eu-bc-axis", children: [
+              /* @__PURE__ */ (0, c.jsx)("line", { className: "eu-bc-axis-line", x1: o.padL, x2: o.padL + o.iw, y1: o.base + 1, y2: o.base + 1 }),
+              /* @__PURE__ */ (0, c.jsx)("line", { className: "eu-bc-axis-line2", x1: o.padL, x2: o.padL + o.iw, y1: o.base + 12, y2: o.base + 12 }),
+              o.axisTicks.map((a) => /* @__PURE__ */ (0, c.jsx)(
+                "line",
+                {
+                  className: "eu-bc-axis-tick",
+                  "data-major": a.major ? "" : void 0,
+                  x1: a.x,
+                  x2: a.x,
+                  y1: o.base + (a.major ? 2 : 5),
+                  y2: o.base + (a.major ? 12 : 9)
+                },
+                a.x
+              ))
+            ] }),
+            b.map(
+              (a, m) => m % o.every === 0 ? /* @__PURE__ */ (0, c.jsx)("text", { className: "eu-ac-tick eu-bc-xlabel", x: o.x0(m) + o.band / 2, y: o.H - 8, textAnchor: "middle", children: ee(a[t]) }, m) : null
+            )
+          ]
+        },
+        Y
+      ),
+      z != null && /* @__PURE__ */ (0, c.jsxs)("div", { className: "eu-ac-tip", style: re ? { right: o.W - de + 12 } : { left: de + 12 }, children: [
+        /* @__PURE__ */ (0, c.jsx)("div", { className: "eu-ac-tip-x", children: ee(b[z][t]) }),
+        r.map((a, m) => /* @__PURE__ */ (0, c.jsxs)("div", { className: "eu-ac-tip-row", "data-tone": oa(a, m), children: [
+          /* @__PURE__ */ (0, c.jsx)("i", {}),
+          /* @__PURE__ */ (0, c.jsx)("span", { children: a.label }),
+          /* @__PURE__ */ (0, c.jsx)("b", { children: H(o.vals[z][m]) })
+        ] }, a.key))
+      ] })
+    ] }),
+    T && T.length > 0 && /* @__PURE__ */ (0, c.jsx)("ul", { className: "eu-chart-tags", children: T.map((a) => /* @__PURE__ */ (0, c.jsx)("li", { children: a }, a)) }),
+    K && /* @__PURE__ */ (0, c.jsx)("div", { className: "eu-ac-legend", children: r.map((a, m) => /* @__PURE__ */ (0, c.jsxs)("span", { "data-tone": oa(a, m), children: [
+      /* @__PURE__ */ (0, c.jsx)("i", {}),
+      a.label
+    ] }, a.key)) }),
+    (O || Z) && /* @__PURE__ */ (0, c.jsxs)("div", { className: "eu-ac-foot", children: [
+      O && /* @__PURE__ */ (0, c.jsx)("div", { className: "eu-ac-foot-main", children: O }),
+      Z && /* @__PURE__ */ (0, c.jsx)("div", { className: "eu-ac-foot-note", children: Z })
+    ] })
+  ] });
+}
+
+// vendor/eva-ui/src/progress.ts
+var Ia = (...e) => e.filter(Boolean).join(" ");
+
+// vendor/eva-ui/src/level-bars.tsx
+var be = require("react/jsx-runtime"), da = (e) => Math.min(1, Math.max(0, e)), ca = (e) => typeof e == "string" || typeof e == "number" ? String(e) : void 0;
+function $a({
+  columns: e,
+  segments: t = 8,
+  max: r = 100,
+  threshold: i,
+  thresholdLine: p = !0,
+  thresholdLabel: E,
+  label: n,
+  labels: N = !0,
+  box: y = !1,
+  className: T,
+  style: $,
+  "aria-label": K
+}) {
+  var Z;
+  let F = Math.max(1, Math.round(t)), A = i === void 0 ? void 0 : da(i / (r || 1)), W = n != null && n !== !1, Q = E != null && E !== !1, O = N && e.some((v) => v.label !== void 0 && v.label !== null);
+  return /* @__PURE__ */ (0, be.jsxs)(
+    "div",
+    {
+      role: "group",
+      "aria-label": (Z = ca(n)) != null ? Z : K,
+      className: Ia("eu-mtr eu-mtr-lb", y && "eu-life-box eu-mtr-box", T),
+      style: $,
+      children: [
+        W || Q ? /* @__PURE__ */ (0, be.jsxs)("div", { className: "eu-life-head", "aria-hidden": ca(n) ? !0 : void 0, children: [
+          /* @__PURE__ */ (0, be.jsx)("span", { children: W ? n : null }),
+          Q ? /* @__PURE__ */ (0, be.jsx)("span", { className: "eu-txt-alert", children: E }) : null
+        ] }) : null,
+        /* @__PURE__ */ (0, be.jsxs)("div", { className: "eu-mtr-lb-plot", children: [
+          A !== void 0 && p ? /* @__PURE__ */ (0, be.jsx)("div", { className: "eu-safety-line", style: { bottom: `${(A * 100).toFixed(3)}%` }, "aria-hidden": !0 }) : null,
+          e.map((v) => {
+            var z, f;
+            let ee = (z = v.max) != null ? z : r, H = da(v.value / (ee || 1)), j = v.value <= 0 ? 0 : Math.max(1, Math.round(H * F)), P = A !== void 0 && H < A, B = v.tone === "red" || v.tone === void 0 && P, ae = v.tone === "amber" || v.tone === "grey" ? v.tone : void 0, u = `${Math.round(H * 100)}%`;
+            return /* @__PURE__ */ (0, be.jsx)(
+              "div",
+              {
+                role: "meter",
+                "aria-label": (f = ca(v.label)) != null ? f : v.key,
+                "aria-valuemin": 0,
+                "aria-valuemax": ee,
+                "aria-valuenow": Math.min(ee, Math.max(0, v.value)),
+                "aria-valuetext": P ? `${u}, below threshold` : u,
+                className: "eu-life-segs",
+                "data-tone": ae,
+                children: Array.from({ length: F }, (Y, l) => /* @__PURE__ */ (0, be.jsx)(
+                  "span",
+                  {
+                    className: "eu-life-seg",
+                    "data-lit": F - l <= j ? "true" : "false",
+                    "data-bad": B ? "true" : "false",
+                    "data-tone": ae
+                  },
+                  l
+                ))
+              },
+              v.key
+            );
+          })
+        ] }),
+        O ? /* @__PURE__ */ (0, be.jsx)("div", { className: "eu-mtr-lb-labels", "aria-hidden": !0, children: e.map((v) => {
+          var P;
+          let ee = da(v.value / (((P = v.max) != null ? P : r) || 1)), H = v.tone === "red" || v.tone === void 0 && A !== void 0 && ee < A, j = v.tone === "amber" || v.tone === "grey" ? v.tone : void 0;
+          return /* @__PURE__ */ (0, be.jsx)("span", { className: "eu-life-lbl", "data-bad": H ? "true" : "false", "data-tone": j, children: v.label }, v.key);
+        }) }) : null
+      ]
+    }
   );
 }
