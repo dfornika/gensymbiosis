@@ -133,6 +133,25 @@
        (when (= mode :free) (reset! battlefield/!selected #{}))
        true))))
 
+(defn raid!
+  "Send the picked robots through your gate to planet `to`, to hunt there."
+  [to]
+  (let [ids @battlefield/!selected]
+    (when (seq ids)
+      (link! :order (vec ids) :raid nil nil to)
+      (reset! battlefield/!selected #{})
+      true)))
+
+(defn rival-planets
+  "The planets your side could build a gate to: rivals' planets it has no
+  gate to yet, as ids."
+  [fi]
+  (let [side (:side @!side)
+        have (set (map first (battlefield/own-gates fi)))]
+    (for [{:keys [id backdrop]} places/places
+          :when (and backdrop (not= :station backdrop) (not= id side) (not (have id)))]
+      id)))
+
 (defn send-to!
   "A tap at world point `at` with robots picked: send them there, in the
   last mode given (hunters go and guard it). True if they were sent."
@@ -148,7 +167,7 @@
 
 (def build-costs
   "Energy each build costs (gensymbiosis.battle/build-kinds)."
-  {:turret 40 :wall 15 :power 20})
+  {:turret 40 :wall 15 :power 20 :gate 40})
 
 (defn own-world?
   "Is this page looking at its side's own world?"
@@ -183,6 +202,10 @@
                   true)
         :power  (when-let [to (battlefield/own-gate-near (side-index) fx fy)]
                   (link! :power to)
+                  true)
+        :gate   (when-let [to (:gate-to @!build)]
+                  (link! :build :gate fx fy to)
+                  (swap! !build assoc :gate-to nil)
                   true)
         (do (link! :build tool fx fy) true)))))
 

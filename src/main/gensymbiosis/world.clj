@@ -1456,6 +1456,25 @@
     (swap! (:state w) (fn [s] (let [[s k] (battle/order s ids faction mode to)] (vreset! n k) s)))
     @n))
 
+(defn raid!
+  "Robots `ids` of this world that belong to `faction` go through its
+  gate to world `to` and hunt there (gensymbiosis.battle/raid). Returns
+  {:n how many went} or {:n 0 :why why}."
+  [w ids faction to]
+  (let [ids (->> ids (filter string?) (take max-ordered))
+        out (volatile! nil)]
+    (swap! (:state w) (fn [s] (let [[s n why] (battle/raid s ids faction to)] (vreset! out {:n n :why why}) s)))
+    @out))
+
+(defn build-gate!
+  "Side `faction` puts its end of a new gate to rival planet `to` at x, y
+  (0-1) here, paid with its robots' energy (gensymbiosis.battle/build-gate).
+  Returns nil, or why not."
+  [w faction to x y]
+  (let [why (volatile! nil)]
+    (swap! (:state w) (fn [s] (let [[s r] (battle/build-gate s faction to [x y])] (vreset! why r) s)))
+    @why))
+
 (defn- swap-why!
   "Run battle function `f` (s & args -> [s why]) on this world's state.
   Returns why, or nil when it went through."
@@ -1940,6 +1959,7 @@
                     :else
                     (let [fac (when (string? (:faction o)) (subs (:faction o) 0 (min 24 (count (:faction o)))))
                           entry (when (string? (:entry o)) (:entry o))
+                          raid? (true? (:raid o))
                           g   (dna/as-bytes (vec (:genome o)) (macros s))
                           g   (if (map? g) [] g)
                           vg  (some-> (:infection o) :genes vec (dna/as-bytes (macros s)))
@@ -1961,7 +1981,9 @@
                       (vswap! res update :arrived conj id)
                       (add-organism s (cond-> (assoc o :id id :via portal-id)
                                         (and fac (= kind :host)) (assoc :faction fac)
-                                        (and entry (= kind :host)) (assoc :entry entry)))))))
+                                        (and entry (= kind :host)) (assoc :entry entry)
+                                        ;; A raider hunts where it comes out.
+                                        (and raid? (= kind :host)) (assoc :order {:mode :hunt})))))))
               s
               (take 32 organisms))))
     @res))

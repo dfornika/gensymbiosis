@@ -191,6 +191,50 @@ try {
     console.log(`build shot failed: ${e.message.split('\n')[0]}`);
   }
   try {
+    // A new gate from your planet to a rival's (Build > Gate), then a raid
+    // through it. The battery is filled first, so there's energy to build.
+    const tapAt = async (fx, fy) => page.evaluate(([fx, fy]) => {
+      const canvas = document.querySelector('[data-testid="stage"] canvas');
+      const r = canvas.getBoundingClientRect();
+      const x = r.left + r.width * fx, y = r.top + r.height * fy;
+      const ev = (type, buttons) => new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true,
+        composed: true, pointerId: 8, pointerType: 'mouse', isPrimary: true, button: 0, buttons });
+      canvas.dispatchEvent(ev('pointerdown', 1));
+      canvas.dispatchEvent(ev('pointerup', 0));
+    }, [fx, fy]);
+    await evalCode('(do (in-env! "marsh") (fill-battery!) (in-env! "home"))');
+    await page.waitForTimeout(1500);
+    await page.getByTestId('build-open').click();
+    await page.locator('[data-tool="gate"]').click();
+    await page.waitForTimeout(500);
+    await shot('19-gate-pick', 'Build, Gate: pick the rival planet your new gate goes to');
+    await page.locator('[data-testid="gate-to"][data-to="canyon"]').click();
+    await tapAt(0.3, 0.72);
+    await page.waitForTimeout(2500);
+    console.log(`new gate: ${await page.getByTestId('build-said').textContent().catch(() => '?')}`);
+    await page.getByTestId('build-done').click();
+    await shot('19a-gate-placed', 'your new gate to Canyon, where you put it');
+    await lookAt('canyon');
+    await shot('19b-gate-far-end', 'on Canyon: the far end of your new gate, on its edge');
+    await lookAt('marsh');
+    for (let i = 0; i < 15; i++) {
+      await page.getByTestId('squad-pick').click();
+      if (await page.getByTestId('squad-count').isVisible()) break;
+      await page.waitForTimeout(1000);
+    }
+    await page.getByTestId('squad-raid').click();
+    await page.waitForTimeout(400);
+    await shot('19c-raid-pick', 'Raid: pick the gate your picked robots go through');
+    await page.locator('[data-testid="raid-to"][data-to="canyon"]').click();
+    await page.waitForTimeout(12000);
+    await lookAt('canyon');
+    await page.waitForTimeout(3000);
+    await shot('19d-raiders', 'on Canyon: your raiders come out of the gate and hunt');
+    await lookAt('marsh');
+  } catch (e) {
+    console.log(`gate and raid shots failed: ${e.message.split('\n')[0]}`);
+  }
+  try {
     // A gate pair close up: your gate's home end beside the far end of
     // the neighbour's gate to you.
     const ends = await page.evaluate(() => gensymbiosis.ui.page.stage.debug()['gate-ends']);

@@ -115,11 +115,23 @@
   (mapv station/room-centre [:sequencing :archive :greenhouse :repair :hangar :bunks :dreams :reactor]))
 
 (defn gate
-  "Where the gate to world `to` is in this world."
+  "Where the gate to world `to` is in this world: where its side put it
+  (see `build-gate`), or the spot for `to`."
   [s to]
-  (let [spots (if (station? s) station-gates open-gates)
-        spot  (get-in places/by-id [(str to) :gate])]
-    (nth spots (or spot (mod (hash (str to)) 4)))))
+  (or (get-in s [:gate-spots (str to)])
+      (let [spots (if (station? s) station-gates open-gates)
+            spot  (get-in places/by-id [(str to) :gate])]
+        (nth spots (or spot (mod (hash (str to)) 4))))))
+
+(defn gates-out
+  "The worlds this world's side has a gate of its own to."
+  [s]
+  (:gates-out s (:gates s)))
+
+(defn gates-in
+  "The worlds whose sides have a gate into this world."
+  [s]
+  (:gates-in s (:gates s)))
 
 (defn- far-spot
   "Where the far end of side `to`'s gate stands in this world: on a
@@ -141,6 +153,16 @@
   gates of its own."
   [s to faction]
   (and (= (str faction) (str to)) (not= "home" (str to)) (not (near-end? s faction))))
+
+(defn- has-end?
+  "Is there a gate end in `s` for `faction` to world `to`: its side's own
+  gate there, or the far end of `to`'s gate into here?"
+  [s to faction]
+  (let [to (str to)]
+    (cond (nil? (:gates s)) (or (near-end? s faction) (far-end? s to faction)) ; not synced yet
+          (near-end? s faction)  (contains? (set (map str (gates-out s))) to)
+          (far-end? s to faction) (contains? (set (map str (gates-in s))) to)
+          :else false)))
 
 (defn end-spot
   "Where robots of `faction` leave `s` for world `to`, and come in from
@@ -376,10 +398,10 @@
                      (not= mode :hold)
                      (or (not= mode :guard) (< d-to 0.3)))
         {build :build build-d :build-d} seen
+        free?   (nil? mode)
         siege?  (and build (not engage?) armed? (< build-d sense) (not (:exit h)) (not quiet?) (not away?)
                      (not= mode :hold)
                      (or (not= mode :guard) (< (dist to (:pos build)) 0.3)))
-        free?   (nil? mode)
         a       (* 2 Math/PI (rand))
         wander  (if (= mode :hold) 0.05 0.3)]
     (cond-> [(* wander (Math/cos a)) (* wander (Math/sin a))]
@@ -624,6 +646,35 @@
   (let [r (sized s (build-sized s faction kind p))]
     (if (string? r) [s r] [r nil])))
 
+(def player-gate
+  "A gate a side builds from its own planet to a rival's (see
+  `build-gate`): what it costs, and how often its link sends a robot
+  through of its own accord (gensymbiosis.environments/migrate-once!)."
+  {:cost 40 :rate 0.05})
+
+(defn build-gate
+  "Side `faction` puts the near end of a new gate to rival planet `to` at
+  [x y] (0-1) on its own planet `s`, paid with its robots' energy here.
+  The far end opens on `to`'s edge once the link is made
+  (gensymbiosis.environments/link!). Only that side can use it. ->
+  [s nil], or [s why not]: \"world\" (not your planet), \"to\" (not a
+  rival planet), \"linked\" (you have a gate there), \"place\" \"gate\"
+  \"taken\" \"energy\"."
+  [s faction to [x y :as p]]
+  (sized s
+    (let [to   (str to)
+          cost (:cost player-gate)
+          r    (:radius (build-kinds :gate))]
+      (cond
+        (or (station? s) (not= faction (:faction s "home"))) [s "world"]
+        (or (= to (str faction)) (not (contest/contender? to))) [s "to"]
+        (contains? (set (map str (gates-out s))) to) [s "linked"]
+        (not (and (< 0.06 x 0.94) (< 0.06 y 0.94))) [s "place"]
+        (some #(and (= :gate (:kind %)) (< (dist p (:pos %)) 0.08)) (vals (:builds s))) [s "gate"]
+        (some #(< (dist p (:pos %)) (* 0.8 (+ r (:radius (build-kinds (:kind %)))))) (vals (:builds s))) [s "taken"]
+        (< (spendable s faction) cost) [s "energy"]
+        :else [(-> s (pay faction cost) (assoc-in [:gate-spots to] [(double x) (double y)])) nil]))))
+
 (defn unbuild
   "Side `faction` takes down its build `id` in `s` (no energy back)."
   [s faction id]
@@ -697,10 +748,10 @@
         hp  (:hp (build-kinds :gate))]
     (into {}
           (for [to (map str (:gates s))
-                [id b] [(when (near-end? s own)
+                [id b] [(when (and (near-end? s own) (contains? (set (map str (gates-out s))) to))
                           [(gate-id to) {:kind :gate :to to :faction own :pos (gate s to) :hp hp
                                          :power (:full gate-power)}])
-                        (when (far-end? s to to)
+                        (when (and (far-end? s to to) (contains? (set (map str (gates-in s))) to))
                           [(far-id to) {:kind :gate :to to :faction to :far true :pos (far-spot s to) :hp hp}])]
                 :when id]
             [id (assoc b :id id)]))))
@@ -733,7 +784,7 @@
   is open (one not synced yet lets them)."
   [s to faction]
   (let [to (str to)]
-    (boolean (and (or (near-end? s faction) (far-end? s to faction))
+    (boolean (and (has-end? s to faction)
                   (if-let [e (end-of s to faction)] (end-open e) true)))))
 
 (defn gate-open?
@@ -778,12 +829,22 @@
               s))
           s (vals (:builds s))))
 
+(defn- gates-later?
+  "Does `h` leave enemy gates alone for now? Hunters, and robots doing as
+  they please, go after the enemy's robots first: a gate waits while
+  there are enemies here (see `fronts`)."
+  [s h]
+  (and (let [m (get-in h [:order :mode])] (or (nil? m) (= :hunt m)))
+       (some? (nearest-front s h))))
+
 (defn- nearest-build
-  "The nearest build of another side than `h`'s within sense: [build d]."
-  [builds h]
-  (let [p (:pos h) f (:faction h)]
+  "The nearest build of another side than `h`'s within sense: [build d].
+  Gates only once `h` has no enemies here to go after (`gates-later?`)."
+  [s builds h]
+  (let [p (:pos h) f (:faction h)
+        later? (gates-later? s h)]
     (reduce (fn [[_ bd :as best] b]
-              (if (= f (:faction b))
+              (if (or (= f (:faction b)) (and later? (= :gate (:kind b))))
                 best
                 (let [d (dist p (:pos b))]
                   (if (and (< d sense) (< d bd)) [b d] best))))
@@ -893,7 +954,7 @@
         kits  (mapv kit-of hosts)
         builds (vals (:builds s))
         seen  (mapv (fn [h] (cond-> (scan h (around g h))
-                              builds (merge (let [[b d] (nearest-build builds h)]
+                              builds (merge (let [[b d] (nearest-build s builds h)]
                                               (when b {:build b :build-d d})))
                               (get-in h [:order :target]) (aimed s h)))
                     hosts)
@@ -929,7 +990,7 @@
                              (update-in [:hosts by :energy] #(min (:max-energy p 40) (+ (or % 0) 6.0))))))
 
                      (and (:exit h) (not (end-open? s (:exit h) (:faction h))))
-                     (assoc-in s [:hosts (:id h)] (dissoc h :exit))
+                     (assoc-in s [:hosts (:id h)] (dissoc h :exit :raid))
 
                      (and (:exit h) (< (dist (:pos h) (end-spot s (:exit h) (:faction h))) gate-radius))
                      (-> s
@@ -1069,6 +1130,19 @@
                        (map str (:gates s))))]
       (assoc-in s [:hosts id] (cond-> h gate (assoc :exit gate))))
     s))
+
+(defn raid
+  "Robots `ids` of side `faction` in `s` go through their side's own gate
+  to rival world `to` and hunt there when they come out. -> [s how many
+  went], or [s 0 why not]: \"gate\" (no open gate of yours there)."
+  [s ids faction to]
+  (let [to (str to)]
+    (if (or (= to (str faction)) (not (end-open? s to faction)) (not (near-end? s faction)))
+      [s 0 "gate"]
+      (let [ids (filter #(= faction (get-in s [:hosts % :faction])) ids)]
+        [(reduce (fn [s id] (update-in s [:hosts id] #(-> % (dissoc :order) (assoc :exit to :raid true))))
+                 s ids)
+         (count ids)]))))
 
 (defn order
   "Robots `ids` of world `s` that belong to `faction` get an order: mode

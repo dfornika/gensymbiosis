@@ -175,6 +175,7 @@
 (def build-buttons
   [[:turret "Turret" "Shoots enemy robots that come near"]
    [:wall "Wall" "Stops robots and lasers"]
+   [:gate "Gate" "A new gate to a rival planet: pick the planet, then tap where your end goes. Its far end opens on that planet's edge, and only your side can use it"]
    [:power "Charge gate" "Tap one of your gates to charge it: a gate uses up its charge (a full one lasts about 20 minutes) and closes when it runs out"]
    [:remove "Remove" "Tap one of your builds to take it down"]])
 
@@ -199,7 +200,7 @@
   "Building on your own world: pick a turret or a wall, then tap the
   ground; your robots there pay with their energy."
   []
-  (let [{:keys [tool error ok at]} (hooks/use-atom engine/!build)
+  (let [{:keys [tool error ok at gate-to]} (hooks/use-atom engine/!build)
         _ (hooks/use-atom battlefield/!field)
         [tip? set-tip!] (uix/use-state false)
         energy (or (battlefield/energy-here (engine/side-index)) 0)
@@ -216,6 +217,13 @@
                      :disabled (and cost (< energy cost))
                      :on-click #(swap! engine/!build assoc :tool k :error nil)}
             (if cost (str label " " cost) label)))
+       (when (= :gate tool)
+         (for [id (engine/rival-planets (engine/side-index))]
+           ($ :button {:key id :class "quiet" :aria-pressed (= id gate-to)
+                       :data-testid "gate-to" :data-to id
+                       :title (str "Your new gate goes to " (places/name-of id))
+                       :on-click #(swap! engine/!build assoc :gate-to id :error nil)}
+              (str "→ " (places/name-of id)))))
        ($ :button {:class "quiet" :aria-label "Done building" :data-testid "build-done"
                    :on-click #(swap! engine/!build assoc :tool nil :error nil)}
           "✓")
@@ -223,6 +231,9 @@
           (cond tip? energy-tip
                 (and recent? (not ok) error) error
                 (= :remove tool) "tap a build to take it down"
+                (= :gate tool) (cond gate-to (str "tap where your gate to " (places/name-of gate-to) " goes")
+                                     (empty? (engine/rival-planets (engine/side-index))) "you have a gate to every rival planet"
+                                     :else "pick the planet it goes to")
                 (= :power tool) (if-let [left (charge-left (battlefield/own-gates (engine/side-index)))]
                                   (str "tap a gate to charge it. Open for: " left)
                                   "tap one of your gates to charge it")
@@ -235,7 +246,8 @@
   []
   (let [{:keys [side]} (hooks/use-atom engine/!side)
         picked (hooks/use-atom battlefield/!selected)
-        {:keys [mode]} (hooks/use-atom engine/!squad)
+        {:keys [mode error]} (hooks/use-atom engine/!squad)
+        [raiding? set-raiding!] (uix/use-state false)
         {:keys [tool]} (hooks/use-atom engine/!build)
         _ (hooks/use-atom engine/!looking)
         _ (hooks/use-atom engine/!environments)
@@ -270,18 +282,32 @@
            :else
            ($ :<>
               ($ :span {:class "count" :data-testid "squad-count"} (str n " picked"))
-              (for [[k label why] mode-buttons]
-                ($ :button {:key (name k) :class "quiet" :title why :aria-pressed (= k mode)
-                            :data-testid "squad-mode" :data-mode (name k)
-                            :on-click #(engine/order! k)}
-                   label))
+              (if raiding?
+                (for [[to _] (sort-by first (battlefield/own-gates (engine/side-index)))]
+                  ($ :button {:key to :class "quiet" :data-testid "raid-to" :data-to to
+                              :title (str "Through your gate to " (places/name-of to) ", to hunt there")
+                              :on-click #(do (engine/raid! to) (set-raiding! false))}
+                     (str "→ " (places/name-of to))))
+                (for [[k label why] mode-buttons]
+                  ($ :button {:key (name k) :class "quiet" :title why :aria-pressed (= k mode)
+                              :data-testid "squad-mode" :data-mode (name k)
+                              :on-click #(engine/order! k)}
+                     label)))
+              (when (and own? (seq (battlefield/own-gates (engine/side-index))))
+                ($ :button {:class "quiet" :data-testid "squad-raid" :aria-pressed raiding?
+                            :title "Send them through one of your gates to hunt on the far side"
+                            :on-click #(set-raiding! not)}
+                   "Raid"))
               ($ :button {:class "quiet" :title "Let them go back to doing as they please"
                           :data-testid "squad-free" :on-click #(engine/order! :free)}
                  "Let go")
               ($ :button {:class "quiet" :title "Unpick them (they keep their orders)"
                           :aria-label "Done" :on-click #(reset! battlefield/!selected #{})}
                  "✓")
-              ($ :span {:class "muted-light hint"} "tap the ground to send them")))))))
+              ($ :span {:class "muted-light hint"}
+                 (cond raiding? "which gate?"
+                       error error
+                       :else "tap the ground to send them"))))))))
 
 (defui night-veil
   "Night falls on the canvas when it falls in the world the canvas shows."

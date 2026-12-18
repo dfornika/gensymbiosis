@@ -56,6 +56,13 @@ enemy's far end on your world is how they get in: shoot it shut (it opens
 again a minute later, at half health) or wall it in. The bars under a gate
 show its charge (blue, home ends only) and health.
 
+"Gate" in the build tools makes a new one: pick a rival planet, then tap
+where your end goes on your own planet (40 energy). Its far end opens on
+that planet's edge, and only your side can use it. To raid, pick some
+robots on your planet, press Raid and pick a gate: they go through and
+hunt on the far side. Hunters, and robots left to themselves, go after
+the enemy's robots before its gates.
+
 Energy (the ⚡ number when building) is the food your robots on that
 world have eaten, plus 6 for each enemy they destroy. Building takes it
 from your best-fed robots first, leaving each 2.
