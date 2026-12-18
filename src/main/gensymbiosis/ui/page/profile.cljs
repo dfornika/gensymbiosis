@@ -11,6 +11,7 @@
             [gensymbiosis.life.sprites :as sprites]
             [gensymbiosis.life.thoughts :as thoughts]
             [gensymbiosis.ui.lab :as lab]
+            [gensymbiosis.ui.mecha :as mecha]
             [gensymbiosis.ui.names :as player-names]
             [gensymbiosis.ui.page.hooks :as hooks]
             [gensymbiosis.ui.page.battlefield :as battlefield]
@@ -245,6 +246,8 @@
                     ($ :dt "Parent") ($ :dd (or (some-> (:parent o) str) "none known"))
                     ($ :dt "Age") ($ :dd (str (or (:age o) 0) " ticks"))
                     ($ :dt "Genome") ($ :dd (str (count (:genome o)) " bytes")))))
+           ($ :div {:class "profile-mecha"}
+              ($ mecha/portrait {:organism o :size 190}))
            ($ :p {:class "profile-mood"}
               (str (player-names/display-name o) " is " (get state-words st "healthy") " and "
                    (names/mood o) "."
