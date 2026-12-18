@@ -203,8 +203,13 @@ try {
   try {
     const sb = await page.getByTestId('stage').boundingBox();
     const tactical = page.getByTestId('tactical');
-    await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
-    await page.mouse.wheel(0, -700);
+    // Clicking the button moves the mouse off the canvas, so each zoom
+    // goes back to the middle of it first.
+    const wheel = async (dy) => {
+      await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+      await page.mouse.wheel(0, dy);
+    };
+    await wheel(-700);
     await tactical.click();
     await page.waitForTimeout(1200);
     await shot('16-tactical-in', 'the Tactical look, zoomed in: each robot the outline of its mecha, in its side\'s colour');
@@ -212,7 +217,7 @@ try {
     await page.waitForTimeout(600);
     await shot('16b-pixel-same', 'the same view in Pixel, to compare');
     await tactical.click();
-    await page.mouse.wheel(0, 1400);
+    await wheel(1400);
     await page.waitForTimeout(1200);
     await shot('16a-tactical-out', 'the Tactical look, zoomed out: diamonds in their sides\' colours on a grid');
     const robots = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().robots.length);
@@ -223,12 +228,12 @@ try {
       console.log(`frame - ${what}: ${d['tick-ms']} ms to draw a frame, ${d.fps} fps (${robots} robots plus ${Math.max(0, 500 - robots)} copies)`);
     };
     await timing('Tactical, zoomed out');
-    await page.mouse.wheel(0, -700);
+    await wheel(-1400);
     await timing('Tactical, zoomed in');
     await shot('16c-tactical-crowd', 'the Tactical look with about 500 robots on show, for the frame timing');
     await tactical.click();
     await timing('Pixel, zoomed in');
-    await page.mouse.wheel(0, 1400);
+    await wheel(1400);
     await timing('Pixel, zoomed out');
     await page.evaluate(() => gensymbiosis.ui.page.stage.crowd(0));
     await page.getByTestId('stage').dblclick();
