@@ -5,7 +5,9 @@
   before the robots. It keeps turning after a flick and slows down; the
   faster it turns, the more energy it makes, up to what the server takes
   from one player a second. The server also stops a player's wheel for a
-  while once they've given about a turret's worth."
+  while once they've given a turret and a half's worth, which takes about
+  a minute of steady spinning: the wheel slows fast, so you have to keep
+  at it."
   (:require [gensymbiosis.life.places :as places]
             [gensymbiosis.ui.eva :as eva]
             [gensymbiosis.ui.galaxy :as galaxy]
@@ -19,13 +21,14 @@
 ;; The wheel's physics, in radians and seconds
 
 (def friction
-  "How fast the wheel slows: its speed falls by this share a second."
-  0.55)
+  "How fast the wheel slows: its speed falls by this share a second.
+  A flick alone makes only a couple of seconds' worth."
+  0.9)
 
 (def top-rate
   "The most energy a second the wheel makes; the server takes no more
   than this from one player (gensymbiosis.battle/flywheel :rate)."
-  2.0)
+  1.0)
 
 (def full-speed
   "The speed (radians a second) at which the wheel makes top-rate: about
