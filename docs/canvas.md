@@ -68,6 +68,19 @@ your wheel cools for 5 minutes. The battery holds 200. The numbers are
 in `gensymbiosis.battle/flywheel`, and the Galaxy charts each side's
 battery.
 
+**The Replicator and the Command Deck.** Each planet has a Replicator in
+its middle, where its side's robots come from; invaders make for it. Shot
+down, the planet makes no robots for its side for 3 minutes, then it
+rebuilds itself whole. The Command Deck, the room in the middle of the
+station, is king of the hill: a side takes it by having at least 3 robots
+there, and nobody else's, for 45 seconds, and then holds it until another
+side does the same. The holder sees every world without fog, hears when an
+outbreak starts anywhere, and its robots shake off a quarter of the
+viruses that would get in. Crowds spread viruses: an infected robot with
+more than 3 others close by passes its virus on, the likelier the bigger
+the crowd, and twice as likely on the Command Deck. Every number is in
+`gensymbiosis.contest/config`.
+
 The canvas used to run an editable program (SCI over DataScript, with a
 code view); that's gone from the page, so the canvas runs much faster. A
 render error anywhere on the page lands in an error boundary with a way

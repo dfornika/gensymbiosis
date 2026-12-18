@@ -75,6 +75,34 @@ try {
   await shot('01h-own-planet', 'your own planet (Marsh), with no fog: robots in their faction colours, gates and builds');
   await lookAt('canyon');
   await shot('01p-canyon', 'the fourth planet (Canyon, a placeholder name), seen as a rival through fog');
+  // The Command Deck: give it to Marsh (this page's side), as if Marsh had
+  // taken it, and see the news, the chip and a rival planet with no fog.
+  const evalCode = async (code) => {
+    const r = await fetch(`${base}/api/eval`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ code }),
+    });
+    console.log(`eval ${code.slice(0, 60)}: ${(await r.text()).slice(0, 160)}`);
+  };
+  try {
+    await evalCode('(hold-deck! "marsh")');
+    await page.getByTestId('deck-chip').waitFor({ timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(1200);
+    await shot('18-deck-held', 'Marsh holds the Command Deck: the chip, and the news');
+    await page.waitForTimeout(1500);
+    await shot('18a-deck-no-fog', 'holding the deck: Canyon, a rival planet, with no fog');
+    await lookAt('home');
+    await shot('18b-station-deck', 'the station: four corner gates and the Command Deck in the middle');
+    await lookAt('marsh');
+    await shot('18c-replicator', 'your planet with its Replicator in the middle');
+    await evalCode('(do (in-env! "marsh") (knock-down-replicator!) (in-env! "home"))');
+    await page.waitForTimeout(2500);
+    await shot('18d-replicator-down', 'its Replicator shot down: rebuilding, no robots made meanwhile');
+    await evalCode('(hold-deck! nil)');
+  } catch (e) {
+    console.log(`deck shots: ${e.message}`);
+  }
   try {
     // A player's agent drives three robots (done here through the admin
     // playground; a real agent uses the pilot tools over MCP).

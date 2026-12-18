@@ -268,6 +268,21 @@
       (life/say! w id (str "playground-" name) (str name " is at the wheel.")))
     (vec ids)))
 
+(defn hold-deck!
+  "Give the station's Command Deck to side `faction`, as if its robots had
+  taken it (gensymbiosis.contest), to see what holding it does. Returns
+  the side."
+  [faction]
+  (swap! (:state (envs/world-of (sys :environments) envs/home)) assoc-in [:deck :holder] faction)
+  faction)
+
+(defn knock-down-replicator!
+  "Shoot down the Replicator of the planet the helpers act on (see
+  in-env!), to see a planet without one: it comes back on its own."
+  []
+  (swap! (:state (here)) assoc-in [:builds "rep" :hp] -1.0)
+  @!env)
+
 (defn cull! "Take an organism out of the world." [id]
   (life/cull! (here) id))
 

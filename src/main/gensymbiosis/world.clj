@@ -57,6 +57,7 @@
   (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
   (:require [clojure.core.async :as a]
             [gensymbiosis.battle :as battle]
+            [gensymbiosis.contest :as contest]
             [clojure.tools.logging :as log]
             [gensymbiosis.life.bloom :as bloom]
             [gensymbiosis.life.cpu :as cpu]
@@ -981,6 +982,8 @@
              (cond
                (not (binds? p host v)) (assoc-in s [:viruses id] v)
                (= :I (:state host)) (assoc-in s [:viruses id] v)
+               ;; The side holding the Command Deck shakes some off.
+               (contest/resists? s host) (update s :viruses dissoc id)
                :else
                (let [[stopped? s] (guard s p host (:genome v))]
                  (if stopped?
@@ -990,6 +993,68 @@
            :else (assoc-in s [:viruses id] v))))
      s
      (vals (:viruses s)))))
+
+(defn- crowds
+  "Each robot's neighbours within `r` heights: {id [neighbour ...]}, for
+  robots that stand somewhere."
+  [s r]
+  (let [hs     (filterv :pos (vals (:hosts s)))
+        size   (battle/size-of s)
+        a      battle/aspect
+        ;; Positions in heights, cut into cells r across.
+        at     (fn [h] (let [[x y] (:pos h)] [(* x a size) (* y size)]))
+        cell   (fn [[x y]] [(long (Math/floor (/ x r))) (long (Math/floor (/ y r)))])
+        grid   (group-by (comp cell at) hs)]
+    (into {}
+          (for [h hs
+                :let [[px py :as p] (at h) [cx cy] (cell p)]]
+            [(:id h)
+             (vec (for [dx [-1 0 1] dy [-1 0 1]
+                        o (get grid [(+ cx dx) (+ cy dy)])
+                        :when (not= (:id o) (:id h))
+                        :let [[ox oy] (at o)]
+                        :when (< (Math/hypot (- ox px) (- oy py)) r)]
+                    o))]))))
+
+(defn crowd-chance
+  "The chance each tick that an infected robot with `n` neighbours passes
+  its virus on (gensymbiosis.contest), `deck?` if it's on the Command Deck."
+  [n deck?]
+  (let [{:keys [free per most deck]} (:crowd contest/config)]
+    (* (if deck? deck 1.0) (min most (* per (max 0 (- n free)))))))
+
+(defn- crowd-spread
+  "Crowds spread viruses: each infected robot may pass its virus to one of
+  the robots close by, the likelier the bigger the crowd (`crowd-chance`).
+  The usual defences still hold: the virus's coat must fit, and the
+  host's immune system and the Command Deck holder's resistance can keep
+  it out."
+  [s]
+  (let [p   (:params s)
+        sick (filter #(and (= :I (:state %)) (:pos %) (get-in % [:infection :genes])) (vals (:hosts s)))]
+    (if (empty? sick)
+      s
+      (let [near (crowds s (get-in contest/config [:crowd :radius]))]
+        (reduce
+         (fn [s h]
+           (let [ns   (get near (:id h))
+                 deck? (and (battle/station? s) (contest/on-deck? (:pos h)))]
+             (if (>= (rand) (crowd-chance (count ns) deck?))
+               s
+               (let [target (some->> ns (map #(get-in s [:hosts (:id %)])) (filter #(= :S (:state %))) seq vec rand-nth)
+                     inf    (:infection h)
+                     v      (when target
+                              (read-organism s (assoc (new-virus (:genes inf) :hue (:virus-hue inf) :macros (:macros inf))
+                                                      :id (:virus inf))))]
+                 (cond
+                   (nil? target) s
+                   (not (binds? p target v)) s
+                   (contest/resists? s target) s
+                   :else (let [[stopped? s] (guard s p target (:genome v))]
+                           (if stopped?
+                             s
+                             (-> s (update :crowded (fnil inc 0)) (infect v target)))))))))
+         s sick)))))
 
 (defn- shedding-gene
   "A way for a spillover virus to make virions. Half the time a tag on
@@ -1050,7 +1115,7 @@
   [{:keys [params hosts] :as s}]
   (let [p    params
         rate (:production p 0)]
-    (if-not (pos? rate)
+    (if (or (not (pos? rate)) (battle/replicator-down? s))
       s
       (let [own  (:faction s "home")
             cap  (if (pos? (:faction-cap p 0)) (:faction-cap p) (:max-hosts p 200))
@@ -1065,7 +1130,10 @@
 (defn- spawn [{:keys [params hosts viruses] :as s}]
   (let [p     params
         own   (:faction s "home")
-        short (- (:min-hosts p) (count (filter #(= own (:faction % own)) (vals hosts))))
+        ;; A planet whose Replicator is shot down makes no robots.
+        short (if (battle/replicator-down? s)
+                0
+                (- (:min-hosts p) (count (filter #(= own (:faction % own)) (vals hosts)))))
         n     (if (pos? (:spawn-rate p 0)) (min (:spawn-rate p) short) short)
         s     (reduce add-organism s
                       (for [_ (range (max 0 n))]
@@ -1187,7 +1255,7 @@
           s' (cond-> s' (nightfall? s') (-> dream paralogs))
           s' (grow s')
           s' (cond-> s' (nightfall? s') dream-world)
-          s' (-> s' step-hosts graze step-viruses spawn)
+          s' (-> s' step-hosts graze step-viruses crowd-spread spawn)
           s' (if (:boredom s')
                (update s' :boredom rest-signatures (get-in s' [:params :boredom-decay] 0.02))
                s')

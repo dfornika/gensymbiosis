@@ -38,7 +38,7 @@
 
 (def other-colours
   "Colours for factions not in `places`."
-  [0xff6fd8 0xf2f2f2 0xff4a4a])
+  [0x7fffd4 0xf2f2f2 0xff4a4a])
 
 (defn name-of
   "The name players see for place (or faction) `id`: its :name, or the id
