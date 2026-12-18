@@ -341,11 +341,13 @@ try {
     await page.locator('[data-testid="look-at"][data-env="home"]').click();
     await worldIn(page, (w) => w.env === 'home', 'and back to the station', 30000);
   }
-  // The Tactical look draws the same battle as outlines; then back to pixels.
+  // The Tactical look is the default; one tap goes to the pixel robots and
+  // another comes back.
+  await worldIn(page, (w) => w.tactical === true && w['tick-ms'] > 0, 'the Tactical look is the default and draws the battle as a display');
   await page.getByTestId('tactical').click();
-  await worldIn(page, (w) => w.tactical === true && w['tick-ms'] > 0, 'the Tactical look draws the battle as a display');
+  await worldIn(page, (w) => w.tactical === false, 'Tactical off goes to the pixel robots');
   await page.getByTestId('tactical').click();
-  await worldIn(page, (w) => w.tactical === false, 'and Tactical again goes back to pixels');
+  await worldIn(page, (w) => w.tactical === true, 'and on again comes back');
   // Zoom out with the wheel.
   await page.evaluate(() => {
     const c = document.querySelector('[data-testid="stage"] canvas');

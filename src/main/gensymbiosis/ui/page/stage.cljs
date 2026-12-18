@@ -17,9 +17,10 @@
 (defonce !pixi (atom nil))
 
 ;; Pixel mode: the canvas renders at about 384 pixels across and is scaled
-;; up without smoothing. Kept in the browser.
+;; up without smoothing. Off unless this browser turned it on; kept in the
+;; browser.
 (def pixels-key "gensymbiosis-pixels")
-(defonce !pixels (atom (not= "off" (some-> js/window.localStorage (.getItem pixels-key)))))
+(defonce !pixels (atom (= "on" (some-> js/window.localStorage (.getItem pixels-key)))))
 
 (defn set-pixels! [on?]
   (reset! !pixels (boolean on?))
@@ -288,7 +289,7 @@
     (swap! !tick-ms (fn [m] (+ (* 0.9 m) (* 0.1 (- (js/performance.now) t0)))))))
 
 (defn- tick-body! [^js ticker]
-  (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front ^js bf-under ^js bf-layer ^js bf-over ^js fog ^js labels]} @!pixi
+  (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front ^js bf-under ^js bf-layer ^js bf-over ^js fog ^js labels ^js marks ^js gate-labels]} @!pixi
         [w h]  (size)
         [ww wh] (world-size [w h])
         px     (pixel-size w)
@@ -311,7 +312,9 @@
         (draw-shape! (if (= :hud (:layer s)) hud g) s))
       (draw-sprites! back (filter #(= :back (:layer %)) sprites) px)
       (draw-sprites! front (remove #(= :back (:layer %)) sprites) px)
-      (battlefield/draw! bf-under bf-layer bf-over {:ww ww :wh wh :px px :zoom (:zoom view) :labels labels})
+      (battlefield/draw! bf-under bf-layer bf-over {:ww ww :wh wh :px px :zoom (:zoom view) :labels labels
+                                                     :view {:ox (:x view) :oy (:y view) :sw w :sh h}
+                                                     :marks marks :gate-labels gate-labels :me (engine/side-index)})
       (battlefield/draw-fog! fog ww wh)
       (draw-box! hud)
       (reset! !drawn (count shapes)))))
@@ -450,7 +453,8 @@
       (.appendChild host (.-canvas app))
       (set! (.. app -canvas -style -imageRendering) "pixelated")
       (set! (.-resizeTo app) host)
-      (watch-host! host))))
+      (watch-host! host)
+      (.start (.-ticker app)))))
 
 (defn- create! []
   (when-not @!pixi
@@ -471,6 +475,8 @@
                          ^js bf-over (pixi/Graphics.)
                          ^js fog (pixi/Sprite.)
                          ^js labels (pixi/Container.)
+                         ^js marks (pixi/Graphics.)
+                         ^js gate-labels (pixi/Container.)
                          ^js stage (.-stage app)]
                      (set! (.-blendMode bf-over) "add")
                      (.addChild world back)
@@ -480,6 +486,8 @@
                      (.addChild world front)
                      (.addChild world bf-over)
                      (.addChild world fog)
+                     (.addChild world marks)
+                     (.addChild world gate-labels)
                      (.addChild world labels)
                      (.addChild stage world)
                      (.addChild stage hud)
@@ -492,7 +500,8 @@
                      (.addEventListener (.-canvas app) "wheel" on-wheel #js {:passive false})
                      (set! (.. app -canvas -style -touchAction) "none")
                      (reset! !pixi {:app app :g g :hud hud :world world :back back :front front
-                                    :bf-under bf-under :bf-layer bf-layer :bf-over bf-over :fog fog :labels labels})
+                                    :bf-under bf-under :bf-layer bf-layer :bf-over bf-over :fog fog :labels labels
+                                    :marks marks :gate-labels gate-labels})
                      (.add (.-ticker app) tick!)
                      (show-in-host!))))))))
 
@@ -506,6 +515,8 @@
   (watch-host! nil)
   (when-let [^js app (:app @!pixi)]
     (set! (.-resizeTo app) nil)
+    ;; Off screen (the Galaxy, Lab or Monitor), draw nothing.
+    (.stop (.-ticker app))
     (some-> (.-canvas app) (.remove))))
 
 (defui stage
