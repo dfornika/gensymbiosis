@@ -110,9 +110,8 @@
 
 (def ^:private open-gates [[0.06 0.5] [0.94 0.5] [0.5 0.08] [0.5 0.92] [0.1 0.12] [0.9 0.88]])
 (def ^:private station-gates
-  "The station's gate rooms, by a place's :gate (gensymbiosis.life.places):
-  the four planets' in the four corners, the rebels' in the bunks."
-  (mapv station/room-centre [:sequencing :archive :greenhouse :repair :hangar :bunks :dreams :reactor]))
+  "The middles of the station's gate rooms (gensymbiosis.life.station/gate-rooms)."
+  (mapv station/room-centre station/gate-rooms))
 
 (defn gate
   "Where the gate to world `to` is in this world: where its side put it
@@ -775,12 +774,14 @@
 ;; The Command Deck
 
 (defn deck-step
-  "Station `s` with its Command Deck brought up to now, once a second
-  (gensymbiosis.contest)."
+  "Station `s` with its Command Deck brought up to now, once a second,
+  and the holder's time on today's leaderboard (gensymbiosis.contest)."
   [s]
   (if (or (not (station? s)) (pos? (mod (:frame s 0) (max 1 (quot 1000 (get-in s [:params :move-ms] 100))))))
     s
-    (let [deck (contest/deck-second (:deck s {}) (contest/who-is-on-deck s) (quot (System/currentTimeMillis) 1000))]
+    (let [now  (quot (System/currentTimeMillis) 1000)
+          deck (-> (contest/deck-second (:deck s {}) (contest/who-is-on-deck s) now)
+                   (contest/hold-second now))]
       (cond-> (assoc s :deck deck)
         (not= (:holder deck) (get-in s [:deck :holder]))
         (update-in [:events :deck] (fnil conj []) (:holder deck))))))

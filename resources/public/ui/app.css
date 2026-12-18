@@ -335,6 +335,27 @@ main.monitor { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
 .world-count { display: inline-flex; gap: .3rem; font: 600 .72rem/1 ui-monospace, monospace;
   padding: .12rem .35rem; border-radius: .6rem; background: rgba(0,0,0,.45); }
 .world-count b { font-weight: 700; }
+/* Your side's energy on a world, and the station's bigger button in the middle. */
+.world-count .world-energy { font-style: normal; font-weight: 700; color: #ffe066; }
+.world-switch { align-items: center; }
+.world-switch button.quiet.station { min-height: 2.9rem; padding: .4rem 1.1rem; font-size: 1.08rem; border-color: rgba(79,214,255,.55); }
+.world-switch button.station i { width: .85rem; height: .85rem; }
+
+/* Time held on the Command Deck today: short in the deck chip, all of it on Galaxy. */
+.deck-chip { flex-wrap: wrap; }
+.deck-board { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .2rem .6rem;
+  font: 600 .75rem/1.2 ui-monospace, monospace; counter-reset: deck; }
+.deck-board.short { flex-basis: 100%; }
+.deck-board li { display: inline-flex; align-items: center; gap: .3rem; counter-increment: deck; }
+.deck-board li::before { content: counter(deck) "."; color: #9aa0c0; }
+.deck-board li.mine span { text-decoration: underline; }
+.deck-board i { width: .55rem; height: .55rem; border-radius: 50%; display: inline-block; }
+.galaxy-deck { margin-top: .6rem; padding: .5rem .7rem; border: 1px solid var(--eu-border-soft, #553); }
+.galaxy-deck h3 { margin: 0 0 .4rem; font: 700 14px/1.2 var(--eva-telop, sans-serif), sans-serif; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--eu-accent, #f08724); }
+.galaxy-deck h3 .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.galaxy-deck .deck-board { flex-direction: column; font-size: .9rem; }
+.galaxy-deck p { margin: 0; }
 
 /* The Galaxy screen (gensymbiosis.ui.galaxy): the pixel map on the left,
    the four EVA charts beside it, the picked world's detail under them. */

@@ -18,8 +18,9 @@ hears of it, nothing keeps it, and it does nothing to the battle. A tap on
 empty ground stirs it.
 
 The buttons along the bottom of the canvas pick which world's battlefield
-this page watches, one per environment; the choice stays in the browser
-and is this page's alone. The home station is half as big again as a planet each way
+this page watches, one per environment, with the station in the middle and
+each planet on the side its gate opens on there, and your side's energy on
+each (⚡); the choice stays in the browser and is this page's alone. The home station is half as big again as a planet each way
 (`gensymbiosis.life.station/size`), with nine rooms; robots there move and
 fight at the same pace as anywhere, so it takes them longer to cross.
 
@@ -86,7 +87,9 @@ station, is king of the hill: a side takes it by having at least 3 robots
 there, and nobody else's, for 45 seconds, and then holds it until another
 side does the same. The holder sees every world without fog, hears when an
 outbreak starts anywhere, and its robots shake off a quarter of the
-viruses that would get in. Crowds spread viruses: an infected robot with
+viruses that would get in. The deck chip and the Galaxy keep a leaderboard
+of how long each side has held it today, starting again at midnight
+(Vancouver time) and whenever the server restarts. Crowds spread viruses: an infected robot with
 more than 3 others close by passes its virus on, the likelier the bigger
 the crowd, and twice as likely on the Command Deck. Every number is in
 `gensymbiosis.contest/config`.

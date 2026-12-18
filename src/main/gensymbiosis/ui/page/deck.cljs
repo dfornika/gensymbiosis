@@ -2,7 +2,7 @@
   "The Command Deck on the canvas page: a chip that says who holds it and
   who's taking it, news when it changes hands, and, for the side that
   holds it, a warning when an outbreak starts on any world
-  (gensymbiosis.contest)."
+  (gensymbiosis.contest); and today's leaderboard of time held."
   (:require [gensymbiosis.life.places :as places]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.hooks :as hooks]
@@ -42,13 +42,41 @@
             (for [id (outbreaks old new)]
               {:text (str "Outbreak starting on " (places/name-of id)) :tone :warn}))))))
 
+(defn clock
+  "Seconds as \"1:05:09\", \"12:04\" or \"0:42\"."
+  [n]
+  (let [n (js/Math.floor (or n 0))
+        h (quot n 3600) m (quot (mod n 3600) 60) s (mod n 60)
+        two #(.padStart (str %) 2 "0")]
+    (if (pos? h) (str h ":" (two m) ":" (two s)) (str m ":" (two s)))))
+
+(defn board
+  "Time held on the Command Deck today, most first: [[faction seconds]]
+  (gensymbiosis.contest/board)."
+  [held]
+  (sort-by (fn [[f n]] [(- n) f]) (filter (comp pos? val) held)))
+
+(defui leaderboard
+  "Today's time held on the Command Deck, most first: the top `most`
+  sides, or all of them."
+  [{:keys [held side most class]}]
+  (let [rows (cond->> (board held) most (take most))]
+    (when (seq rows)
+      ($ :ol {:class (str "deck-board " class) :data-testid "deck-board"
+              :aria-label "Time held on the Command Deck today"}
+         (for [[f n] rows]
+           ($ :li {:key f :class (when (= f side) "mine")}
+              ($ :i {:style {:background (colour-of f)}})
+              ($ :span (places/name-of f))
+              ($ :b (clock n))))))))
+
 (defui chip
   "Who holds the Command Deck, and who's taking it."
   [{:keys [deck side]}]
-  (let [{:keys [holder claim progress take-s]} deck]
-    (when (or holder claim)
+  (let [{:keys [holder claim progress take-s held]} deck]
+    (when (or holder claim (seq (board held)))
       ($ :div {:class "deck-chip" :data-testid "deck-chip"
-               :title "The Command Deck, in the middle of the station: stand there alone to take it"}
+               :title "The Command Deck, in the middle of the station: stand there alone to take it. The times are how long each side has held it today."}
          ($ :span {:class "deck-label"} "Command Deck")
          (if holder
            ($ :b {:style {:color (colour-of holder)}}
@@ -58,7 +86,8 @@
            ($ :span {:class "deck-claim"}
               ($ :i {:style {:background (colour-of claim)
                              :width (str (js/Math.round (* 100 (/ (or progress 0) (max 1 take-s)))) "%")}})
-              (str (places/name-of claim) " taking it")))))))
+              (str (places/name-of claim) " taking it")))
+         ($ leaderboard {:held held :side side :most 3 :class "short"})))))
 
 (defui deck
   "The chip, and news for a few seconds when there is some."

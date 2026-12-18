@@ -45,7 +45,26 @@
         take-s (get-in contest/config [:deck :take-s])
         end  (steps s (* 10 (+ take-s 2)))]
     (is (= "dunes" (get-in end [:deck :holder])) "four dunes robots alone on the deck take it")
-    (is (= "dunes" (contest/holder end)))))
+    (is (= "dunes" (contest/holder end)))
+    (is (= (contest/day-of (quot (System/currentTimeMillis) 1000)) (get-in end [:deck :day])))
+    (is (<= 1 (get-in end [:deck :held "dunes"] 0) 3) "a holder starts counting its time")))
+
+(deftest the-leaderboard-counts-time-held-and-starts-again-each-day
+  (let [at    (fn [d h m s] (.toEpochSecond (java.time.ZonedDateTime/of 2026 12 d h m s 0
+                                                                   (java.time.ZoneId/of (get-in contest/config [:board :zone])))))
+        noon  (at 18 12 0 0)
+        late  (at 18 23 59 58)
+        next  (+ late 5)
+        d0    (contest/hold-second {} noon)]
+    (is (= "2026-12-18" (contest/day-of noon) (:day d0)))
+    (is (= {} (:held d0)) "nobody holds it, nobody counts")
+    (let [d (reduce (fn [d t] (contest/hold-second d t)) (assoc d0 :holder "marsh") (range noon (+ noon 90)))
+          d (reduce (fn [d t] (contest/hold-second d t)) (assoc d :holder "dunes") (range noon (+ noon 30)))]
+      (is (= {"marsh" 90 "dunes" 30} (:held d)))
+      (is (= [["marsh" 90] ["dunes" 30]] (contest/board (:held d))))
+      (let [d (contest/hold-second (contest/hold-second d late) next)]
+        (is (= "2026-12-19" (:day d)))
+        (is (= {"dunes" 1} (:held d)) "midnight starts everyone again")))))
 
 (deftest a-planet-replicator-can-be-shot-down
   (let [s0  (assoc (world/seeded) :faction "marsh" :hosts {})
