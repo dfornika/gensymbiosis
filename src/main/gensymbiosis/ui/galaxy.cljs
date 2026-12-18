@@ -339,14 +339,14 @@
             ($ eva-ui/EvaBarChart
                (clj->js {:data energy :xKey "side" :series [{:key "energy" :label "Energy" :tone "amber"}]
                          :axes true :height 150 :title "ENERGY" :titleJp "エネルギー"
-                         :description "what each side could spend on walls, turrets and gates"}))))
+                         :description "the energy each side's robots have to live on, on every world"}))))
        ($ :div {:class "galaxy-chart" :data-testid "chart-battery"}
           (if (< (count (:rows battery)) 2)
-            ($ :p {:class "galaxy-wait"} "BATTERY · back soon")
+            ($ :p {:class "galaxy-wait"} "STORE · back soon")
             ($ eva-ui/EvaBarChart
                (clj->js {:data (vec (take-last 18 (:rows battery))) :xKey "t" :series (series (:sides battery))
-                         :axes true :legend true :height 150 :title "BATTERY" :titleJp "蓄電"
-                         :description "each side's battery, filled by its players' flywheels: the last three minutes"}))))
+                         :axes true :legend true :height 150 :title "STORE" :titleJp "蓄電"
+                         :description "each side's store, filled by its robots at home when its planet is full, and by its players' flywheels: the last three minutes"}))))
        ($ :div {:class "galaxy-chart" :data-testid "chart-gates"}
           (if (empty? gates)
             ($ :p {:class "galaxy-wait"} "GATES · none yet")

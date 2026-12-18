@@ -40,13 +40,19 @@
                  Command Deck.
     :raid        meal: the least energy a raider comes out of a gate with
                  (it marched there instead of eating); spread: how far,
-                 in heights, robots coming through a gate scatter from it."
+                 in heights, robots coming through a gate scatter from it.
+    :store       cap: the most a side's store of energy holds (what it builds
+                 with, charges and moves its gates with); rate: the most
+                 its home planet's robots put into it a second, from what
+                 they'd have spent dividing when the side can't grow any
+                 bigger there (the flywheel adds on top)."
   {:replicator {:hp 1500.0 :radius 0.045 :down-s 180}
    :deck       {:room :command :take-s 45 :least 3}
    :board      {:zone "America/Vancouver"}
    :holder     {:resistance 0.25}
    :crowd      {:radius 0.05 :free 3 :per 0.004 :most 0.06 :deck 2.0}
-   :raid       {:meal 20.0 :spread 0.04}})
+   :raid       {:meal 20.0 :spread 0.04}
+   :store      {:cap 250.0 :rate 0.4}})
 
 ;; ---------------------------------------------------------------------------
 ;; The Command Deck

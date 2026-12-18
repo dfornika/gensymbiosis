@@ -128,8 +128,8 @@
    {:name "pilot_field"
     :description (str "Field robots of your own design on your side's planet: 1 to 3 new robots with the "
                       "genome you give (hex, or EDN assembly, as `express`, `sandbox` and `disassemble` take it), "
-                      "paid with " (long battle/field-cost) " of your side's energy each (its battery first, then "
-                      "its robots', as building is). They found a line with the name you give, which their "
+                      "paid with " (long battle/field-cost) " of your side's stored energy each (the store that "
+                      "building draws on). They found a line with the name you give, which their "
                       "young carry on. Fielded robots come factory-calibrated: they pay a quarter of the "
                       "usual upkeep, their children a half, grandchildren three quarters, and so on, as the "
                       "calibration halves at each birth (upkeep and line_generation in the robot data), and you take the wheel of the first one if you have a hand free. Try a "
@@ -713,7 +713,7 @@
               (fail (case error
                       "world" (str "you can only field robots on your side's own planet, " side)
                       "energy" (str "your side can't afford " n " (" (long (* n battle/field-cost))
-                                    " energy): its battery and its robots' energy are too low")
+                                    " energy): its store is too low")
                       error))
               (do (swap! fielded update sub #(into (vec (filter (fn [t] (> t (- now window-ms))) %))
                                                    (repeat n now)))

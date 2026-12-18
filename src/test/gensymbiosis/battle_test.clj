@@ -234,8 +234,9 @@
         (is (> (x-of hunt) 0.3))
         (is (< (x-of hold) 0.25))))))
 
-(deftest the-flywheel-fills-a-side-battery-that-building-draws-from-first
-  (let [{:keys [rate cap cool-ms] full :battery} battle/flywheel
+(deftest the-flywheel-tops-up-the-side-store-that-building-draws-on
+  (let [{:keys [rate cap cool-ms]} battle/flywheel
+        full (battle/store-cap)
         s0 (assoc (world/seeded) :faction "marsh" :hosts {} :gates [])
         spin (fn [s amount now] (battle/spin s "marsh" "ana" amount now))]
     (testing "a player adds at most what their allowance has saved up"
@@ -256,36 +257,60 @@
         (is (= 0.0 (:took (second (battle/spin s "marsh" "ana" 1 61000)))))
         (is (pos? (:took (second (battle/spin s "marsh" "bo" 1 61000)))) "another player's wheel is their own")
         (is (pos? (:took (second (spin s 1 (+ 60000 cool-ms))))) "cooled down, it spins again")))
-    (testing "the battery holds so much, and only on the side's own world"
+    (testing "the store holds so much, and only on the side's own world"
       (is (= "full" (:why (second (spin (assoc s0 :battery full) 1 0)))))
       (is (= "world" (:why (second (battle/spin s0 "dunes" "ana" 1 0))))))
-    (testing "building takes from the battery first, then the robots"
+    (testing "building takes from the store alone, never from the robots"
       (let [rich (assoc (with-parts (world/seeded) [:wheel] "marsh" [0.2 0.5]) :id "h1" :energy 30.0)
-            s    (-> s0 (assoc :battery 25.0) (assoc-in [:hosts "h1"] rich))
-            [s' why] (battle/build s "marsh" :turret [0.5 0.3])]
-        (is (= 53.0 (battle/spendable s "marsh")))
-        (is (nil? why))
-        (is (= 0.0 (battle/battery s' "marsh")))
-        (is (= 15.0 (get-in s' [:hosts "h1" :energy])))
-        (is (= 25.0 (battle/battery (first (battle/build (assoc s :battery 40.0) "marsh" :wall [0.5 0.3])) "marsh"))
-            "a wall's 15 comes out of the battery alone")))))
+            s    (-> s0 (assoc :battery 25.0) (assoc-in [:hosts "h1"] rich))]
+        (is (= 25.0 (battle/spendable s "marsh")) "the robots' own energy isn't spendable")
+        (is (= "energy" (second (battle/build s "marsh" :turret [0.5 0.3]))) "a 40 turret is too dear")
+        (let [[s' why] (battle/build (assoc s :battery 45.0) "marsh" :turret [0.5 0.3])]
+          (is (nil? why))
+          (is (= 5.0 (battle/battery s' "marsh")))
+          (is (= 30.0 (get-in s' [:hosts "h1" :energy])) "the robot keeps its own"))))))
+
+(deftest robots-at-the-cap-put-what-theyd-divide-with-into-the-store
+  (let [rate (get-in gensymbiosis.contest/config [:store :rate])
+        per  (* rate 0.5)
+        ready (fn [_ id] (assoc (with-parts (world/seeded) [:wheel] "marsh" [0.3 0.5]) :id id :energy 100.0))
+        s0   (assoc (world/seeded) :faction "marsh" :hosts {} :gates [] :tick 7)
+        bank #'world/bank-surplus]
+    (testing "a full planet's ready robot banks at most a tick's share, and the share is shared"
+      (let [s (-> s0 (assoc-in [:hosts "a"] (ready s0 "a")) (assoc-in [:hosts "b"] (ready s0 "b")))
+            s (bank s (get-in s [:hosts "a"]))
+            s (bank s (get-in s [:hosts "b"]))]
+        (is (< (Math/abs (- per (battle/battery s "marsh"))) 1e-9))
+        (is (< (Math/abs (- (+ 200.0 (- per)) (+ (get-in s [:hosts "a" :energy]) (get-in s [:hosts "b" :energy])))) 1e-9)
+            "what went in came out of the robots")
+        (let [s (bank (assoc s :tick 8) (get-in s [:hosts "a"]))]
+          (is (< (Math/abs (- (* 2 per) (battle/battery s "marsh"))) 1e-9) "next tick, another share"))))
+    (testing "never past the cap, nor from a visitor, nor on the station"
+      (let [s (-> s0 (assoc :battery (battle/store-cap)) (assoc-in [:hosts "a"] (ready s0 "a")))]
+        (is (= (battle/store-cap) (battle/battery (bank s (get-in s [:hosts "a"])) "marsh"))))
+      (let [them (assoc (ready s0 "d") :faction "dunes")
+            s (assoc-in s0 [:hosts "d"] them)]
+        (is (= 0.0 (battle/battery (bank s them) "marsh"))))
+      (let [st (assoc s0 :faction "home")
+            h  (assoc (ready st "h") :faction "home")]
+        (is (= 0.0 (:battery (bank (assoc-in st [:hosts "h"] h) h) 0.0)))))))
 
 (deftest a-side-builds-turrets-and-walls-at-home
   (let [s0    (assoc (world/seeded) :faction "marsh" :hosts {} :gates [])
         rich  (fn [id pos e] (assoc (with-parts (world/seeded) [:wheel] "marsh" pos) :id id :energy e))
         s     (-> s0
                   (assoc-in [:hosts "h1"] (rich "h1" [0.2 0.5] 30.0))
-                  (assoc-in [:hosts "h2"] (rich "h2" [0.25 0.5] 25.0)))]
-    (testing "paid with the side's robots' energy, the richest first, each keeping a little"
-      (is (= 51.0 (battle/energy-of s "marsh")))
+                  (assoc-in [:hosts "h2"] (rich "h2" [0.25 0.5] 25.0))
+                  (assoc :battery 51.0))]
+    (testing "paid from the side's store"
       (let [[s' why] (battle/build s "marsh" :turret [0.5 0.3])]
         (is (nil? why))
         (is (= 1 (count (:builds s'))))
         (is (= :turret (:kind (first (vals (:builds s'))))))
-        (is (= 11.0 (battle/energy-of s' "marsh")))
-        (is (= 2.0 (get-in s' [:hosts "h1" :energy])) "the richest pays first, down to what it keeps")))
+        (is (= 11.0 (battle/battery s' "marsh")))
+        (is (= 51.0 (battle/energy-of s' "marsh")) "the robots keep their own energy")))
     (testing "refused: too poor, someone else's world, on top of another build"
-      (is (= "energy" (second (battle/build (assoc-in s [:hosts "h2" :energy] 2.0) "marsh" :turret [0.5 0.3]))))
+      (is (= "energy" (second (battle/build (assoc s :battery 2.0) "marsh" :turret [0.5 0.3]))))
       (is (= "world" (second (battle/build s "dunes" :wall [0.5 0.3]))))
       (is (= "kind" (second (battle/build s "marsh" :moat [0.5 0.3]))))
       (let [[s' _] (battle/build s "marsh" :wall [0.5 0.3])]
@@ -313,16 +338,16 @@
       (let [[s _] (battle/build s "marsh" :wall [0.5 0.5])]
         (is (= 1 (count (:builds (battle/unbuild s "dunes" "b1")))))
         (is (empty? (:builds (battle/unbuild s "marsh" "b1"))))))
-    (testing "the pages get builds and how much each side could spend"
+    (testing "the pages get builds and how much each side's robots have"
       (let [[s _] (battle/build s "marsh" :wall [0.5 0.5])
             snap  (battle/snapshot s [])]
         (is (= [[1 500 500 1 1 3]] (:builds snap)))
-        (is (= {1 36} (:energy snap)))))))
+        (is (= {1 51} (:energy snap)))))))
 
 (deftest gates-need-power-to-stay-open
   (let [s0  (assoc (world/seeded) :faction "marsh" :hosts {} :gates (sorted-set "dunes"))
         bot (fn [id f pos e] (assoc (with-parts (world/seeded) [:wheel] f pos) :id id :energy e))
-        s   (-> s0 (assoc-in [:hosts "h1"] (bot "h1" "marsh" [0.3 0.5] 30.0)))
+        s   (-> s0 (assoc-in [:hosts "h1"] (bot "h1" "marsh" [0.3 0.5] 30.0)) (assoc :battery 30.0))
         s1  (battle/step s bury)]
     (testing "each gate out of a world is a build of its side, full and open"
       (is (= :gate (get-in s1 [:builds "g-dunes" :kind])))
@@ -344,7 +369,7 @@
         (let [walking (-> out (assoc-in [:hosts "h1" :exit] "dunes"))]
           (is (nil? (get-in (battle/step walking bury) [:hosts "h1" :exit]))
               "a robot on its way to a closed gate gives up"))))
-    (testing "the side fills it with its robots' energy"
+    (testing "the side fills it from its store"
       (let [closed (-> s1 (assoc :claimed true) (assoc-in [:builds "g-dunes" :power] 0.0))
             [s' why] (battle/power-gate closed "marsh" "dunes")]
         (is (nil? why))
@@ -352,7 +377,7 @@
         (is (= 30.0 (get-in s' [:builds "g-dunes" :power])))
         (is (= "full" (second (battle/power-gate s1 "marsh" "dunes"))))
         (is (= "world" (second (battle/power-gate closed "dunes" "dunes"))))
-        (is (= "energy" (second (battle/power-gate (assoc-in closed [:hosts "h1" :energy] 3.0) "marsh" "dunes"))))))
+        (is (= "energy" (second (battle/power-gate (assoc closed :battery 3.0) "marsh" "dunes"))))))
     (testing "the gate to the station only closes when it runs out"
       (let [h   (battle/step (assoc s0 :gates (sorted-set "home")) bury)
             low (-> h (assoc :claimed true) (assoc-in [:builds "g-home" :power] 0.005))
@@ -606,13 +631,14 @@
         s    (-> (assoc (world/seeded) :faction "marsh" :hosts {} :gates (sorted-set "dunes" "home")
                         :gates-out (sorted-set "dunes" "home") :gates-in (sorted-set "dunes" "home"))
                  (assoc-in [:hosts "h1"] (rich "h1" [0.2 0.3] 30.0))
-                 (assoc-in [:hosts "h2"] (rich "h2" [0.25 0.3] 25.0)))
+                 (assoc-in [:hosts "h2"] (rich "h2" [0.25 0.3] 25.0))
+                 (assoc :battery 51.0))
         ends (fn [s] (into {} (for [b (vals (:builds s)) :when (= :gate (:kind b))] [(:id b) (:pos b)])))]
     (testing "paid with the side's energy; its end goes where it was put"
       (let [[s' why] (battle/build-gate s "marsh" "canyon" [0.3 0.7])]
         (is (nil? why))
         (is (= [0.3 0.7] (get-in s' [:gate-spots "canyon"])))
-        (is (= (- 51.0 (:cost battle/player-gate)) (battle/energy-of s' "marsh")))
+        (is (= (- 51.0 (:cost battle/player-gate)) (battle/battery s' "marsh")))
         (testing "and once the link is made, the near end stands there"
           (let [linked (battle/step (-> s' (update :gates conj "canyon") (update :gates-out conj "canyon")) bury)]
             (is (= [0.3 0.7] (get (ends linked) "g-canyon")))
@@ -624,7 +650,7 @@
       (is (= "linked" (second (battle/build-gate s "marsh" "dunes" [0.3 0.7]))))
       (is (= "world" (second (battle/build-gate s "dunes" "canyon" [0.3 0.7]))))
       (is (= "place" (second (battle/build-gate s "marsh" "canyon" [0.01 0.7]))))
-      (is (= "energy" (second (battle/build-gate (assoc-in s [:hosts "h1" :energy] 2.0) "marsh" "canyon" [0.3 0.7])))))
+      (is (= "energy" (second (battle/build-gate (assoc s :battery 2.0) "marsh" "canyon" [0.3 0.7])))))
     (testing "on the far planet, only the far end of the builder's gate opens, on that planet's edge"
       (let [far (battle/step (assoc (world/seeded) :faction "canyon" :hosts {} :gates (sorted-set "marsh" "home")
                                     :gates-out (sorted-set "home") :gates-in (sorted-set "marsh" "home"))
@@ -730,6 +756,7 @@
   (let [bot  (fn [id f pos] (assoc (with-parts (world/seeded) [:wheel] f pos) :id id :energy 30.0))
         mine (-> (assoc (world/seeded) :faction "marsh" :hosts {} :gates (sorted-set "dunes" "home"))
                  (assoc-in [:hosts "m1"] (bot "m1" "marsh" [0.5 0.5]))
+                 (assoc :battery 30.0)
                  (battle/step bury))
         cost (:move-cost battle/player-gate)]
     (testing "its near end, on its own planet, for a little energy"
@@ -745,13 +772,25 @@
       (is (= "gate" (second (battle/move-gate mine "marsh" "f-dunes" [0.3 0.7]))))
       (is (= "place" (second (battle/move-gate mine "marsh" "g-dunes" [0.01 0.7]))))
       (is (= "gate" (second (battle/move-gate mine "marsh" "g-dunes" (get-in mine [:builds "g-home" :pos])))))
-      (is (= "energy" (second (battle/move-gate (assoc-in mine [:hosts "m1" :energy] 3.0) "marsh" "g-dunes" [0.3 0.7])))))
-    (testing "its far end on someone else's planet, paid by its robots there"
+      (is (= "energy" (second (battle/move-gate (assoc mine :battery 3.0) "marsh" "g-dunes" [0.3 0.7])))))
+    (testing "its far end on someone else's planet, free there (its own world's store pays)"
       (let [theirs (-> (assoc (world/seeded) :faction "dunes" :hosts {} :gates (sorted-set "marsh"))
                        (assoc-in [:hosts "m2"] (bot "m2" "marsh" [0.5 0.5]))
                        (battle/step bury))
             [s why] (battle/move-gate theirs "marsh" "f-marsh" [0.6 0.3])]
         (is (nil? why))
+        (testing "the side's own world pays, and gets it back if the move is refused"
+          (let [here (world/create) home (world/create)]
+            (reset! (:state here) theirs)
+            (reset! (:state home) (assoc mine :battery 12.0))
+            (is (nil? (world/move-gate! here home "marsh" "f-marsh" 0.6 0.3)))
+            (is (= 2.0 (battle/battery (world/state home) "marsh")))
+            (is (= [0.6 0.3] (get-in (world/state here) [:builds "f-marsh" :pos])))
+            (is (= "energy" (world/move-gate! here home "marsh" "f-marsh" 0.4 0.3)) "too poor now")
+            (reset! (:state home) (assoc mine :battery 12.0))
+            (is (some? (world/move-gate! here home "marsh" "f-marsh" 0.01 0.3)) "off the edge")
+            (is (= 12.0 (battle/battery (world/state home) "marsh")) "refunded")
+            (is (= "energy" (world/move-gate! here nil "marsh" "f-marsh" 0.6 0.3)) "no world of its own")))
         (is (= [0.6 0.3] (battle/end-spot s "marsh" "marsh")) "robots go home from there")
         (is (= [0.6 0.3] (get-in (battle/step s bury) [:builds "f-marsh" :pos])))))
     (testing "on the station, a planet's end stays put"

@@ -1,7 +1,7 @@
 (ns gensymbiosis.ui.page.strip
   "The row of world buttons along the bottom of the canvas page
   (gensymbiosis.ui.page/world-switch): which order they go in, and your
-  side's energy on each."
+  side's store of energy on your own world's button."
   (:require [gensymbiosis.life.places :as places]
             [gensymbiosis.life.station :as station]))
 
@@ -18,11 +18,17 @@
         known (set (concat (side :left) home (side :right)))]
     (vec (concat (side :left) home (side :right) (sort (remove known ids))))))
 
-(defn spendable
-  "What side `mine` could spend on building on world `env` (an entry of
-  the environments view): its robots' energy there, and its battery on
-  its own world (gensymbiosis.battle/spendable)."
-  [env mine]
+(defn store
+  "Your side's store of energy, what it builds and keeps its gates going
+  with (gensymbiosis.battle/spendable): kept on your own world, so read
+  from your world's entry in `envs` (the environments view's :envs).
+  Nil when you haven't picked a side."
+  [envs mine]
   (when mine
-    (+ (get-in env [:sides mine :energy] 0)
-       (if (= mine (:id env)) (:battery env 0) 0))))
+    (or (some #(when (= mine (:id %)) (:battery %)) envs) 0)))
+
+(defn store-text
+  "Your store as the bottom row shows it: \"180/250\" with the cap, or
+  just \"180\" without one."
+  [level cap]
+  (str (js/Math.round level) (when cap (str "/" (js/Math.round cap)))))

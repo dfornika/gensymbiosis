@@ -711,15 +711,6 @@
            ffirst
            (str "b")))
 
-(defn energy-here
-  "What side `fi` could spend on building here, as the server last said:
-  its robots' energy, and its battery on its own world."
-  [fi]
-  (let [{e :energy b :battery env :env} @!field]
-    (when (and fi e)
-      (+ (get e (str fi) 0)
-         (if (= env (nth faction-names fi nil)) (or b 0) 0)))))
-
 (def replicator-radius
   "A Replicator's size, in heights (gensymbiosis.contest)."
   0.045)

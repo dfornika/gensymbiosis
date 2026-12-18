@@ -14,7 +14,7 @@
             [gensymbiosis.ui.page.environments :as environments]
             [gensymbiosis.ui.page.sound :as sound]
             [gensymbiosis.ui.page.stage :as stage]
-            [gensymbiosis.ui.page.strip :refer [strip-order spendable]]
+            [gensymbiosis.ui.page.strip :refer [strip-order store store-text]]
             [gensymbiosis.ui.page.wire :as wire]
             [uix.core :as uix :refer [defui $]]))
 
@@ -129,17 +129,17 @@
 (defui world-count
   "How many robots of each side are on a world, as small coloured numbers,
   biggest side first (nothing when the census is hidden, as in the fog),
-  and, when given, your side's energy there."
+  and, on your own world, your side's store of energy."
   [{:keys [census energy]}]
   (let [fs (->> (:factions census) (filter (comp pos? val)) (sort-by (comp - val)))]
     (when (or (seq fs) energy)
       ($ :span {:class "world-count" :data-testid "world-count"
                 :aria-label (str/join ", " (concat (for [[f n] fs] (str n " " (places/name-of f)))
-                                                   (when energy [(str energy " energy for you")])))}
+                                                   (when energy [(str energy " energy in your store")])))}
          (for [[f n] fs]
            ($ :b {:key f :style {:color (hex (get-in places/by-id [f :colour] 0xbbbbbb))}} n))
          (when energy
-           ($ :em {:class "world-energy" :data-testid "world-energy" :title "Your side's energy here: build and charge gates with it"}
+           ($ :em {:class "world-energy" :data-testid "world-energy" :title "Your side's store: build, and charge and move gates, with it"}
               (str "⚡" energy)))))))
 
 (defui world-switch
@@ -170,7 +170,9 @@
                :let [here? (= id shown)
                      colour (get-in places/by-id [id :colour])
                      env    (by-id id)
-                     energy (some-> (spendable env mine) js/Math.round)]]
+                     ;; Your store, on your own world's button.
+                     energy (when (= id mine)
+                              (store-text (store (:envs view) mine) (get-in view [:store :cap])))]]
            ($ :button {:key id :class (str "quiet" (when here? " here") (when (= id mine) " mine")
                                            (when (= :station (get-in places/by-id [id :backdrop])) " station"))
                        :aria-pressed here?
@@ -184,8 +186,7 @@
               ($ :i {:aria-hidden true :style {:background (if colour (hex colour) "#888")}})
               (places/name-of id)
               ($ world-count {:census (:census env)
-                              ;; Your energy: always on your own world, elsewhere when you have some.
-                              :energy (when (and energy (or (= id mine) (pos? energy))) energy)})))))))
+                              :energy energy})))))))
 
 (def mode-buttons
   [[:hold "Hold" "Stay on the spot and fire at whatever comes in range"]
@@ -201,7 +202,7 @@
    [:remove "Remove" "Tap one of your builds to take it down"]])
 
 (def energy-tip
-  "Energy is the food your robots here have eaten, plus 6 for each enemy they destroy. Building takes it from your best-fed robots first, leaving each 2. More well-fed robots here means more to spend.")
+  "This is your side's store. When your planet is full (40 of your robots), the robots there put what they'd have spent on young into it, a little each second, up to 250. Spinning tops it up. Building, charging gates and moving them all draw on it; your robots keep their own energy to live on.")
 
 (def full-charge-minutes
   "How long a full gate charge lasts on a world with players
@@ -219,16 +220,17 @@
 
 (defui build-bar
   "Building on your own world: pick a turret or a wall, then tap the
-  ground; your robots there pay with their energy."
+  ground; your side's store pays."
   []
   (let [{:keys [tool error ok at gate-to]} (hooks/use-atom engine/!build)
         _ (hooks/use-atom battlefield/!field)
         [tip? set-tip!] (uix/use-state false)
-        energy (or (battlefield/energy-here (engine/side-index)) 0)
+        envs (:envs (hooks/use-atom engine/!environments))
+        energy (js/Math.round (or (store envs (:side @engine/!side)) 0))
         recent? (and at (< (- (js/Date.now) at) 4000))]
     ($ :<>
        ($ :button {:class "count quiet" :data-testid "build-energy" :aria-pressed tip?
-                   :title "What your robots here can spend on building. Tap for how energy works."
+                   :title "Your side's store of energy. Tap for how it fills."
                    :on-click #(set-tip! not)}
           (str "⚡ " energy))
        (for [[k label why] build-buttons
@@ -288,7 +290,7 @@
                           :on-click #(stage/select-in-view!)}
                  "Squad")
               ($ :button {:class "quiet" :data-testid "flywheel-open"
-                          :title "Spin the flywheel to charge your side's battery"
+                          :title "Spin the flywheel to top up your side's store"
                           :aria-pressed (boolean spin-open?)
                           :on-click #(swap! engine/!spin update :open? not)}
                  "Spin")

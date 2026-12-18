@@ -289,7 +289,7 @@
   "Fill the battery of the planet the helpers act on (see in-env!), as if
   its players had spun their flywheels (gensymbiosis.battle/flywheel)."
   []
-  (swap! (:state (here)) assoc :battery (:battery battle/flywheel))
+  (swap! (:state (here)) assoc :battery (battle/store-cap))
   @!env)
 
 (defn knock-down-replicator!

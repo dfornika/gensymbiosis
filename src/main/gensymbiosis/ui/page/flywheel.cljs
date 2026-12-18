@@ -1,8 +1,8 @@
 (ns gensymbiosis.ui.page.flywheel
   "The flywheel: a wheel on the canvas page that players spin with a
-  swipe, a flick, a drag or the mouse wheel, filling their side's battery
-  (gensymbiosis.battle/spin), which building and charging gates draw from
-  before the robots. It keeps turning after a flick and slows down; the
+  swipe, a flick, a drag or the mouse wheel, topping up their side's store
+  of energy (gensymbiosis.battle/spin), which building, charging gates and
+  moving them draw from. It keeps turning after a flick and slows down; the
   faster it turns, the more energy it makes, up to what the server takes
   from one player a second. The server also stops a player's wheel for a
   while once they've given a turret and a half's worth, which takes about
@@ -83,15 +83,15 @@
         rows (battery-rows (:galaxy view) side 18)]
     ($ :div {:class "flywheel-chart" :data-testid "flywheel-chart"}
        (if (< (count rows) 2)
-         ($ :p {:class "galaxy-wait"} "BATTERY · a sample every ten seconds")
+         ($ :p {:class "galaxy-wait"} "STORE · a sample every ten seconds")
          ($ eva-ui/EvaBarChart
-            (clj->js {:data rows :xKey "t" :series [{:key "battery" :label "Battery" :tone "mint"}]
+            (clj->js {:data rows :xKey "t" :series [{:key "battery" :label "Store" :tone "mint"}]
                       :axes true :height 110
                       ;; Small numbers keep a decimal, so the axis doesn't
                       ;; read 2, 2, 1, 1, 0.
                       :formatY (fn [v] (if (< (js/Math.abs v) 10) (.toFixed v 1) (str (js/Math.round v))))
-                      :title (str "BATTERY · " (.toUpperCase (places/name-of side)))
-                      :titleJp "蓄電" :description "your side's battery, the last three minutes"}))))))
+                      :title (str "STORE · " (.toUpperCase (places/name-of side)))
+                      :titleJp "蓄電" :description "your side's store, the last three minutes"}))))))
 
 (defn- vibrate! [ms]
   (try (when (.-vibrate js/navigator) (.vibrate js/navigator ms)) (catch :default _ nil)))
@@ -214,10 +214,10 @@
              ($ :span {:data-testid "flywheel-given"}
                 (cond cooling? (let [m (quot cool-left 60) s (mod cool-left 60)]
                                  (str "cooling " m ":" (when (< s 10) "0") s))
-                      (= why "full") "battery full"
+                      (= why "full") "store full"
                       (and given cap) (str "you gave " given " of " cap)
                       :else "spin to charge")))
           ($ :p {:class "flywheel-hint"}
              (if (and error (not= why "cool") (not= why "full")) error
-                 "Swipe or flick the wheel, or scroll on it. Building draws from the battery first."))
+                 "Swipe or flick the wheel, or scroll on it. It tops up your side's store, which building and your gates draw on."))
           (when side ($ eva/frame-always ($ battery-chart {:side side}))))))

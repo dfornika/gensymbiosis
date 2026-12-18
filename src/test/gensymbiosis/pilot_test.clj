@@ -193,9 +193,9 @@
         _  (swap! (:state w) assoc :faction "marsh")]
     (testing "on its own side's planet only, and within what it can afford"
       (is (= {:error "world"} (world/field! w "dunes" g 1 "Lancers (Dan)")))
-      (swap! (:state w) update :hosts update-vals #(assoc % :energy 2.0))
-      (is (= {:error "energy"} (world/field! w "marsh" g 1 "Lancers (Dan)"))))
-    (swap! (:state w) update :hosts update-vals #(assoc % :energy 30.0))
+      (swap! (:state w) #(-> % (update :hosts update-vals (fn [h] (assoc h :energy 300.0))) (assoc :battery 2.0)))
+      (is (= {:error "energy"} (world/field! w "marsh" g 1 "Lancers (Dan)")) "the robots' own energy doesn't count"))
+    (swap! (:state w) assoc :battery 250.0)
     (let [before (battle/spendable (world/state w) "marsh")
           {:keys [ids]} (world/field! w "marsh" g 2 "Lancers (Dan)")
           s (world/state w)]
@@ -216,7 +216,7 @@
     (is (= 1.0 (battle/calibrated-upkeep {})) "an ordinary robot pays it all"))
   (let [{:keys [w]} (system)
         g  (:genome (first (filter :pos (vals (:hosts (world/state w))))))
-        _  (swap! (:state w) #(-> % (assoc :faction "marsh") (update :hosts update-vals (fn [h] (assoc h :energy 30.0)))))
+        _  (swap! (:state w) #(-> % (assoc :faction "marsh") (update :hosts update-vals (fn [h] (assoc h :energy 30.0))) (assoc :battery 250.0)))
         id (first (:ids (world/field! w "marsh" g 1 "Lancers (Dan)")))
         s  (world/state w)
         founder (get-in s [:hosts id])
@@ -250,7 +250,7 @@
 (deftest an-agent-watches-its-line-evolve
   (let [{:keys [ctx w dan]} (system)
         g  (:genome (first (filter :pos (vals (:hosts (world/state w))))))
-        _  (swap! (:state w) #(-> % (assoc :faction "marsh") (update :hosts update-vals (fn [h] (assoc h :energy 30.0)))))
+        _  (swap! (:state w) #(-> % (assoc :faction "marsh") (update :hosts update-vals (fn [h] (assoc h :energy 30.0))) (assoc :battery 250.0)))
         ids (:ids (world/field! w "marsh" g 2 "Lancers (Dan)"))]
     (dotimes [_ 30] (world/tick! w))
     (let [d (pilot/lineage {:state (atom {:envs {"marsh" {:world w}}})} "Lancers (Dan)")]
