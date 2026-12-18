@@ -177,13 +177,12 @@
 "))
 
 (def starter-links
+  "Each planet starts with its one gate, to the station; sides build any
+  others (gensymbiosis.battle/build-gate)."
   [[home "marsh" 0.2] ["marsh" home 0.2]
    [home "highlands" 0.15] ["highlands" home 0.15]
    [home "dunes" 0.15] ["dunes" home 0.15]
-   [home "canyon" 0.15] ["canyon" home 0.15]
-   ;; Two planets that see each other, so not every raid goes by the station.
-   ["marsh" "dunes" 0.08] ["dunes" "marsh" 0.08]
-   ["highlands" "canyon" 0.08] ["canyon" "highlands" 0.08]])
+   [home "canyon" 0.15] ["canyon" home 0.15]])
 
 ;; ---------------------------------------------------------------------------
 ;; Evaluating an environment's namespace
@@ -607,6 +606,12 @@
   so its robots are sent through straight away. Returns the moves made,
   as [from to id]."
   [es]
+  ;; Gates shot down or run out of power since last time take their links
+  ;; with them (gensymbiosis.battle/lose-gate).
+  (doseq [[_ {w :world}] (:envs @(:state es))
+          :let [[old] (swap-vals! (:state w) dissoc :gates-lost)]
+          [owner to] (:gates-lost old)]
+    (link! es owner to 0))
   (let [{:keys [envs links]} @(:state es)
         rolled (vec
                 (for [[[from to] rate] links
@@ -644,14 +649,18 @@
     ;; link with it, either way, is the planet's gate.
     (doseq [[id {w :world}] envs
             :let [both? (fn [f t] (or (= f home) (= t home)))
+                  s    (world/state w)
+                  ;; A gate lost since the links were read stays lost.
+                  lost (:gates-lost s)
                   out (into (sorted-set) (for [[[f t] r] links :when (pos? r)
-                                               :when (or (= f id) (and (= t id) (both? f t)))]
+                                               :when (or (= f id) (and (= t id) (both? f t)))
+                                               :when (not (contains? lost [f t]))]
                                            (if (= f id) t f)))
                   in  (into (sorted-set) (for [[[f t] r] links :when (pos? r)
-                                               :when (or (= t id) (and (= f id) (both? f t)))]
+                                               :when (or (= t id) (and (= f id) (both? f t)))
+                                               :when (not (contains? lost [f t]))]
                                            (if (= t id) f t)))
-                  gs  (into out in)
-                  s   (world/state w)]
+                  gs  (into out in)]
             :when (not= [gs out in] [(:gates s) (:gates-out s) (:gates-in s)])]
       (swap! (:state w) assoc :gates gs :gates-out out :gates-in in))
     ;; Every world hears who holds the station's Command Deck

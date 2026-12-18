@@ -161,6 +161,15 @@
                   (count (remove #(js/isFinite %) (array-seq vs))))))
     (catch :default _ nil)))
 
+(defn ^:export screen-of
+  "For the browser tests: where world point fx, fy (0-1 each way) is on
+  the canvas, as fractions of it [x y]."
+  [fx fy]
+  (when-let [[w h] (size)]
+    (let [[ww wh] (world-size [w h])
+          {:keys [zoom x y]} @!view]
+      (clj->js [(/ (+ x (* zoom fx ww)) w) (/ (+ y (* zoom fy wh)) h)]))))
+
 (defn ^:export debug
   "For the browser tests: what the last frame drew, and what's in the
   world. Positions in the world run from 0 to 1 across it; under :screen
@@ -379,9 +388,10 @@
         (-> hud (.rect x y (max 2 w) (max 2 h)) (.stroke #js {:width 1.5 :color 0xfff6a0 :alpha 0.9}))))))
 
 (defn- on-pointer-down
-  "On a robot: open its profile. Anywhere else: pan by dragging, or a
-  tap (which builds, sends picked robots, or stirs the dust). Two
-  fingers pinch to zoom."
+  "On one of your gates you can move: drag it somewhere else. On a robot:
+  open its profile. Anywhere else: pan by dragging, or a tap (which
+  builds, sends picked robots, or stirs the dust). Two fingers pinch to
+  zoom."
   [^js e]
   (let [sp (screen-point e)
         ps (swap! !pointers assoc (.-pointerId e) sp)]
@@ -389,13 +399,15 @@
       (do (reset! !press nil)
           (reset! !pinch (assoc (two-fingers ps) :zoom (:zoom @!view))))
       (when-let [at (->world sp)]
-        (when-not (engine/pick-robot! at)
+        ;; On one of your gates you can move: dragging moves it, a tap
+        ;; still taps it.
+        (when-not (and (not (engine/grab-gate! at)) (engine/pick-robot! at))
           (let [box? (and (engine/side-index) (.-shiftKey e))]
             (reset! !press {:from sp :to sp :view (when-let [s (size)] (fit-view @!view s))
                             :moved? false :box? box? :at (js/performance.now)})
             ;; Held still for a moment, on your side: drag a box to pick
             ;; your robots.
-            (when (and (engine/side-index) (not box?))
+            (when (and (engine/side-index) (not box?) (not (engine/dragging-gate?)))
               (let [press @!press]
                 (js/setTimeout (fn []
                                  (when (and (= (:at press) (:at @!press)) (not (:moved? @!press)))
@@ -409,6 +421,12 @@
     (when (contains? @!pointers id)
       (swap! !pointers assoc id sp))
     (cond
+      (and (engine/dragging-gate?) @!press
+           (or (:moved? @!press) (> (js/Math.hypot (- (first sp) (first (:from @!press)))
+                                                   (- (second sp) (second (:from @!press)))) 6)))
+      (do (swap! !press assoc :moved? true :gate? true)
+          (some-> (->world sp) engine/drag-gate!))
+
       (engine/carrying?)
       (some-> (->world sp) engine/carry!)
 
@@ -434,6 +452,8 @@
   (swap! !pointers dissoc (.-pointerId e))
   (when (< (count @!pointers) 2) (reset! !pinch nil))
   (engine/put-down!)
+  (when (engine/drop-gate!) (sound/sfx! :chirp))
+  (when (:gate? @!press) (reset! !press nil))
   (when-let [{:keys [from to moved? box?]} @!press]
     (reset! !press nil)
     (cond

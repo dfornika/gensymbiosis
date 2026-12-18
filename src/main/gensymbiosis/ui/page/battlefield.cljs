@@ -550,17 +550,18 @@
 
 (defn- draw-gate!
   "A gate end: a dark throat with a turning ring of pixels in the colour
-  of the side whose gate it is, and a spark in the colour of the world it
-  leads to. Under it, its power (blue; only at the side's own end) and
-  its health; a closed end's ring stands still and grey, with a bar
-  across it. `state` is [power health open? side to] (0-100), or nil."
+  of the world it leads to, so a gate reads at a glance by where it
+  goes, and a spark in the colour of the side whose gate it is. Under
+  it, its power (blue; only at the side's own end) and its health; a
+  closed end's ring stands still and grey, with a bar across it. `state`
+  is [power health open? side to] (0-100), or nil."
   [^js g ^js over [x y] t ww wh px state]
   (let [cx (* x ww) cy (* y wh) r (* px 16)
         [power health open? fi to] state
         open? (or (nil? state) open?)
         fi    (or fi 6)
         dest  (let [i (.indexOf (clj->js faction-names) to)] (if (neg? i) 6 i))
-        c  (if open? (faction-colour fi) 0x5a5c66)]
+        c  (if open? (faction-colour (if to dest fi)) 0x5a5c66)]
     ;; A wormhole: a glow in the far world's colour, a dark throat, and
     ;; two rings of pixels turning opposite ways.
     (when open?
@@ -575,7 +576,7 @@
           (-> g (.rect (- (+ cx (* rr (js/Math.cos a))) px) (- (+ cy (* rr (js/Math.sin a))) px) (* 2 px) (* 2 px))
               (.fill #js {:color c :alpha (if (even? i) 1 0.55)})))))
     (when (and open? to)
-      (-> g (.rect (- cx (* 2 px)) (- cy (* 2 px)) (* 4 px) (* 4 px)) (.fill #js {:color (faction-colour dest)})))
+      (-> g (.rect (- cx (* 2 px)) (- cy (* 2 px)) (* 4 px) (* 4 px)) (.fill #js {:color (faction-colour fi)})))
     (when-not open?
       (-> g (.rect (- cx r) (- cy px) (* 2 r) (* 2 px)) (.fill #js {:color 0xff4a3a :alpha 0.85})))
     (when state
@@ -604,8 +605,9 @@
 
 (defn- draw-gate-mark!
   "Whose gate this is, drawn over the fog so it reads at any zoom: your
-  own side's gates in your colour with an arrow pointing out through
-  them, and anyone else's in red warning brackets. Returns the label to
+  own side's gates with an arrow pointing out through them, in the
+  colour of the world they lead to (so the whole gate reads as where it
+  goes), and anyone else's in red warning brackets. Returns the label to
   show over it, [text colour], or nil."
   [^js g [x y] ts ww wh px zoom me state]
   (let [[_ _ open? fi to] state]
@@ -613,7 +615,7 @@
       (let [cx (* x ww) cy (* y wh) r (* px 16)
             lw (max px (/ 2 zoom))]
         (if (= fi me)
-          (let [c  (faction-colour me)
+          (let [c  (or (:colour (places/by-id to)) (faction-colour me))
                 a  (if open? 0.95 0.5)
                 ;; A chevron above the ring, pointing up and out.
                 ay (- cy r (* 6 px) (* 2 px (js/Math.sin (* 3 ts))))
@@ -624,7 +626,7 @@
             (-> g (.moveTo cx (- ay s)) (.lineTo cx (+ ay s))
                 (.stroke #js {:width (* 1.5 lw) :color c :alpha a}))
             ;; The far end of your gate on someone else's world is your
-            ;; way home.
+            ;; way home. The label is in the colour of where it goes.
             [(if (= to (nth faction-names me nil))
                "\u21a9 Home"
                (str "\u2192 " (places/name-of to)))
@@ -667,6 +669,26 @@
              (filter #(< (second %) 0.07))
              (sort-by second)
              ffirst)))
+
+(defonce ^{:doc "Your gate end being dragged to a new spot: {:id :moved?
+  :at [x y]} (0-1), or nil (gensymbiosis.ui.page.engine/grab-gate!)."}
+  !gate-drag (atom nil))
+
+(defn movable-gate-near
+  "The id of side `fi`'s gate end near x, y (0-1) that it can move: a
+  near end on its own planet, or the far end of its gate on someone
+  else's, but not its gate to the station (gensymbiosis.battle/move-gate)."
+  [fi x y]
+  (let [{:keys [gates gate-state env]} @!field]
+    (when (and fi (not= "home" env))
+      (some->> gates
+               (keep (fn [[id [gx gy]]]
+                       (let [[power _ _ side to] (get gate-state id)]
+                         (when (and (= side fi) (not (and (number? power) (= "home" to))))
+                           [id (js/Math.hypot (* 1.5 (- x gx)) (- y gy))]))))
+               (filter #(< (second %) 0.045))
+               (sort-by second)
+               ffirst))))
 
 (defonce ^:private !pruned (atom 0))
 
@@ -835,12 +857,15 @@
     (when floor
       (set! (.-visible floor) (boolean tac?))
       (when tac? (draw-tactical-floor! floor ww wh px zoom view)))
-    (doseq [[gid p] (:gates f)]
+    (let [{:keys [id at]} @!gate-drag
+          ;; A gate end you're dragging is drawn where your finger is.
+          gates (cond-> (:gates f) (and at (contains? (:gates f) id)) (assoc id at))]
+    (doseq [[gid p] gates]
       (draw-gate! under over p ts ww wh px (get-in f [:gate-state gid])))
     (when marks
       (.clear marks)
       (let [gi (volatile! 0)]
-        (doseq [[gid [x y :as p]] (:gates f)]
+        (doseq [[gid [x y :as p]] gates]
           (when-let [[text colour] (draw-gate-mark! marks p ts ww wh px zoom me (get-in f [:gate-state gid]))]
             (when gate-labels
               (let [^js tx (gate-label! gate-labels @gi)
@@ -865,7 +890,7 @@
                                    (- (* y wh) (* 1.6 r) (/ 22 zoom)))))))))
         (when gate-labels
           (doseq [j (range @gi (.. gate-labels -children -length))]
-            (set! (.-visible ^js (aget (.-children gate-labels) j)) false)))))
+            (set! (.-visible ^js (aget (.-children gate-labels) j)) false))))))
     (doseq [w (:wrecks fx)]
       (draw-wreck! under w t ww wh px))
     (doseq [b (:builds f)]

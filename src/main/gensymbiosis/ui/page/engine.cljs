@@ -398,6 +398,35 @@
       (link! :carry id (first at) (second at) true))
     moved?))
 
+(defn grab-gate!
+  "Take hold of your gate end at world point `at`, if one you can move is
+  there (not your gate to the station), so dragging moves it. True if
+  one was taken."
+  [{:keys [x y width height]}]
+  (when-let [id (battlefield/movable-gate-near (side-index) (/ x width) (/ y height))]
+    (reset! battlefield/!gate-drag {:id id :moved? false})
+    true))
+
+(defn dragging-gate? [] (some? @battlefield/!gate-drag))
+
+(defn drag-gate!
+  "Pointer moved to x, y (world pixels) while holding a gate end: it
+  comes along, here only until it's let go."
+  [{:keys [x y width height]}]
+  (when @battlefield/!gate-drag
+    (swap! battlefield/!gate-drag assoc :moved? true
+           :at [(max 0.02 (min 0.98 (/ x width))) (max 0.02 (min 0.98 (/ y height)))])))
+
+(defn drop-gate!
+  "Let go of a gate end: it moves there, if it moved (the server says
+  whether it can, and takes the energy). True if it moved."
+  []
+  (when-let [{:keys [id moved? at]} @battlefield/!gate-drag]
+    (reset! battlefield/!gate-drag nil)
+    (when (and moved? at)
+      (link! :move-gate id (first at) (second at))
+      true)))
+
 (defn ask-card!
   "Ask the server for robot `id`'s gene card; it lands in
   gensymbiosis.ui.page.battlefield/!cards."

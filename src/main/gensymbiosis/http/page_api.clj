@@ -167,6 +167,14 @@
    "full"   "That gate is already fully charged."
    "energy" "Your robots here don't have enough energy for that yet."})
 
+(def ^:private move-gate-refusals
+  "What a page says when moving a gate is refused (gensymbiosis.battle/move-gate)."
+  {"gate"   "That isn't one of your gates."
+   "home"   "Your gate to the station stays where it is."
+   "place"  "Too close to the edge."
+   "taken"  "Something's already built there."
+   "energy" "Your robots here don't have enough energy to move it."})
+
 (def ^:private new-gate-refusals
   "What a page says when a new gate is refused (gensymbiosis.battle/build-gate)."
   {"world"  "You can only build a gate on your own planet."
@@ -394,6 +402,23 @@
                             (send-json! socket {:type "built" :ok false :why why
                                                 :error (gate-refusals why why)})
                             (send-json! socket {:type "built" :ok true :kind "power"}))))))
+
+           "move-gate"
+           (limited (fn []
+                      (let [side (when (and sd @player) (sides/side-of sd @player))
+                            w    (and es (envs/world-of es (looking)))
+                            {:keys [id x y]} msg]
+                        (cond
+                          (nil? side) (refuse "pick a side first")
+                          (nil? w) (refuse "no world here")
+                          (not (string? id)) (refuse "id should be the gate end's id")
+                          (not (and (number? x) (number? y) (<= 0 x 1) (<= 0 y 1)))
+                          (refuse "x and y should be numbers from 0 to 1")
+                          :else
+                          (if-let [why (world/move-gate! w side id (double x) (double y))]
+                            (send-json! socket {:type "built" :ok false :why why :kind "move"
+                                                :error (move-gate-refusals why why)})
+                            (send-json! socket {:type "built" :ok true :kind "move"}))))))
 
            "spin"
            (limited (fn []
