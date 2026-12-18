@@ -34,8 +34,55 @@ const pressRobot = (page, i) => page.evaluate((i) => {
 
 const browser = await chromium.launch({ channel: 'chrome' });
 const errors = [];
+
+// What each page's socket said lately, and its console, to print when a
+// wait for a battlefield times out.
+const trail = new Map();
+const watchWire = (p, who) => {
+  const t = { who, frames: [], notes: [] };
+  trail.set(p, t);
+  const keep = (a, x) => { a.push(x); if (a.length > 40) a.shift(); };
+  const at = () => new Date().toISOString().slice(14, 23);
+  p.on('console', (m) => keep(t.notes, `${at()} ${m.type()}: ${m.text()}`));
+  p.on('websocket', (ws) => {
+    keep(t.frames, `${at()} open ${ws.url()}`);
+    ws.on('close', () => keep(t.frames, `${at()} closed`));
+    const read = (dir) => (f) => {
+      try {
+        const m = JSON.parse(f.payload);
+        if (m.type === 'battle') {
+          const last = t.frames[t.frames.length - 1];
+          const tag = `${dir} battle ${m.env}`;
+          if (last && last.endsWith(tag + ' …')) return;
+          if (last && last.endsWith(tag)) { t.frames[t.frames.length - 1] = last + ' …'; return; }
+          keep(t.frames, `${at()} ${tag}`);
+        } else if (m.type !== 'census') {
+          keep(t.frames, `${at()} ${dir} ${m.type}${'env' in m ? ' ' + m.env : ''}${m.message ? ' ' + m.message : ''}`);
+        }
+      } catch (_) { /* not JSON */ }
+    };
+    ws.on('framereceived', read('in'));
+    ws.on('framesent', read('out'));
+  });
+};
+const dump = async (p, why) => {
+  const t = trail.get(p);
+  const d = await p.evaluate(() => {
+    try {
+      const d = gensymbiosis.ui.page.stage.debug();
+      return { env: d.env, robots: d.robots.length, fog: !!d.fog, url: location.hash,
+               pressed: [...document.querySelectorAll('[data-testid="look-at"][aria-pressed="true"]')].map((b) => b.dataset.env),
+               canvas: document.querySelector('[data-testid="canvas-env"]')?.dataset.env };
+    } catch (e) { return { error: String(e) }; }
+  }).catch((e) => ({ error: String(e) }));
+  console.log(`# ${why} (${t?.who ?? '?'}): ${JSON.stringify(d)}`);
+  for (const l of t?.frames ?? []) console.log(`#   ${l}`);
+  for (const l of t?.notes ?? []) console.log(`#   console ${l}`);
+};
+const orDump = (p, why) => async (e) => { await dump(p, why); throw e; };
 try {
   const page = await browser.newPage();
+  watchWire(page, 'page');
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
@@ -57,7 +104,8 @@ try {
     const debug = () => gensymbiosis.ui.page.stage.debug();
     const lookAt = async (env) => {
       await page.locator(`[data-testid="look-at"][data-env="${env}"]`).click();
-      await page.waitForFunction(`gensymbiosis.ui.page.stage.debug().env === ${JSON.stringify(env)}`, null, { timeout: 30000 });
+      await page.waitForFunction(`gensymbiosis.ui.page.stage.debug().env === ${JSON.stringify(env)}`, null, { timeout: 30000 })
+        .catch(orDump(page, `looking at ${env}`));
     };
     // Fog only on rival planets: none on your own planet (where picking
     // takes you) or on the station.
@@ -110,6 +158,7 @@ try {
   // The world: {dust, robots, census, shapes, screen: {robots}}.
   const worldIn = (p, pred, what, timeout = 15000) =>
     p.waitForFunction(`(${pred.toString()})(gensymbiosis.ui.page.stage.debug())`, null, { timeout })
+      .catch(orDump(p, what))
       .then(() => check(true, what));
   const knownGood = (w) => w.dust === 70 && w.shapes >= 70;
   await page.locator('[data-testid=stage] canvas').waitFor({ timeout: 15000 });
@@ -196,6 +245,7 @@ try {
   check(true, 'with the token the canvas page links to the server');
 
   const watcher = await (await browser.newContext()).newPage();
+  watchWire(watcher, 'watcher');
   watcher.on('pageerror', (e) => errors.push(`watcher: ${e.message}`));
   await watcher.goto(`${base}/ui/`);
   await watcher.getByTestId('link').getByText(/watching/).waitFor({ timeout: 45000 });
