@@ -55,7 +55,7 @@
 (deftest tools-list
   (is (= #{"list_definitions" "get_definition" "define" "call" "rollback" "log"
            "list_starters" "load_starter" "habitat" "habitat_event" "set_world" "eval"
-           "census" "wait" "strains" "sample" "organism" "express" "disassemble" "search" "sandbox" "phylogeny" "release" "vaccinate" "cull" "life_params" "dreams" "dream" "forecast" "sweep"
+           "census" "wait" "strains" "sample" "organism" "express" "disassemble" "search" "sandbox" "phylogeny" "release" "vaccinate" "cull" "life_params" "dreams" "dream" "forecast" "sweep" "tournament"
            "watch" "intervene" "set_watch" "define_controller"
            "environments" "environment" "define_environment" "link_environments" "remove_environment" "show_on_canvas"}
          (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
@@ -156,6 +156,21 @@
         (is (contains? #{0 0.3} (:wildest r)))
         (is (= 30 (:tick (world/census (:world c)))) "and the world itself hasn't moved"))
       (is (:error (:structuredContent (tool c "sweep" {:param "tick-ms"})))))
+    (testing "a tournament with entrants of your own"
+      (let [v (first (vals (:viruses (world/state (:world c)))))
+            r (:structuredContent (tool c "tournament" {:entrants {"mine" "[(coat 3) (gene (tag odd? :virion))]"
+                                                                   "local" (:id v)}
+                                                        :classics false :runs 1 :ticks 20}))]
+        (is (= #{"mine" "local"} (set (map name (:names r)))))
+        (is (= 1 (count (:games r))))
+        (is (= 2 (count (:standings r))))
+        (is (= (set (map name (:names r))) (set (map name (keys (:entrants r))))))
+        (is (= 30 (:tick (world/census (:world c)))) "and the world itself hasn't moved"))
+      (is (re-find #"at most 6" (:error (:structuredContent (tool c "tournament" {:entrants {"a" "[(coat 1) (gene (tag odd? :virion))]"
+                                                                                            "b" "[(coat 2) (gene (tag odd? :virion))]"
+                                                                                            "c" "[(coat 3) (gene (tag odd? :virion))]"}})))))
+      (is (re-find #"already a classic" (:error (:structuredContent (tool c "tournament" {:entrants {"imp" "[(coat 1)]"}})))))
+      (is (re-find #"at least two" (:error (:structuredContent (tool c "tournament" {:classics false}))))))
     (testing "expressing a genome by hand"
       (let [r (:structuredContent (tool c "express" {:genome "[(map inc) (tag (> 6) :divide)]" :inputs [5 6]}))]
         (is (= [6 7 :divide] (map #(if (string? %) (keyword (subs % 1)) %) (:out r))))
