@@ -132,6 +132,15 @@ to six of that side's robots, one driver per robot:
   the share of upkeep it pays and why, its net, and so when it starves,
   can divide, or dies of old age. The page's profile card draws the same
   budget as two bars.
+- `pilot_lineage` follows a line the player founded across every world:
+  fielded, births, deaths by cause, deepest generation, who's alive
+  where, and for each living generation how many still carry the
+  founder's exact genome, which founder proteins have been lost, and
+  which new ones have caught on (at least 20% of the generation), with
+  the commonest variants and a one-line headline. With no line given it
+  lists the player's lines. Each world keeps the record under `:lines`
+  (the founder's genome where it was fielded, counts of births and
+  deaths), so it lasts as long as the world does.
 - `pilot_say` writes a line of monologue (140 characters at most), shown
   on the robot's card with the person's name.
 

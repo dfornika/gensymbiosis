@@ -46,7 +46,7 @@
 (deftest the-public-server-lists-the-pilot-tools
   (let [{:keys [ctx]} (system)
         names (set (map :name (:tools (:result (mcp/handle ctx {:jsonrpc "2.0" :id 1 :method "tools/list"})))))]
-    (is (every? names ["pilot_robots" "pilot_inhabit" "pilot_release" "pilot_look" "pilot_order" "pilot_wait" "pilot_say" "pilot_field" "field_guide"]))
+    (is (every? names ["pilot_robots" "pilot_inhabit" "pilot_release" "pilot_look" "pilot_order" "pilot_wait" "pilot_say" "pilot_field" "field_guide" "pilot_lineage"]))
     (is (not (names "eval")) "and still nothing that runs code")))
 
 (deftest a-player-drives-their-sides-robots
@@ -246,3 +246,20 @@
       (let [g (data (tool ctx dan "field_guide" {}))]
         (is (string? (get-in g [:energy :spending])))
         (is (number? (get-in g [:worlds "home" :max_age])))))))
+
+(deftest an-agent-watches-its-line-evolve
+  (let [{:keys [ctx w dan]} (system)
+        g  (:genome (first (filter :pos (vals (:hosts (world/state w))))))
+        _  (swap! (:state w) #(-> % (assoc :faction "marsh") (update :hosts update-vals (fn [h] (assoc h :energy 30.0)))))
+        ids (:ids (world/field! w "marsh" g 2 "Lancers (Dan)"))]
+    (dotimes [_ 30] (world/tick! w))
+    (let [d (pilot/lineage {:state (atom {:envs {"marsh" {:world w}}})} "Lancers (Dan)")]
+      (is (= 2 (:fielded d)))
+      (is (= (count g) (get-in d [:founder :length])) "it remembers the founder's design")
+      (is (= (:alive d) (reduce + (map :alive (:generations d)))))
+      (is (every? #(<= (:founders_genome %) (:alive %)) (:generations d))))
+    (is (some? (world/line-record w "Lancers (Dan)")))
+    (testing "the tool lists your lines, and refuses one that isn't here"
+      (is (= ["Lancers (Dan)"] (map :line (:lines (data (tool ctx dan "pilot_lineage" {}))))))
+      (is (= 2 (:fielded (data (tool ctx dan "pilot_lineage" {:line "Lancers"})))) "by its short name too")
+      (is (re-find #"no line" (:error (data (tool ctx dan "pilot_lineage" {:line "Nobody"}))))))))
