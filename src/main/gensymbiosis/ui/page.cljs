@@ -100,7 +100,8 @@
 
 (defui toolbar [{:keys [envs-open? set-envs-open! open-sides!]}]
   (let [[sound? set-sound!] (uix/use-state (sound/on?))
-        [pixels? set-pixels!] (uix/use-state @stage/!pixels)]
+        [pixels? set-pixels!] (uix/use-state @stage/!pixels)
+        tactical?             (hooks/use-atom battlefield/!tactical)]
     ($ :div {:class "page-toolbar"}
        ($ :button {:class "quiet" :on-click #(set-envs-open! (not envs-open?)) :aria-pressed envs-open?}
           "Environments")
@@ -114,6 +115,10 @@
                    :title "Draw the canvas in big pixels, or smooth"
                    :on-click (fn [] (stage/set-pixels! (not pixels?)) (set-pixels! (not pixels?)))}
           "Pixels")
+       ($ :button {:class "quiet" :aria-pressed (boolean tactical?) :data-testid "tactical"
+                   :title "Draw the battle as a tactical display: each robot the outline of its mecha"
+                   :on-click #(battlefield/set-tactical! (not tactical?))}
+          "Tactical")
        ($ side-chip {:on-open open-sides!})
        ($ fps)
        ($ link-status))))

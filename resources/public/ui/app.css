@@ -368,3 +368,14 @@ main.monitor { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
                              background: var(--eu-surface, #0b0607); }
 .galaxy-detail .env-detail button { color: var(--eu-accent, #f08724); background: transparent; border: 1px solid var(--eu-border, #f08724); }
 .env-current { display: grid; gap: .3rem; }
+
+/* Mecha portraits (gensymbiosis.ui.mecha): the robot drawn large from its
+   genes, on a faint hangar grid. */
+.mecha-portrait { display: block; overflow: visible; }
+.profile-mecha { display: flex; justify-content: center; margin: .4rem 0; padding: .4rem 0;
+                 background: linear-gradient(rgba(240,135,36,.08) 1px, transparent 1px) 0 0 / 12px 12px,
+                             linear-gradient(90deg, rgba(240,135,36,.08) 1px, transparent 1px) 0 0 / 12px 12px,
+                             radial-gradient(ellipse at 50% 60%, #1d1426, #07050b 70%);
+                 border: 1px solid rgba(240,135,36,.35); }
+.lab-head .mecha-portrait { background: radial-gradient(ellipse at 50% 60%, #1d1426, #07050b 70%);
+                            border: 1px solid rgba(240,135,36,.35); }

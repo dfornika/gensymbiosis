@@ -142,6 +142,8 @@
           z (clamp (min-zoom) max-zoom zoom)]
       (reset! !view (fit-view {:zoom z :x (- (/ w 2) (* z fx ww)) :y (- (/ h 2) (* z fy wh))} [w h])))))
 
+(defonce ^:private !tick-ms (atom 0))
+
 (defn ^:export debug
   "For the browser tests: what the last frame drew, and what's in the
   world. Positions in the world run from 0 to 1 across it; under :screen
@@ -149,6 +151,10 @@
   []
   (let [c (engine/counts)]
     (clj->js (assoc c :shapes @!drawn :fps @!fps
+                    ;; How long a frame takes to draw (ms, smoothed), and
+                    ;; whether it's the Tactical look.
+                    :tick-ms (/ (js/Math.round (* 100 @!tick-ms)) 100)
+                    :tactical @battlefield/!tactical
                     :zoom (:zoom @!view)
                     ;; Which world's battle the page shows.
                     :env (:env @battlefield/!field)
@@ -166,6 +172,12 @@
                            {:dark (count (filter #{"4"} f)) :cells (count f)})
                     :screen {:robots (vec (keep on-screen (:robots c)))
                              :floor  (open-floor)}))))
+
+(defn ^:export crowd
+  "For the browser tests: draw `n` extra copies of the robots on show, to
+  see how the canvas copes with a crowd (0: none)."
+  [n]
+  (battlefield/crowd! n))
 
 (def max-shapes 5000)
 
@@ -266,7 +278,16 @@
 
 (declare draw-box!)
 
-(defn- tick! [^js ticker]
+(declare tick-body!)
+
+(defn- tick!
+  "One frame, timed: how long drawing takes, smoothed, for the tests."
+  [^js ticker]
+  (let [t0 (js/performance.now)]
+    (tick-body! ticker)
+    (swap! !tick-ms (fn [m] (+ (* 0.9 m) (* 0.1 (- (js/performance.now) t0)))))))
+
+(defn- tick-body! [^js ticker]
   (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front ^js bf-under ^js bf-layer ^js bf-over ^js fog ^js labels]} @!pixi
         [w h]  (size)
         [ww wh] (world-size [w h])

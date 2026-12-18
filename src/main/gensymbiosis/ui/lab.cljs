@@ -6,7 +6,8 @@
   The analysis runs here in the page with gensymbiosis.life.lab, the same
   code the server has; the server lends the organisms, runs the sandbox
   and does the release (which needs the token)."
-  (:require [cljs.reader :as reader]
+  (:require [gensymbiosis.ui.mecha :as mecha]
+            [cljs.reader :as reader]
             [clojure.string :as str]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.lab :as lab]
@@ -480,6 +481,8 @@
             ($ :<>
                ($ :div {:class "lab-head"}
                   ($ thumb {:organism (cond-> selected ok? (assoc :genome genome)) :size 5})
+                  (when-not (= :virus (:kind selected))
+                    ($ mecha/portrait {:organism (cond-> selected ok? (assoc :genome genome)) :size 150}))
                   ($ :div
                      ($ :strong (:id selected))
                      ($ :div {:class "muted"}

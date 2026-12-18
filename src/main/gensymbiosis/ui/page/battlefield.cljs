@@ -8,9 +8,15 @@
   Zoomed in, each robot is its pixel sprite (built once from its genome,
   and again only when its parts or state change), with a mark in its
   faction's colour under its feet. Zoomed out, or in a big crowd, each is
-  a dot in its faction's colour."
+  a dot in its faction's colour.
+
+  The Tactical look draws the same battle as a display: the floor dimmed
+  under a grid, each robot as the outline of its mecha
+  (gensymbiosis.life.mecha) in its faction's colour, and target brackets
+  on the picked and the infected."
   (:require ["pixi.js" :as pixi]
             [cljs.reader]
+            [gensymbiosis.life.mecha :as mecha]
             [gensymbiosis.life.places :as places]
             [gensymbiosis.life.sprites :as sprites]
             [gensymbiosis.ui.page.sound :as sound]
@@ -244,6 +250,115 @@
   families still differ."
   [fi look]
   (+ (nth faction-hues (bit-and fi 7)) (- (mod (or (:hue look) 0) 24) 12)))
+
+;; ---------------------------------------------------------------------------
+;; The Tactical look
+
+(def tactical-key "gensymbiosis-tactical")
+
+(defonce !tactical
+  (atom (= "on" (try (.getItem js/localStorage tactical-key) (catch :default _ nil)))))
+
+(defn set-tactical!
+  "Draw the battle as a tactical display (true) or in pixels."
+  [on?]
+  (reset! !tactical (boolean on?))
+  (try (.setItem js/localStorage tactical-key (if on? "on" "off")) (catch :default _ nil)))
+
+;; Each robot's outline, as flat arrays of points one unit tall:
+;; {[id parts] [#js [x y x y ...] ...]}.
+(defonce ^:private !glyphs (atom {}))
+
+(defn- glyph [id look]
+  (let [k [id (:parts look)]]
+    (or (get @!glyphs k)
+        (let [polys (mapv (fn [pts] (clj->js (mapcat identity pts)))
+                          (mecha/silhouette (mecha/plan (vec (:genome look)) (:parts look)) 1))]
+          (when (> (count @!glyphs) 3000) (reset! !glyphs {}))
+          (swap! !glyphs assoc k polys)
+          polys))))
+
+(def tactical-amber 0xffa31a)
+(def tactical-green 0x3dff9a)
+
+(defn- scaled [^js pts sx sy k flip?]
+  (let [n (.-length pts) out (js/Array. n)]
+    (loop [j 0]
+      (when (< j n)
+        (aset out j (+ sx (* k (if flip? (- (aget pts j)) (aget pts j)))))
+        (aset out (inc j) (+ sy (* k (aget pts (inc j)))))
+        (recur (+ j 2))))
+    out))
+
+(defn- brackets!
+  "Target brackets, corners only, around sx, sy, `r` out."
+  [^js g sx sy r width colour alpha]
+  (let [l (* 0.45 r)]
+    (doseq [[dx dy] [[-1 -1] [1 -1] [1 1] [-1 1]]
+            :let [cx (+ sx (* dx r)) cy (+ sy (* dy r))]]
+      (-> g (.moveTo (- cx (* dx l)) cy) (.lineTo cx cy) (.lineTo cx (- cy (* dy l)))))
+    (.stroke g #js {:width width :color colour :alpha alpha})))
+
+(defn- draw-tactical-floor!
+  "The floor dimmed, under a faint green grid and an amber frame."
+  [^js g ww wh px]
+  (-> g (.rect 0 0 ww wh) (.fill #js {:color 0x02060a :alpha 0.62}))
+  (let [step (* 16 px)]
+    (doseq [x (range 0 ww step)] (.moveTo g x 0) (.lineTo g x wh))
+    (doseq [y (range 0 wh step)] (.moveTo g 0 y) (.lineTo g ww y))
+    (.stroke g #js {:width (max 1 (* 0.5 px)) :color tactical-green :alpha 0.13}))
+  (-> g (.rect 0 0 ww wh) (.stroke #js {:width (* 2 px) :color tactical-amber :alpha 0.55})))
+
+(defn- draw-tactical-robot!
+  "Robot `id` as its outline: dark inside, its faction's colour around,
+  its eyes a dot of its state's colour; zoomed out, a small diamond."
+  [^js under ^js over id look flags sx sy px zoom dots? picked?]
+  (let [fi     (flag-faction flags)
+        c      (faction-colour fi)
+        sick?  (= 1 (bit-and flags 3))
+        state  (flag-state flags)
+        eye    (case state :I 0xff3b3b :R 0x4fb4ff 0x7dffb0)
+        health (bit-and (bit-shift-right flags 7) 3)
+        line   (max (* 0.6 px) (/ 1 zoom))]
+    (if (or dots? (nil? look))
+      (let [r (* px 2.6)]
+        (-> under (.moveTo sx (- sy r)) (.lineTo (+ sx r) sy) (.lineTo sx (+ sy r)) (.lineTo (- sx r) sy) (.closePath)
+            (.fill #js {:color 0x05030c :alpha 0.85})
+            (.stroke #js {:width line :color c :alpha 0.95}))
+        (when (or picked? sick?)
+          (brackets! over sx sy (* 2.2 r) line (if sick? 0xff3b3b tactical-amber) 0.9)))
+      (let [k     (* px sprites/h)
+            flip? (pos? (bit-and flags 64))]
+        (doseq [pts (glyph id look)]
+          (-> under (.poly (scaled pts sx sy k flip?) true)
+              (.fill #js {:color 0x05030c :alpha 0.8})
+              (.stroke #js {:width line :color c :alpha 0.95})))
+        (-> over (.rect (- sx px) (- sy (* 0.36 k)) (* 2 px) px) (.fill #js {:color eye :alpha 0.95}))
+        (when (or picked? sick?)
+          (brackets! over sx sy (* 0.62 k) line (if sick? 0xff3b3b tactical-amber) (if sick? (+ 0.5 (* 0.5 (js/Math.sin (* 0.01 (now))))) 0.9)))
+        (when (< health 3)
+          (doseq [j (range 4)]
+            (-> over (.rect (+ (- sx (* 0.3 k)) (* j 0.16 k)) (- sy (* 0.62 k)) (* 0.13 k) px)
+                (.fill #js {:color (if (< j (inc health)) (if (< health 2) 0xff3b3b tactical-green) 0x203028) :alpha 0.9}))))))))
+
+;; For the browser tests: this many copies of the robots on show, drawn
+;; as well, to see how the canvas copes with a crowd. {:n :robots :looks}
+(defonce !crowd (atom nil))
+
+(defn crowd!
+  "Draw `n` extra copies of the robots now on show, scattered (0: none)."
+  [n]
+  (let [f @!field
+        ids (vec (keys (:robots f)))]
+    (reset! !crowd
+            (when (and (pos? n) (seq ids))
+              (let [extra (for [j (range n)
+                                :let [src (nth ids (mod j (count ids)))
+                                      r   (get-in f [:robots src])
+                                      x   (rand) y (rand)]]
+                            [(str "crowd" j) (assoc r :x0 x :x1 x :y0 y :y1 y) (get-in f [:looks src])])]
+                {:robots (into {} (map (fn [[id r]] [id r])) extra)
+                 :looks  (into {} (keep (fn [[id _ l]] (when l [id l]))) extra)})))))
 
 (defn- robot-texture [id look state fi]
   (let [k [id state (:parts look) fi]]
@@ -485,7 +600,11 @@
   [^js under ^js layer ^js over {:keys [ww wh px zoom ^js labels]}]
   (let [t     (now)
         ts    (/ t 1000)
-        f     @!field
+        f     (let [f @!field]
+                (if-let [c @!crowd]
+                  (-> f (update :robots merge (:robots c)) (update :looks merge (:looks c)))
+                  f))
+        tac?  @!tactical
         fx    (swap! !fx (fn [fx]
                            (-> fx
                                (update :shots (fn [ss] (filterv #(< (- t (:born %)) 260) ss)))
@@ -500,6 +619,7 @@
         sel   @!selected]
     (.clear under)
     (.clear over)
+    (when tac? (draw-tactical-floor! under ww wh px))
     (doseq [[gid p] (:gates f)]
       (draw-gate! under over p ts ww wh px (get-in f [:gate-state gid])))
     (doseq [w (:wrecks fx)]
@@ -514,7 +634,13 @@
             sx    (* x ww) sy (* y wh)
             look  (get-in f [:looks id])]
         (when (piloted? flags) (trail! id x y t))
-        (if (or dots? (nil? look))
+        (cond
+          tac?
+          (do (draw-tactical-robot! under over id look flags sx sy px zoom dots? (contains? sel id))
+              (when (piloted? flags)
+                (-> over (.circle sx sy (* px 14)) (.stroke #js {:width (/ 2 zoom) :color pilot-colour :alpha 0.8}))))
+
+          (or dots? (nil? look))
           (let [s (* px (if dots? 2 3))]
             (when (contains? sel id)
               (-> over (.rect (- sx (* 2 s)) (- sy (* 2 s)) (* 4 s) (* 4 s)) (.stroke #js {:width px :color 0xfff6a0 :alpha 0.9})))
@@ -530,6 +656,7 @@
                 (-> over (.circle sx sy (* 3 u)) (.stroke #js {:width (/ 2 zoom) :color pilot-colour :alpha pulse}))
                 (-> over (.moveTo sx (- dy d)) (.lineTo (+ sx d) dy) (.lineTo sx (+ dy d)) (.lineTo (- sx d) dy)
                     (.closePath) (.fill #js {:color pilot-colour :alpha 0.95})))))
+          :else
           (let [state  (if (and (pos? (bit-and flags 4)) (not= 1 (bit-and flags 3))) :latent (flag-state flags))
                 ^js tx (robot-texture id look state fi)
                 ^js s  (or (aget kids @i) (let [s (pixi/Sprite.)] (.addChild layer s) s))
@@ -596,7 +723,7 @@
             :let [a (- 1 (/ (- t born) 260))]
             :when (<= a 1)]
       (let [ax (* x1 ww) ay (* y1 wh) bx (* x2 ww) by (* y2 wh)]
-        (-> over (.moveTo ax ay) (.lineTo bx by) (.stroke #js {:width (* 4 px) :color 0xff3060 :alpha (* 0.35 a)}))
+        (-> over (.moveTo ax ay) (.lineTo bx by) (.stroke #js {:width (* 4 px) :color (if tac? tactical-amber 0xff3060) :alpha (* 0.35 a)}))
         (-> over (.moveTo ax ay) (.lineTo bx by) (.stroke #js {:width px :color 0xfff0f4 :alpha a}))
         (-> over (.circle bx by (* 3 px a)) (.fill #js {:color 0xffd0a0 :alpha a}))))
     (doseq [{:keys [x y vx vy born c]} (:sparks fx)]

@@ -353,6 +353,9 @@ try {
     check(await card.isVisible(), 'clicking a robot opens its profile');
     const name = await card.getByRole('heading', { level: 2 }).textContent();
     check(/^[A-Z][a-z]+$/.test(name), `and it has a name (${name})`);
+    const mecha = card.getByTestId('mecha-portrait');
+    check(await mecha.isVisible() && (await mecha.locator('path').count()) > 10,
+          `and its mecha, drawn from its genes (${await mecha.getAttribute('data-head')} head, ${await mecha.getAttribute('data-stance')})`);
     await card.getByRole('button', { name: 'Rename' }).click();
     await card.getByLabel('New name').fill('Biscuit');
     await card.getByRole('button', { name: 'Save' }).click();
@@ -376,6 +379,11 @@ try {
     await page.locator('[data-testid="look-at"][data-env="home"]').click();
     await worldIn(page, (w) => w.env === 'home', 'and back to the station', 30000);
   }
+  // The Tactical look draws the same battle as outlines; then back to pixels.
+  await page.getByTestId('tactical').click();
+  await worldIn(page, (w) => w.tactical === true && w['tick-ms'] > 0, 'the Tactical look draws the battle as a display');
+  await page.getByTestId('tactical').click();
+  await worldIn(page, (w) => w.tactical === false, 'and Tactical again goes back to pixels');
   // Zoom out with the wheel.
   await page.evaluate(() => {
     const c = document.querySelector('[data-testid="stage"] canvas');
