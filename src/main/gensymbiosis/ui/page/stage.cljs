@@ -152,10 +152,12 @@
   tests check this is 0. nil if it can't be read."
   []
   (try
-    (let [{:keys [^js app ^js bf-under ^js bf-over]} @!pixi
-          ^js sys (.. app -renderer -graphicsContext)]
-      (reduce + (for [^js gr [bf-under bf-over]
-                      :let [^js vs (.. (.updateGpuContext sys (.-context gr)) -geometryData -vertices)]]
+    (let [{:keys [^js app ^js bf-under ^js bf-over ^js bf-floor ^js bf-tac]} @!pixi
+          ^js sys (.. app -renderer -graphicsContext)
+          ctxs (distinct (concat (map #(.-context ^js %) [bf-under bf-over bf-floor])
+                                 (map #(.-context ^js %) (filter #(.-visible ^js %) (array-seq (.-children bf-tac))))))]
+      (reduce + (for [^js ctx ctxs
+                      :let [^js vs (.. (.updateGpuContext sys ctx) -geometryData -vertices)]]
                   (count (remove #(js/isFinite %) (array-seq vs))))))
     (catch :default _ nil)))
 
@@ -308,7 +310,7 @@
     (swap! !tick-ms (fn [m] (+ (* 0.9 m) (* 0.1 (- (js/performance.now) t0)))))))
 
 (defn- tick-body! [^js ticker]
-  (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front ^js bf-under ^js bf-layer ^js bf-over ^js fog ^js labels ^js marks ^js gate-labels]} @!pixi
+  (let [{:keys [^js g ^js hud ^js world ^js app ^js back ^js front ^js bf-floor ^js bf-tac ^js bf-under ^js bf-layer ^js bf-over ^js fog ^js labels ^js marks ^js gate-labels]} @!pixi
         [w h]  (size)
         [ww wh] (world-size [w h])
         px     (pixel-size w)
@@ -333,7 +335,8 @@
       (draw-sprites! front (remove #(= :back (:layer %)) sprites) px)
       (battlefield/draw! bf-under bf-layer bf-over {:ww ww :wh wh :px px :zoom (:zoom view) :labels labels
                                                      :view {:ox (:x view) :oy (:y view) :sw w :sh h}
-                                                     :marks marks :gate-labels gate-labels :me (engine/side-index)})
+                                                     :marks marks :gate-labels gate-labels :me (engine/side-index)
+                                                     :tac bf-tac :floor bf-floor})
       (battlefield/draw-fog! fog ww wh)
       (draw-box! hud)
       (reset! !drawn (count shapes)))))
@@ -489,7 +492,9 @@
                          ^js world (pixi/Container.)
                          ^js back  (pixi/Container.)
                          ^js front (pixi/Container.)
+                         ^js bf-floor (pixi/Graphics.)
                          ^js bf-under (pixi/Graphics.)
+                         ^js bf-tac (pixi/Container.)
                          ^js bf-layer (pixi/Container.)
                          ^js bf-over (pixi/Graphics.)
                          ^js fog (pixi/Sprite.)
@@ -498,9 +503,14 @@
                          ^js gate-labels (pixi/Container.)
                          ^js stage (.-stage app)]
                      (set! (.-blendMode bf-over) "add")
+                     ;; Hundreds of Tactical robots: none of them takes a tap
+                     ;; itself (the stage does), so don't look through them.
+                     (set! (.-interactiveChildren bf-tac) false)
                      (.addChild world back)
                      (.addChild world g)
+                     (.addChild world bf-floor)
                      (.addChild world bf-under)
+                     (.addChild world bf-tac)
                      (.addChild world bf-layer)
                      (.addChild world front)
                      (.addChild world bf-over)
@@ -519,6 +529,7 @@
                      (.addEventListener (.-canvas app) "wheel" on-wheel #js {:passive false})
                      (set! (.. app -canvas -style -touchAction) "none")
                      (reset! !pixi {:app app :g g :hud hud :world world :back back :front front
+                                    :bf-floor bf-floor :bf-tac bf-tac
                                     :bf-under bf-under :bf-layer bf-layer :bf-over bf-over :fog fog :labels labels
                                     :marks marks :gate-labels gate-labels})
                      (.add (.-ticker app) tick!)

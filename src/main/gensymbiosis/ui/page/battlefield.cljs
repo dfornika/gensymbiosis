@@ -284,15 +284,6 @@
 (def tactical-amber 0xffa31a)
 (def tactical-green 0x3dff9a)
 
-(defn- scaled [^js pts sx sy k flip?]
-  (let [n (.-length pts) out (js/Array. n)]
-    (loop [j 0]
-      (when (< j n)
-        (aset out j (+ sx (* k (if flip? (- (aget pts j)) (aget pts j)))))
-        (aset out (inc j) (+ sy (* k (aget pts (inc j)))))
-        (recur (+ j 2))))
-    out))
-
 (defn- arc!
   "An arc around cx, cy from angle a0 to a1, as its own path. Not moveTo
   then .arc: PixiJS's arc starts on the point the moveTo left, and a
@@ -341,11 +332,21 @@
     {:step step
      :lines (vec (for [i (range from (inc to))] [(snap (* i step)) (zero? (mod i 4))]))}))
 
+(declare floor!)
+
 (defn- draw-tactical-floor!
-  "The floor dimmed, under a faint green grid and an amber frame. The grid
-  is laid out in screen pixels (see `grid-lines`); the minor lines fade
-  in as they spread apart."
-  [^js g ww wh px zoom {:keys [ox oy sw sh]}]
+  "The floor dimmed, under a faint green grid and an amber frame, in its
+  own Graphics `g`, redrawn only when the view moves. The grid is laid
+  out in screen pixels (see `grid-lines`); the minor lines fade in as
+  they spread apart."
+  [^js g ww wh px zoom {:keys [ox oy sw sh] :as view}]
+  (let [k [ww wh px zoom ox oy sw sh]]
+    (when-not (= k (.-gsKey g))
+      (set! (.-gsKey g) k)
+      (.clear g)
+      (floor! g ww wh px zoom view))))
+
+(defn- floor! [^js g ww wh px zoom {:keys [ox oy sw sh]}]
   (-> g (.rect 0 0 ww wh) (.fill #js {:color 0x02060a :alpha 0.62}))
   (let [{xs :lines step :step} (grid-lines ox zoom sw ww px)
         {ys :lines}            (grid-lines oy zoom sh wh px)
@@ -361,10 +362,72 @@
     (draw true 0.16))
   (-> g (.rect 0 0 ww wh) (.stroke #js {:width (* 2 (/ px zoom)) :color tactical-amber :alpha 0.55})))
 
+;; Tactical shapes drawn once and shared: each robot is a Graphics that
+;; points at the context for its outline, colours and line width, so a
+;; frame moves them instead of building every outline again (PixiJS
+;; triangulates a Graphics each time it changes, which was most of a
+;; Tactical frame). {key GraphicsContext}
+(defonce ^:private !contexts (atom {}))
+
+(defn- width-step
+  "A line width, in a shape's own units, rounded to a quarter of a power
+  of two so that zooming reuses a handful of contexts."
+  [w]
+  (js/Math.pow 2 (/ (js/Math.round (* 4 (js/Math.log2 w))) 4)))
+
+(defn- context-for
+  "The shared GraphicsContext for key `k`, made by (make ctx) the first
+  time."
+  [k make]
+  (or (get @!contexts k)
+      (let [^js ctx (pixi/GraphicsContext.)]
+        (set! (.-batchMode ctx) "batch")
+        (make ctx)
+        (when (> (count @!contexts) 4000)
+          (doseq [^js c (vals @!contexts)] (.destroy c))
+          (reset! !contexts {}))
+        (swap! !contexts assoc k ctx)
+        ctx)))
+
+(defn- outline-context
+  "A robot's outline, one unit tall, centred on 0, 0: dark inside, side
+  colour `c` around, `w` wide, with its eye a dot of colour `eye`."
+  [id look c eye w]
+  (context-for [:outline id (:parts look) c eye w]
+               (fn [^js ctx]
+                 (doseq [pts (glyph id look)]
+                   (-> ctx (.poly pts true)
+                       (.fill #js {:color 0x05030c :alpha 0.8})
+                       (.stroke #js {:width w :color c :alpha 0.95})))
+                 (let [e (/ 1 sprites/h)]
+                   (-> ctx (.rect (- e) -0.36 (* 2 e) e) (.fill #js {:color eye :alpha 0.95}))))))
+
+(defn- diamond-context
+  "A robot zoomed out: a diamond one unit out, side colour `c` around."
+  [c w]
+  (context-for [:diamond c w]
+               (fn [^js ctx]
+                 (-> ctx (.moveTo 0 -1) (.lineTo 1 0) (.lineTo 0 1) (.lineTo -1 0) (.closePath)
+                     (.fill #js {:color 0x05030c :alpha 0.85})
+                     (.stroke #js {:width w :color c :alpha 0.95})))))
+
+(defn- place-shape!
+  "The `i`th Graphics in container `tac` (made the first time), showing
+  `ctx` at sx, sy, `k` big, mirrored with `flip?`."
+  [^js tac i ^js ctx sx sy k flip?]
+  (let [^js g (or (aget (.-children tac) i)
+                  (let [g (pixi/Graphics. ctx)] (.addChild tac g) g))]
+    (when-not (identical? ctx (.-context g)) (set! (.-context g) ctx))
+    (set! (.-visible g) true)
+    (.set (.-position g) sx sy)
+    (.set (.-scale g) (if flip? (- k) k) k)))
+
 (defn- draw-tactical-robot!
   "Robot `id` as its outline: dark inside, its faction's colour around,
-  its eyes a dot of its state's colour; zoomed out, a small diamond."
-  [^js under ^js over id look flags sx sy px zoom dots? picked?]
+  its eyes a dot of its state's colour; zoomed out, a small diamond. The
+  shape goes in `tac` (the `i`th of its Graphics), what changes from
+  frame to frame (brackets, health) in `over`."
+  [^js tac i ^js over id look flags sx sy px zoom dots? picked?]
   (let [fi     (flag-faction flags)
         c      (faction-colour fi)
         sick?  (= 1 (bit-and flags 3))
@@ -374,18 +437,12 @@
         line   (max (* 0.6 px) (/ 1 zoom))]
     (if (or dots? (nil? look))
       (let [r (* px 2.6)]
-        (-> under (.moveTo sx (- sy r)) (.lineTo (+ sx r) sy) (.lineTo sx (+ sy r)) (.lineTo (- sx r) sy) (.closePath)
-            (.fill #js {:color 0x05030c :alpha 0.85})
-            (.stroke #js {:width line :color c :alpha 0.95}))
+        (place-shape! tac i (diamond-context c (width-step (/ line r))) sx sy r false)
         (when (or picked? sick?)
           (brackets! over sx sy (* 2.2 r) line (if sick? 0xff3b3b tactical-amber) 0.9)))
       (let [k     (* px sprites/h)
             flip? (pos? (bit-and flags 64))]
-        (doseq [pts (glyph id look)]
-          (-> under (.poly (scaled pts sx sy k flip?) true)
-              (.fill #js {:color 0x05030c :alpha 0.8})
-              (.stroke #js {:width line :color c :alpha 0.95})))
-        (-> over (.rect (- sx px) (- sy (* 0.36 k)) (* 2 px) px) (.fill #js {:color eye :alpha 0.95}))
+        (place-shape! tac i (outline-context id look c eye (width-step (/ line k))) sx sy k flip?)
         (when (or picked? sick?)
           (brackets! over sx sy (* 0.62 k) line (if sick? 0xff3b3b tactical-amber) (if sick? (+ 0.5 (* 0.5 (js/Math.sin (* 0.01 (now))))) 0.9)))
         (when (< health 3)
@@ -752,7 +809,7 @@
   lasers and sparks), and in the options `labels` (a Container of the
   names over driven robots). ww, wh: the world's size in pixels; px: canvas
   pixel size; zoom: the view's zoom."
-  [^js under ^js layer ^js over {:keys [ww wh px zoom ^js labels view ^js marks ^js gate-labels me]}]
+  [^js under ^js layer ^js over {:keys [ww wh px zoom ^js labels view ^js marks ^js gate-labels me ^js tac ^js floor]}]
   (let [t     (now)
         ts    (/ t 1000)
         f     (let [f @!field]
@@ -770,11 +827,14 @@
         kids  (.-children layer)
         i     (volatile! 0)
         li    (volatile! 0)
+        ti    (volatile! 0)
         pilots (:pilots f)
         sel   @!selected]
     (.clear under)
     (.clear over)
-    (when tac? (draw-tactical-floor! under ww wh px zoom view))
+    (when floor
+      (set! (.-visible floor) (boolean tac?))
+      (when tac? (draw-tactical-floor! floor ww wh px zoom view)))
     (doseq [[gid p] (:gates f)]
       (draw-gate! under over p ts ww wh px (get-in f [:gate-state gid])))
     (when marks
@@ -822,7 +882,8 @@
         (when (piloted? flags) (trail! id x y t))
         (cond
           tac?
-          (do (draw-tactical-robot! under over id look flags sx sy px zoom dots? (contains? sel id))
+          (do (draw-tactical-robot! tac @ti over id look flags sx sy px zoom dots? (contains? sel id))
+              (vswap! ti inc)
               (when (piloted? flags)
                 (-> over (.circle sx sy (* px 14)) (.stroke #js {:width (/ 2 zoom) :color pilot-colour :alpha 0.8}))))
 
@@ -901,6 +962,9 @@
                       (.closePath) (.fill #js {:color pilot-colour :alpha 0.95})))))))))
     (doseq [j (range @i (.-length kids))]
       (set! (.-visible ^js (aget kids j)) false))
+    (when tac
+      (doseq [j (range @ti (.. tac -children -length))]
+        (set! (.-visible ^js (aget (.-children tac) j)) false)))
     (when labels
       (doseq [j (range @li (.. labels -children -length))]
         (set! (.-visible ^js (aget (.-children labels) j)) false)))
