@@ -6,6 +6,7 @@
             [gensymbiosis.life.places :as places]
             [gensymbiosis.ui.mode :as mode]
             [gensymbiosis.ui.page.battlefield :as battlefield]
+            [gensymbiosis.ui.page.deck :as deck]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.flywheel :as flywheel]
             [gensymbiosis.ui.page.hooks :as hooks]
@@ -321,6 +322,7 @@
              ($ stage/stage)
              ($ night-veil)
              ($ world-switch)
+             ($ deck/deck)
              ($ squad-bar)
              (when (and side spin-open?)
                ($ flywheel/panel {:on-close #(swap! engine/!spin assoc :open? false)}))

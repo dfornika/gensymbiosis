@@ -94,6 +94,7 @@
                       :builds builds
                       :gate-state (try (cljs.reader/read-string (get m "gate-state")) (catch :default _ {}))
                       :energy (get m "energy")
+                      :rep-down (some-> (get m "rep-down") as-vec)
                       :battery (get m "battery")
                       :fog (get m "fog") :cols (get m "cols") :rows (get m "rows")
                       :looks (select-keys ls (keys next))))))
@@ -607,13 +608,58 @@
       (+ (get e (str fi) 0)
          (if (= env (nth faction-names fi nil)) (or b 0) 0)))))
 
+(def replicator-radius
+  "A Replicator's size, in heights (gensymbiosis.contest)."
+  0.045)
+
+(defn- hexagon [^js g cx cy r]
+  (.poly g (clj->js (mapcat (fn [k] (let [a (+ (/ Math/PI 6) (* k (/ Math/PI 3)))]
+                                      [(+ cx (* r (Math/cos a))) (+ cy (* r (Math/sin a)))]))
+                            (range 6)))))
+
+(defn- draw-replicator!
+  "A planet's Replicator, at sx, sy (pixels): a hexagonal core in its
+  side's colour that pulses, its health as a ring of six segments."
+  [^js g sx sy c health ts wh px]
+  (let [r     (* replicator-radius wh)
+        pulse (+ 0.55 (* 0.25 (Math/sin (* 3 ts))))]
+    (-> g (hexagon sx sy r) (.fill #js {:color 0x11131c :alpha 0.92}))
+    (-> g (hexagon sx sy r) (.stroke #js {:width (* 1.5 px) :color c}))
+    (-> g (hexagon sx sy (* 0.62 r)) (.stroke #js {:width px :color c :alpha 0.6}))
+    (-> g (.circle sx sy (* 0.3 r)) (.fill #js {:color c :alpha pulse}))
+    ;; Health: one segment per sixth, lit while it lasts.
+    (doseq [k (range 6)
+            :let [a0 (+ (- (/ Math/PI 2)) (* k (/ Math/PI 3)) 0.08)
+                  a1 (+ a0 (/ Math/PI 3) -0.16)
+                  lit? (< k (Math/ceil (* 6 (/ (inc health) 4))))]]
+      (-> g (.moveTo (+ sx (* 1.18 r (Math/cos a0))) (+ sy (* 1.18 r (Math/sin a0))))
+          (.arc sx sy (* 1.18 r) a0 a1)
+          (.stroke #js {:width (* 2 px) :color (if lit? (if (< health 2) 0xff4a3a c) 0x2a2c36)})))))
+
+(defn- draw-replicator-down!
+  "Where a shot-down Replicator stood: a dashed outline that fills in as
+  it rebuilds (`left` of `total` seconds to go)."
+  [^js g ww wh px [left total]]
+  (let [sx (* 0.5 ww) sy (* 0.5 wh) r (* replicator-radius wh)
+        done (- 1 (/ left (max 1 total)))]
+    (doseq [k (range 12)
+            :let [a0 (* k (/ Math/PI 6)) a1 (+ a0 (/ Math/PI 12))]]
+      (-> g (.moveTo (+ sx (* r (Math/cos a0))) (+ sy (* r (Math/sin a0))))
+          (.arc sx sy r a0 a1)
+          (.stroke #js {:width px :color 0xff4a3a :alpha 0.8})))
+    (-> g (.moveTo sx (- sy (* 0.7 r)))
+        (.arc sx sy (* 0.7 r) (- (/ Math/PI 2)) (+ (- (/ Math/PI 2)) (* 2 Math/PI done)))
+        (.stroke #js {:width (* 2 px) :color 0xffc040 :alpha 0.9}))))
+
 (defn- draw-build!
-  "A turret or a wall of faction `fi`, at x, y (0-1), worn down to
-  health 0-3."
+  "A turret, a wall or a Replicator of faction `fi`, at x, y (0-1), worn
+  down to health 0-3."
   [^js g [_ x y kind fi health] ts ww wh px]
   (let [sx (* x ww) sy (* y wh)
         c  (faction-colour fi)]
-    (if (= 1 kind)
+    (cond
+      (= 2 kind) (draw-replicator! g sx sy c health ts wh px)
+      (= 1 kind)
       ;; A wall: a block of stone with its side's stripe.
       (let [s (* 5 px)]
         (-> g (.rect (- sx s) (- sy s) (* 2 s) (* 2 s)) (.fill #js {:color 0x5a5c66}))
@@ -623,13 +669,14 @@
           (-> g (.moveTo (- sx (* 2 px)) (- sy s)) (.lineTo (+ sx px) sy) (.lineTo (- sx px) (+ sy (* 2 px)))
               (.stroke #js {:width px :color 0x2a2a30}))))
       ;; A turret: a base, a dome in its side's colour, a blinking light.
+      :else
       (let [s (* 4 px)]
         (-> g (.rect (- sx (* 1.25 s)) (- sy (* 0.25 s)) (* 2.5 s) (* 1.5 s)) (.fill #js {:color 0x3a3c46}))
         (-> g (.circle sx (- sy (* 0.25 s)) s) (.fill #js {:color c}))
         (-> g (.rect (- sx (* 0.5 px)) (- sy (* 2 s)) px (* 1.5 s)) (.fill #js {:color 0xd8dae0}))
         (-> g (.rect (- sx px) (- sy (* 2.2 s)) (* 2 px) (* 2 px))
             (.fill #js {:color (if (< (mod ts 1.2) 0.3) 0xff4040 0x401010)}))))
-    (when (< health 3)
+    (when (and (< health 3) (not= 2 kind))
       (let [w (* 10 px)]
         (-> g (.rect (- sx (* 0.5 w)) (+ sy (* 6 px)) w px) (.fill #js {:color 0x300000 :alpha 0.8}))
         (-> g (.rect (- sx (* 0.5 w)) (+ sy (* 6 px)) (* w (/ (inc health) 4)) px)
@@ -724,6 +771,8 @@
       (draw-wreck! under w t ww wh px))
     (doseq [b (:builds f)]
       (draw-build! under b ts ww wh px))
+    (when-let [down (:rep-down f)]
+      (draw-replicator-down! under ww wh px down))
     (doseq [[id r] (:robots f)]
       (let [[x y] (where-now id r f t)
             flags (:flags r)

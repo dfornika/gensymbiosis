@@ -68,6 +68,7 @@
             [gensymbiosis.sides :as sides]
             [gensymbiosis.sight :as sight]
             [gensymbiosis.battle :as battle]
+            [gensymbiosis.contest :as contest]
             [gensymbiosis.surveillance :as surveillance]
             [gensymbiosis.world :as world]
             [muuntaja.core :as m]
@@ -167,6 +168,11 @@
    "cool"  "Your flywheel is cooling down."
    "full"  "Your side's battery is full."})
 
+(defn- deck-holder
+  "The side that holds the Command Deck now, or nil."
+  [es]
+  (some-> es (envs/world-of envs/home) world/state contest/holder))
+
 (defn ws-listener
   "A Ring WebSocket listener for one page. `sub` is the signed-in
   account's, if any."
@@ -180,9 +186,12 @@
                       (let [side (when (and sd (= :battle (:kind msg)) @player)
                                    (sides/side-of sd @player))
                             v    (get (:views msg) side)]
-                        ;; No fog on your own planet, and none on the
-                        ;; station, which is everyone's.
-                        (if (and v (not= side (:env msg)) (not (sides/station? (:env msg))))
+                        ;; No fog on your own planet, none on the
+                        ;; station, which is everyone's, and none
+                        ;; anywhere for the side that holds the Command
+                        ;; Deck (gensymbiosis.contest).
+                        (if (and v (not= side (:env msg)) (not (sides/station? (:env msg)))
+                                 (not= side (deck-holder es)))
                           (sight/for-side msg (battle/faction-index side) v)
                           msg)))
         watching (atom nil)

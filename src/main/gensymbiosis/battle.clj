@@ -50,6 +50,7 @@
   the same distances and speeds cover less of it (`*size*`)."
   (:refer-clojure :exclude [rand rand-int rand-nth shuffle])
   (:require [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]
+            [gensymbiosis.contest :as contest]
             [gensymbiosis.life.places :as places]
             [gensymbiosis.life.station :as station]
             [clojure.string :as str]))
@@ -162,6 +163,12 @@
   "Where the food is: the greenhouse on the station, the middle elsewhere."
   [s]
   (if (station? s) (station/room-centre :greenhouse) [0.5 0.5]))
+
+(defn goal-spot
+  "Where invaders with nobody to fight make for: the Command Deck on the
+  station, the Replicator on a planet."
+  [s]
+  (if (station? s) (station/room-centre (get-in contest/config [:deck :room])) [0.5 0.5]))
 
 (defn- jitter [[x y] r]
   [(+ x (* r (- (rand) 0.5))) (+ y (* r (- (rand) 0.5)))])
@@ -403,7 +410,7 @@
       ;; Invaders with nobody to fight push on toward the middle.
       (and free? (not= (:faction h) (:faction s "home")) (not (:exit h))
            (or (nil? enemy) (>= enemy-d sense)))
-      (add (scale (toward s p (home-spot s (:faction s "home"))) 0.4))
+      (add (scale (toward s p (goal-spot s)) 0.4))
       ;; The spot it was sent to.
       (and to (not= mode :hunt))
       (add (scale (toward s p to)
@@ -496,7 +503,10 @@
   range every `every` steps."
   {:turret {:cost 40.0 :hp 120.0 :radius 0.022 :range 0.24 :damage 6.0 :every 12 :most 12}
    :wall   {:cost 15.0 :hp 360.0 :radius 0.026 :most 60}
-   :gate   {:hp 200.0 :radius 0.03}})
+   :gate   {:hp 200.0 :radius 0.03}
+   ;; Each planet's own, in its middle: its side's robots come from it
+   ;; (gensymbiosis.contest). Nobody builds one.
+   :replicator (select-keys (:replicator contest/config) [:hp :radius])})
 
 (def gate-power
   "A gate's power when full; what a fill costs in energy and gives."
@@ -618,9 +628,58 @@
   "Side `faction` takes down its build `id` in `s` (no energy back)."
   [s faction id]
   (if (and (= faction (get-in s [:builds id :faction]))
-           (not= :gate (get-in s [:builds id :kind])))
+           (not (#{:gate :replicator} (get-in s [:builds id :kind]))))
     (update s :builds dissoc id)
     s))
+
+;; ---------------------------------------------------------------------------
+;; The Replicator
+
+(def replicator-id "The id of a planet's Replicator." "rep")
+
+(defn- replicator-down-steps
+  "How many steps a Replicator stays down once it's shot down."
+  [s]
+  (long (/ (* 1000 (get-in contest/config [:replicator :down-s])) (get-in s [:params :move-ms] 100))))
+
+(defn replicator-down?
+  "Is the Replicator of planet `s` shot down, so it makes no robots for
+  its side?"
+  [s]
+  (and (not (station? s)) (some? (:replicator-back s)) (nil? (get-in s [:builds replicator-id]))))
+
+(defn replicator-back-in
+  "Seconds until planet `s`'s Replicator is back, or nil while it stands."
+  [s]
+  (when (replicator-down? s)
+    (max 0 (long (Math/ceil (/ (* (- (:replicator-back s) (:frame s 0)) (get-in s [:params :move-ms] 100)) 1000.0))))))
+
+(defn sync-replicator
+  "`s` with its Replicator: a planet has one in its middle, for its own
+  side, put back at full health once the time it's down has passed."
+  [s]
+  (if (or (station? s) (get-in s [:builds replicator-id])
+          (< (:frame s 0) (:replicator-back s 0)))
+    s
+    (-> s
+        (assoc-in [:builds replicator-id] {:id replicator-id :kind :replicator :pos [0.5 0.5]
+                                           :faction (:faction s "home")
+                                           :hp (get-in contest/config [:replicator :hp])})
+        (dissoc :replicator-back))))
+
+;; ---------------------------------------------------------------------------
+;; The Command Deck
+
+(defn deck-step
+  "Station `s` with its Command Deck brought up to now, once a second
+  (gensymbiosis.contest)."
+  [s]
+  (if (or (not (station? s)) (pos? (mod (:frame s 0) (max 1 (quot 1000 (get-in s [:params :move-ms] 100))))))
+    s
+    (let [deck (contest/deck-second (:deck s {}) (contest/who-is-on-deck s) (quot (System/currentTimeMillis) 1000))]
+      (cond-> (assoc s :deck deck)
+        (not= (:holder deck) (get-in s [:deck :holder]))
+        (update-in [:events :deck] (fnil conj []) (:holder deck))))))
 
 (def far-shut-steps
   "How long a far end shot shut stays shut, in steps (a minute)."
@@ -763,7 +822,10 @@
                 (-> s
                     (update :builds dissoc (:id b))
                     (update-in [:events :wrecks] (fnil conj [])
-                               (let [[x y] (:pos b)] [x y 0 (faction-index (:faction b))])))
+                               (let [[x y] (:pos b)] [x y 0 (faction-index (:faction b))]))
+                    ;; A Replicator shot down: no robots for a while.
+                    (cond-> (= :replicator (:kind b))
+                      (assoc :replicator-back (+ (:frame s 0) (replicator-down-steps s)))))
                 (cond
                   ;; A far end shot shut stays shut a while, whatever comes
                   ;; at it, then opens again at half health.
@@ -820,7 +882,7 @@
   robot and why); robots at their gate go to :departures. Shots, sparks
   and wrecks are added to :events for the pages."
   [s bury]
-  (sized s (step-sized (quiet-pilots-leave (drain-gates (sync-gates s))) bury)))
+  (sized s (deck-step (step-sized (quiet-pilots-leave (drain-gates (sync-replicator (sync-gates s)))) bury))))
 
 (defn- step-sized [s bury]
   (let [p     (:params s)
@@ -954,9 +1016,10 @@
      :wrecks (mapv (fn [[x y hue f]] [(q x) (q y) hue f]) (get-in s [:events :wrecks]))
      ;; Gate ends here, by id: near ends "g-<to>", far ends "f-<owner>".
      :gates  (into {} (for [b (vals (:builds s)) :when (= :gate (:kind b))] [(:id b) (mapv q (:pos b))]))
-     ;; Builds: [id-number x y kind faction health 0-3], kind 0 turret 1 wall.
+     ;; Builds: [id-number x y kind faction health 0-3], kind 0 turret 1
+     ;; wall 2 Replicator (id-number 0).
      :builds (mapv (fn [b] (let [[x y] (:pos b) most (:hp (build-kinds (:kind b)))]
-                             [(parse-long (subs (:id b) 1)) (q x) (q y) (if (= :wall (:kind b)) 1 0)
+                             [(or (parse-long (subs (:id b) 1)) 0) (q x) (q y) (case (:kind b) :wall 1 :replicator 2 0)
                               (faction-index (:faction b)) (min 3 (long (* 4 (/ (max 0 (:hp b)) most))))]))
                    (remove #(= :gate (:kind %)) (vals (:builds s))))
      ;; Each gate end's power (nil for a far end) and health, 0-100,
@@ -968,6 +1031,9 @@
                                       (end-open b) (faction-index (:faction b)) (:to b)]]))
      ;; What's in the battery of this world's side (see `spin`).
      :battery (Math/round (double (:battery s 0.0)))
+     ;; A shot-down Replicator: [seconds until it's back, seconds it's
+     ;; down in all] (nil while it stands).
+     :rep-down (some-> (replicator-back-in s) (vector (get-in contest/config [:replicator :down-s])))
      ;; What each side here could spend on building: {faction energy}.
      :energy (into {} (for [[f hs] (group-by :faction hs)]
                         [(faction-index f)

@@ -30,6 +30,7 @@
             [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]
             [gensymbiosis.battle :as battle]
             [gensymbiosis.sides :as sides]
+            [gensymbiosis.contest :as contest]
             [gensymbiosis.world :as world])
   (:import [clojure.lang LineNumberingPushbackReader]
            [java.io StringReader]
@@ -507,6 +508,11 @@
   [es]
   {:canvas (canvas es)
    :links  (links es)
+   ;; Who holds the Command Deck, and who's trying to take it, with how
+   ;; long they've been at it of how long it takes (gensymbiosis.contest).
+   :deck   (some-> (world-of es home) world/state :deck
+                   (select-keys [:holder :claim :progress])
+                   (assoc :take-s (get-in contest/config [:deck :take-s])))
    ;; The galaxy over the last while, a sample every ten seconds, oldest
    ;; first (see `sample-galaxy!`).
    :galaxy {:every-s (/ (* galaxy-every migrate-ms) 1000) :points (:galaxy @(:state es) [])}
@@ -623,6 +629,12 @@
                                           (if (= f id) t f)))]
             :when (not= gs (:gates (world/state w)))]
       (swap! (:state w) assoc :gates gs))
+    ;; Every world hears who holds the station's Command Deck
+    ;; (gensymbiosis.contest): its robots resist viruses.
+    (let [holder (get-in (some-> (get-in envs [home :world]) world/state) [:deck :holder])]
+      (doseq [[id {w :world}] envs
+              :when (and (not= id home) (not= holder (:deck-holder (world/state w))))]
+        (swap! (:state w) assoc :deck-holder holder)))
     (doseq [[from to] (concat rolled walked)]
       (swap! (:state es) update-in [:moved [from to]] (fnil inc 0)))
     (into rolled walked)))

@@ -41,8 +41,8 @@
 
 (deftest enemies-fight-and-leave-wrecks
   (let [s0  (assoc (world/seeded) :faction "marsh" :hosts {})
-        a   (assoc (with-parts (world/seeded) [:dish :dish :tank :wheel] "marsh" [0.45 0.5]) :id "h1" :energy 5.0)
-        b   (assoc (with-parts (world/seeded) [] "highlands" [0.55 0.5]) :id "h2")
+        a   (assoc (with-parts (world/seeded) [:dish :dish :tank :wheel] "marsh" [0.45 0.3]) :id "h1" :energy 5.0)
+        b   (assoc (with-parts (world/seeded) [] "highlands" [0.55 0.3]) :id "h2")
         s   (-> s0 (assoc-in [:hosts "h1"] a) (assoc-in [:hosts "h2"] b))
         end (reduce (fn [s _] (if (get-in s [:hosts "h2"]) (battle/step s bury) (reduced s))) s (range 400))]
     (is (nil? (get-in end [:hosts "h2"])) "the unarmed robot is shot to nothing")
@@ -301,7 +301,7 @@
             s     (-> s (update :hosts dissoc "h1" "h2") (assoc-in [:builds "b1" :hp] 10.0))
             them  (assoc (with-parts (world/seeded) [:dish :dish :wheel] "dunes" [0.62 0.5]) :id "h9" :energy 30.0)
             end   (steps (assoc-in s [:hosts "h9"] them) 100)]
-        (is (empty? (:builds end)) "worn down and gone")))
+        (is (not-any? #(= :wall (:kind %)) (vals (:builds end))) "worn down and gone")))
     (testing "a wall stops robots walking through it"
       (let [[s _] (battle/build s "marsh" :wall [0.5 0.5])
             inside? (fn [s] (some (fn [h] (< (* (battle/size-of s) (Math/hypot (* battle/aspect (- (first (:pos h)) 0.5)) (- (second (:pos h)) 0.5))) 0.02))
@@ -429,8 +429,8 @@
 
 (deftest driven-robots-wear-command-plating
   (let [s0  (assoc (world/seeded) :faction "marsh" :hosts {})
-        a   (assoc (with-parts (world/seeded) [:dish :dish :tank :wheel] "marsh" [0.45 0.5]) :id "h1")
-        b   (assoc (with-parts (world/seeded) [] "highlands" [0.55 0.5]) :id "h2")
+        a   (assoc (with-parts (world/seeded) [:dish :dish :tank :wheel] "marsh" [0.45 0.3]) :id "h1")
+        b   (assoc (with-parts (world/seeded) [] "highlands" [0.55 0.3]) :id "h2")
         hp  (fn [driven?] (let [b (cond-> b driven? (assoc :pilot {:sub "s1" :name "Dan"} :order {:mode :hold :pilot? true}))
                                  s (-> s0 (assoc-in [:hosts "h1"] a) (assoc-in [:hosts "h2"] b))]
                              (get-in (steps s 12) [:hosts "h2" :hp] 0)))]

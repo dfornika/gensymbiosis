@@ -390,3 +390,18 @@ main.monitor { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
 .flywheel-hint { margin: .3rem 0; color: #c8b890; font-weight: 400; font-size: .74rem; }
 .flywheel-chart { margin-top: .3rem; overflow: hidden; } /* EVA's charts are at least 240px wide */
 .flywheel .eva-root, .flywheel .eu-shell { min-height: 0; background: transparent; }
+
+/* The Command Deck: who holds it, who's taking it, and news. */
+.deck-chip { position: absolute; z-index: 2; top: 3.1rem; left: .6rem; display: flex; gap: .45rem; align-items: center;
+  padding: .2rem .55rem; border-radius: 5px; font-size: .8rem; background: rgba(10,10,20,.62); color: #dfe3ff;
+  border: 1px solid rgba(255,154,31,.35); backdrop-filter: blur(4px); max-width: calc(100% - 1.2rem); }
+.deck-chip .deck-label { color: #ff9a1f; letter-spacing: .08em; text-transform: uppercase; font-size: .7rem; }
+.deck-chip .deck-none { color: #9aa0c0; }
+.deck-claim { position: relative; padding: 0 .35rem; color: #c8ccec; overflow: hidden; border-radius: 3px; background: rgba(255,255,255,.06); }
+.deck-claim i { position: absolute; left: 0; top: 0; bottom: 0; opacity: .35; z-index: -1; }
+.deck-news { position: absolute; z-index: 8; top: 5.4rem; left: 50%; transform: translateX(-50%); max-width: calc(100% - 2rem);
+  pointer-events: none; text-align: center; }
+.deck-news p { margin: 0 0 .35rem; padding: .35rem .8rem; border-radius: 6px; font-weight: 700; letter-spacing: .03em;
+  background: rgba(14,10,4,.88); color: #ffd9a0; border: 1px solid #ff9a1f; }
+.deck-news p.good { color: #7dffb0; border-color: #3fbf7a; }
+.deck-news p.warn { color: #ffb0a8; border-color: #ff4a3a; }
