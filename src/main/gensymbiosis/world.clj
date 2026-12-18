@@ -463,6 +463,43 @@
             {:keys [mem steps]} (cpu/run programs mem (max 0 (- (cpu-budget p host) (theft p host))))]
         [(assoc host :ram (select-keys mem cpu/ram) :solved (solved mem)) mem steps]))))
 
+(def budget-costs
+  "The lines of a robot's energy budget that it pays (the rest it earns)."
+  [:base :genes :bytes :expression :cpu :moving :virions])
+
+(def budget-smoothing
+  "How much each tick counts towards a robot's shown budget: it's a moving
+  average over the last several ticks."
+  0.2)
+
+(defn energy-budget
+  "Robot `h`'s energy budget under world params `p`, as it's shown: what it
+  earns and spends a tick (averaged over the last several ticks), the
+  share of its upkeep it pays and why, its net, and so how long until it
+  starves, can divide, or dies of old age. Nil before it has fed."
+  [p h]
+  (when-let [b (:budget h)]
+    (let [r2     #(/ (Math/round (* 100.0 (double %))) 100.0)
+          pays   (:pays b 1.0)
+          earn   (+ (:food b 0) (:solving b 0))
+          spend  (* pays (reduce + (map #(get b % 0) budget-costs)))
+          net    (- earn spend)
+          e      (double (:energy h 0))
+          ageing (if (:pilot h) 0.5 1.0)]
+      (cond-> {:per "tick (half a second)"
+               :earns {:food (r2 (:food b 0)) :solving (r2 (:solving b 0))}
+               :spends (into {} (map (fn [k] [k (r2 (get b k 0))])) budget-costs)
+               :pays_share (r2 pays)
+               :net (r2 net)
+               :energy (r2 e) :max_energy (:max-energy p)
+               :age (long (:age h 0)) :max_age (:max-age p)
+               :old_age_in_ticks (long (/ (max 0 (- (:max-age p) (:age h 0))) ageing))}
+        (< pays 1.0) (assoc :discount (cond (and (:pilot h) (= pays battle/pilot-thrift)) "driven by a player's agent"
+                                            :else (str "factory calibration of its line (generation " (:line-gen h 0) ")")))
+        (and (neg? net) (not (:pilot h))) (assoc :starves_in_ticks (long (/ e (- net))))
+        (and (neg? net) (:pilot h)) (assoc :note (str "it can't starve while driven: its energy stops at " battle/pilot-floor))
+        (and (pos? net) (< e (:divide-at p))) (assoc :can_divide_in_ticks (long (/ (- (:divide-at p) e) net)))))))
+
 (defn- feed
   "One host takes a batch of numbers and runs them through its enzymes.
   -> [host' {:virions n :divide? bool}]"
@@ -480,22 +517,27 @@
                      (if (< (rand) (/ (double stolen) (max 1 (:cpu-budget p)))) 1 0))
                   0)
         bonus   (+ 1 (* (:receptor-bonus p) (min 2 (count (get-in host [:traits :receptors])))))
-        gain    (* (+ (* food (:food-value p) bonus) (reward-of p host))
-                   ;; Rebels live on poor rations.
-                   (if (rebel? host) 0.75 1.0))
-        cost    (+ (* (:metabolism p) (if rest? 0.5 1))
-                   (* (:gene-cost p) (count (:proteins host)))
-                   (* (:byte-cost p) (count (:genome host)))
-                   (* (:step-cost p) steps)
-                   (* (:cpu-cost p) (+ cpu-steps stolen))
-                   (if moved? (:move-cost p) 0)
-                   (if (tolerant? p host) 0 (* virions (:virion-cost p))))
+        ration  (if (rebel? host) 0.75 1.0) ; rebels live on poor rations
+        ;; Every line of the robot's energy budget this tick, before any
+        ;; discount (see `energy-budget`).
+        lines   {:food       (* food (:food-value p) bonus ration)
+                 :solving    (* (reward-of p host) ration)
+                 :base       (* (:metabolism p) (if rest? 0.5 1))
+                 :genes      (* (:gene-cost p) (count (:proteins host)))
+                 :bytes      (* (:byte-cost p) (count (:genome host)))
+                 :expression (* (:step-cost p) steps)
+                 :cpu        (* (:cpu-cost p) (+ cpu-steps stolen))
+                 :moving     (if moved? (:move-cost p) 0)
+                 :virions    (if (tolerant? p host) 0 (* virions (:virion-cost p)))}
+        gain    (+ (:food lines) (:solving lines))
+        cost    (reduce + (map lines budget-costs))
         ;; A robot a player's agent drives runs lean and can't starve
         ;; (gensymbiosis.battle/pilot-thrift and pilot-floor).
         driven? (some? (:pilot host))
         ;; A robot of a line an agent founded keeps some of its designer's
         ;; calibration (gensymbiosis.battle/calibrated-upkeep).
-        cost    (* cost (min (if driven? battle/pilot-thrift 1.0) (battle/calibrated-upkeep host)))]
+        pays    (min (if driven? battle/pilot-thrift 1.0) (battle/calibrated-upkeep host))
+        cost    (* cost pays)]
     [(-> host
          (update :energy #(cond-> (min (:max-energy p) (+ % gain (- cost)))
                             driven? (max battle/pilot-floor)))
@@ -504,6 +546,10 @@
                                       (+ 0.05 (* 0.95 (or % 0.0)))
                                       (* 0.95 (or % 0.0)))))
          (assoc :fed food)
+         ;; The budget, smoothed over the last several ticks.
+         (update :budget (fn [b] (if b (merge-with #(+ (* (- 1 budget-smoothing) %1) (* budget-smoothing %2)) b lines)
+                                     lines)))
+         (assoc-in [:budget :pays] pays)
          ;; A robot a player's agent drives ages at half speed (its
          ;; command plating, see gensymbiosis.battle).
          (update :age + (if (:pilot host) 0.5 1)))
@@ -1438,7 +1484,9 @@
        :said (when-let [{:keys [text by]} (:said h)] {:text text :by by})
        ;; The line it belongs to, if a player's agent founded one.
        :line (:line h)
-       :line-gen (:line-gen h)})))
+       :line-gen (:line-gen h)
+       ;; Where its energy comes from and goes (see `energy-budget`).
+       :budget (energy-budget (:params s) h)})))
 
 (defn card
   "The gene card of robot `id` in world `w` (see `gene-card`)."
@@ -1699,7 +1747,9 @@
   with :alive false, :died (the tick) and :cause."
   [w id]
   (let [s (state w)
-        o (or (some-> (or (get-in s [:hosts id]) (get-in s [:viruses id])) public (assoc :alive true))
+        h (get-in s [:hosts id])
+        o (or (some-> (or h (get-in s [:viruses id])) public (assoc :alive true)
+                      (cond-> h (assoc :budget (energy-budget (:params s) h))))
               (some-> (get-in s [:dead id]) (assoc :alive false)))]
     (when o
       (assoc o

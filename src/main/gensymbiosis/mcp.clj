@@ -187,8 +187,10 @@
 
    {:name "organism"
     :description (str "One organism by id (like h12 or v40): its genome as hex and as a disassembly listing, the "
-                      "proteins its ribosome made, and its line of ancestors back as far as the world "
-                      "remembers. Recently dead or departed organisms are kept too, with alive false, the tick they "
+                      "proteins its ribosome made, its line of ancestors back as far as the world "
+                      "remembers, and for a living robot its energy budget: what it earns and spends a tick, "
+                      "line by line, and so how long until it starves, can divide or dies of old age. "
+                      "Recently dead or departed organisms are kept too, with alive false, the tick they "
                       "died and why (starved, old age, infected a host, expired, culled, left for another world...).")
     :inputSchema {:type "object" :properties {:id {:type "string"}} :required ["id"]}
     :annotations {:readOnlyHint true}}

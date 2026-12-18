@@ -212,6 +212,61 @@
                               (str/join ", " makes)
                               (cond virus " (broken by a virus)" (not on) " (switched off)" :else ""))))))))))))
 
+(def ^:private cost-looks
+  "How each line of a robot's spending looks on its budget bar."
+  [[:base "#8a8fb8" "living"] [:genes "#5ab4d6" "genes"] [:bytes "#4a7fb0" "genome"]
+   [:expression "#9c7ad6" "enzymes"] [:cpu "#c08ad6" "thinking"] [:moving "#e0b050" "moving"]
+   [:virions "#ff3c5a" "virus copies"]])
+
+(defn- r1 [x] (/ (js/Math.round (* 10 x)) 10))
+
+(defn budget-words
+  "A robot's energy budget (gensymbiosis.world/energy-budget) in a line of
+  words: its net, and what that leads to."
+  [{:keys [net starves_in_ticks can_divide_in_ticks old_age_in_ticks pays_share discount]}]
+  (str (if (neg? net) "Losing " "Gaining ") (r1 (abs net)) " energy a tick"
+       (cond starves_in_ticks (str ": starves in about " starves_in_ticks " ticks")
+             can_divide_in_ticks (str ": can divide in about " can_divide_in_ticks " ticks")
+             :else "")
+       ". Old age in " old_age_in_ticks " ticks."
+       (when discount (str " Pays " (js/Math.round (* 100 pays_share)) "% of its upkeep (" discount ")."))))
+
+(defui budget
+  "Where the robot's energy comes from and goes, a tick at a time: what it
+  earns against what it spends, line by line."
+  [{:keys [id]}]
+  (let [{:keys [budget line]} (use-gene-card id)]
+    ($ :<>
+       (when line
+         ($ :p {:class "profile-line" :data-testid "profile-line"}
+            ($ :span {:class "badge"} "line") " " line))
+       (when-let [{:keys [earns spends pays_share]} budget]
+         (let [earn  (+ (:food earns 0) (:solving earns 0))
+               paid  (for [[k colour word] cost-looks
+                           :let [v (* pays_share (get spends k 0))]
+                           :when (pos? v)]
+                       [k colour word v])
+               spend (reduce + (map last paid))
+               top   (max earn spend 0.01)
+               pct   #(str (* 100 (/ % top)) "%")]
+           ($ :div {:class "profile-budget" :data-testid "profile-budget"}
+              ($ :h3 "Energy")
+              ($ :div {:class "budget-row"}
+                 ($ :span {:class "budget-label"} "earns")
+                 ($ :div {:class "budget-bar" :role "img" :aria-label (str "earns " (r1 earn) " a tick")}
+                    ($ :span {:style {:width (pct earn) :background "#5ad68a"}}))
+                 ($ :span {:class "budget-n"} (r1 earn)))
+              ($ :div {:class "budget-row"}
+                 ($ :span {:class "budget-label"} "spends")
+                 ($ :div {:class "budget-bar" :role "img" :aria-label (str "spends " (r1 spend) " a tick")}
+                    (for [[k colour word v] paid]
+                      ($ :span {:key (name k) :title (str word ": " (r1 v)) :style {:width (pct v) :background colour}})))
+                 ($ :span {:class "budget-n"} (r1 spend)))
+              ($ :div {:class "gene-key"}
+                 (for [[k colour word] paid]
+                   ($ :span {:key (name k)} ($ :i {:style {:background colour}}) word)))
+              ($ :p {:class "profile-weapons"} (budget-words budget))))))))
+
 (defui pilot-line
   "Who drives this robot, if a player's agent does, and what it last
   said, signed (gensymbiosis.pilot)."
@@ -258,6 +313,7 @@
               (for [{:keys [word why]} traits]
                 ($ :li {:key word :title why}
                    ($ :b word) ($ :span {:class "muted-light"} (str ": " why)))))
+           ($ budget {:id eid})
            ($ genes {:id eid :gone (:gone o)})
            (when (seq (:genome o))
              ($ :button {:class "quiet small profile-study" :data-testid "profile-study"

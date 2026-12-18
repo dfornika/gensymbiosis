@@ -90,6 +90,11 @@ html, body, #app { height: 100%; }
 .gene-key { display: flex; flex-wrap: wrap; gap: .2rem .6rem; margin: .3rem 0; font-size: .75rem; color: #c9cdf0; }
 .gene-key i { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; margin-right: .25rem; vertical-align: -1px; }
 .profile-weapons { margin: .3rem 0; }
+.budget-row { display: grid; grid-template-columns: 3.2rem 1fr 2.4rem; align-items: center; gap: .4rem; margin: .2rem 0; font-size: .75rem; color: #c9cdf0; }
+.budget-bar { display: flex; height: 10px; background: rgba(255,255,255,.08); border-radius: 3px; overflow: hidden; }
+.budget-bar span { height: 100%; }
+.budget-n { text-align: right; font-variant-numeric: tabular-nums; }
+.profile-line { margin: .3rem 0; font-size: .85rem; }
 .profile-weapons .hit { color: #ff8a9c; }
 .gene-list { margin: .2rem 0 0; padding-left: 1.1rem; font-size: .8rem; }
 .gene-list .off { color: #9aa0c0; }

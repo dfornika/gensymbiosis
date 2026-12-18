@@ -105,6 +105,14 @@
     :inputSchema {:type "object"
                   :properties {:seconds {:type "number" :minimum 1 :maximum max-wait}}}
     :annotations {:readOnlyHint true}}
+   {:name "field_guide"
+    :description (str "The rules of life and battle, with this server's live numbers: how a robot earns and "
+                      "spends energy each tick, when it divides and dies of old age, what each body part does in "
+                      "a fight, what being driven or fielded changes, and each world's own numbers (food band, "
+                      "lifespan, upkeep). Read it before designing a robot. `pilot_look` and `organism` show any "
+                      "robot's budget under these rules.")
+    :inputSchema {:type "object" :properties {}}
+    :annotations {:readOnlyHint true}}
    {:name "pilot_field"
     :description (str "Field robots of your own design on your side's planet: 1 to 3 new robots with the "
                       "genome you give (hex, or EDN assembly, as `express`, `sandbox` and `disassemble` take it), "
@@ -136,6 +144,7 @@
        "the wheel of one, `pilot_look` sees through it (only what your side can see), `pilot_order` tells it where to go "
        "and what to do (retreat pulls it back out of a losing fight; raid takes it through your side's gate to fight "
        "on a rival's world, and you keep driving it there), `pilot_wait` waits until something happens to them, "
+       "`field_guide` gives the rules and each world's numbers, "
        "`pilot_field` puts robots of a genome you designed (try it in `sandbox` first) on your side's planet as "
        "a new line, "
        "and `pilot_say` writes a line of its monologue "
@@ -372,6 +381,52 @@
             {:data {:error (str line " None of its line is alive on your side.") :gone note} :error? true})
           :else {:data {:error line :gone (or note (no-record id))} :error? true})))))
 
+(defn field-guide
+  "The rules a robot lives and fights by, with the live numbers of every
+  world in `es`."
+  [es]
+  {:time "A tick is half a second; a battle step is a tenth of a second."
+   :energy {:earning (str "Each tick a robot takes a batch of numbers (batch, usually 8) and runs them through its "
+                          "enzymes in order. Each number that comes out inside the world's food band [food_low, "
+                          "food_high) is worth food_value energy, times 1 + receptor_bonus for each receptor (up "
+                          "to two). A rest motor skips eating. Robots of the rebel side eat three quarters.")
+            :spending (str "Each tick it pays upkeep: metabolism (half when resting), plus gene_cost per protein, "
+                           "byte_cost per byte of genome, step_cost per enzyme step, cpu_cost per CPU step, "
+                           "move_cost if it moved, and virion_cost per virus copy it sheds while infected. Every "
+                           "body part is a protein, so every part costs upkeep forever.")
+            :limits "A robot holds at most max_energy, and starves at 0."
+            :dividing (str "At divide_at energy (or the threshold its reproduce gene sets) it splits: the child is "
+                           "born beside it, on the same world, of the same side, with half the energy and a copy "
+                           "of the genome with about `mutation` random changes (sometimes mixed with another "
+                           "robot's genome).")
+            :ageing "A robot dies of old age at max_age ticks."}
+   :battle {:hit_points "20, plus 15 per tank."
+            :parts {:dish "a laser: 5 damage a shot per dish, about once a second, at the nearest enemy in range"
+                    :antenna "laser range 35% longer (range 0.16 of the world, 0.216 with one)"
+                    :arm "a claw: 1.2 damage a step per arm to an enemy within reach (0.035)"
+                    :panel "armour: a quarter less damage each, at most 60%"
+                    :tank "15 more hit points"
+                    :wheel "speed x1.5" :legs "speed x1.3" :tread "speed x1.15"}
+            :sides "Robots fight robots of other sides. A robot takes its parent's side wherever it's born."}
+   :pilots {:driven (str "A robot your agent drives gets command plating: " (long (* 100 battle/plating))
+                         "% more armour (to at most " (long (* 100 battle/plated-armour)) "%), mends "
+                         battle/plated-mend " hit points a step, ages at half speed, pays "
+                         battle/pilot-thrift " of its upkeep, and can't fall below " battle/pilot-floor " energy.")
+            :fielded (str "`pilot_field` makes robots of your design for " (long battle/field-cost)
+                          " of your side's energy each. They found a line and come factory-calibrated: a founder "
+                          "pays a quarter of its upkeep, and each birth down the line halves the calibration "
+                          "(children a half, grandchildren three quarters...).")
+            :limits (str "Up to " max-driven " robots driven at once; " (:robots field-limit) " fielded every "
+                         (quot (:window-ms field-limit) 60000) " minutes.")}
+   :worlds (into {}
+                 (for [e (environments/ids es)
+                       :let [p (world/params (environments/world-of es e))]]
+                   [e (into {} (for [k [:batch :food-low :food-high :food-value :receptor-bonus :metabolism
+                                        :gene-cost :byte-cost :step-cost :cpu-cost :move-cost :virion-cost
+                                        :divide-at :max-energy :max-age :mutation :max-hosts]
+                                     :when (contains? p k)]
+                                 [(keyword (str/replace (name k) "-" "_")) (get p k)]))]))})
+
 (defn- call-one* [{:keys [environments sides]} player side tool args]
   (let [es environments
         id (:id args)]
@@ -451,6 +506,7 @@
                 bs    (remove #(= :gate (:kind %)) (vals (:builds s)))]
             {:data {:world env :frame (:frame s 0)
                     :robot (robot-data env h)
+                    :budget (world/energy-budget (:params s) h)
                     :doing (doing s h foes)
                     :since_last_look (or (news-data h news) "nothing new")
                     :friends (mapv #(assoc (robot-data env %) :distance (r3 (dist p (:pos %))))
@@ -508,6 +564,9 @@
         (if (and (some? secs) (not (and (number? secs) (<= 1 secs max-wait))))
           (fail (str "seconds is from 1 to " max-wait))
           {:data (wait-for-news es (:sub player) side (double (or secs 10)))}))
+
+      "field_guide"
+      {:data (field-guide es)}
 
       "pilot_field"
       (let [{:keys [genome n line]} args
