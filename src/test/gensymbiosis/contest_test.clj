@@ -83,7 +83,15 @@
       (is (= (* 2 (world/crowd-chance 6 false)) (world/crowd-chance 6 true)))))
   (testing "a packed room catches a virus far more than a spread-out one"
     (let [base (world/seeded)
-          sick (first (filter :infection (vals (:hosts (nth (iterate world/step base) 200)))))]
+          other (get-in base [:hosts (first (keys (:hosts base)))])
+          ;; An infected robot whose virus can get into the others.
+          fits? (fn [st h] (let [inf (:infection h)
+                                 v   (#'world/read-organism st (assoc (#'world/new-virus (:genes inf) :hue (:virus-hue inf)
+                                                                                          :macros (:macros inf))
+                                                                     :id (:virus inf)))]
+                             (#'world/binds? (:params st) other v)))
+          sick (some (fn [st] (first (filter #(and (:infection %) (:genes (:infection %)) (fits? st %)) (vals (:hosts st)))))
+                     (take 400 (iterate world/step base)))]
       (is sick "a seeded world has an infected robot to start from")
       (when sick
         (let [n     24
@@ -97,7 +105,7 @@
                                                              :pos [(+ 0.5 (* spread (- (mod i 5) 2))) (+ 0.5 (* spread (- (quot i 5) 2)))])
                                                       (dissoc :infection :provirus))))
                                       s (range 1 n))
-                            s (update s :params assoc :recovery 0.0 :contact 0.0 :max-age 100000 :min-hosts 0)]
+                            s (update s :params assoc :recovery 0.0 :contact 0.0 :max-age 100000 :min-hosts 0 :infected-cost 0.0)]
                         (:crowded (nth (iterate world/step s) 40) 0)))]
           (let [packed (crowd 0.004) apart (crowd 0.2)]
             (is (pos? packed))

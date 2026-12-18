@@ -63,9 +63,10 @@
 ;; world's numbers, `food` says what it puts out each tick, and `macros`
 ;; (slot 0-15 -> {:name :doc :bytes}) changes how the local ribosomes read
 ;; macro bytes 240-255. dna/assemble is there to help write :bytes.
-(def about \"Where it all started: food from 0 to 19, the default numbers.\")
+(def about \"Where it all started: food from 0 to 19, the default numbers, and plenty of it.\")
 
-(def params {:max-age 240 :min-hosts 0 :own-divide 0 :knockout 0.5 :faction-cap 40 :rebels 14})
+(def params {:max-age 240 :min-hosts 0 :own-divide 0 :knockout 0.5 :faction-cap 40 :rebels 14
+             :nutrients 320})
 
 ;; The station makes no robots of its own (:min-hosts 0), and the first crew
 ;; it starts with don't divide (:own-divide 0): robots come from their home

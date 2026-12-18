@@ -35,11 +35,15 @@
                  (half a second) an infected robot passes its virus on,
                  for each neighbour past `free`; most: the most that
                  chance gets; deck: how much more it spreads on the
-                 Command Deck."
+                 Command Deck.
+    :raid        meal: the least energy a raider comes out of a gate with
+                 (it marched there instead of eating); spread: how far,
+                 in heights, robots coming through a gate scatter from it."
   {:replicator {:hp 1500.0 :radius 0.045 :down-s 180}
    :deck       {:room :command :take-s 45 :least 3}
    :holder     {:resistance 0.25}
-   :crowd      {:radius 0.05 :free 3 :per 0.004 :most 0.06 :deck 2.0}})
+   :crowd      {:radius 0.05 :free 3 :per 0.004 :most 0.06 :deck 2.0}
+   :raid       {:meal 20.0 :spread 0.04}})
 
 ;; ---------------------------------------------------------------------------
 ;; The Command Deck

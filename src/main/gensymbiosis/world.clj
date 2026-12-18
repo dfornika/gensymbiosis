@@ -81,9 +81,10 @@
    :max-eat        16    ; the most a host can ask for
    :food-low       10    ; numbers in [food-low, food-high) are food,
    :food-high      20    ; (at most one per number taken)
-   :food-value     0.5   ; energy per number of food
+   :food-value     0.75  ; energy per number of food
    :receptor-bonus 0.15  ; more food per receptor (up to two of them)
-   :metabolism     0.8   ; energy a host burns each tick
+   :metabolism     0.5   ; energy a host burns each tick
+   :infected-cost  0.3   ; ... and more while a virus is in it (unless it tolerates it)
    :gene-cost      0.05  ; ... and per protein
    :byte-cost      0.004 ; ... and per byte of genome
    :step-cost      0.002 ; ... and per step of expression
@@ -466,7 +467,7 @@
 
 (def budget-costs
   "The lines of a robot's energy budget that it pays (the rest it earns)."
-  [:base :genes :bytes :expression :cpu :moving :virions])
+  [:base :genes :bytes :expression :cpu :moving :virions :sickness])
 
 (def budget-smoothing
   "How much each tick counts towards a robot's shown budget: it's a moving
@@ -529,7 +530,8 @@
                  :expression (* (:step-cost p) steps)
                  :cpu        (* (:cpu-cost p) (+ cpu-steps stolen))
                  :moving     (if moved? (:move-cost p) 0)
-                 :virions    (if (tolerant? p host) 0 (* virions (:virion-cost p)))}
+                 :virions    (if (tolerant? p host) 0 (* virions (:virion-cost p)))
+                 :sickness   (if (and (:infection host) (not (tolerant? p host))) (:infected-cost p 0) 0)}
         gain    (+ (:food lines) (:solving lines))
         cost    (reduce + (map lines budget-costs))
         ;; A robot a player's agent drives runs lean and can't starve
@@ -2171,7 +2173,8 @@
                                   (assoc i :genes vg :since (:tick s))))
                           o   (if (= kind :host)
                                 (cond-> (new-host g :parent (:parent o) :hue (:hue o)
-                                                  :energy (max 4.0 (min (:divide-at p) (double (or (:energy o) 12)))))
+                                                  :energy (max (if raid? (get-in contest/config [:raid :meal]) 4.0)
+                                                               (min (:divide-at p) (double (or (:energy o) 12)))))
                                   inf (assoc :state :I :infection inf)
                                   ;; A robot keeps its name through a portal,
                                   (names/name? (:name o)) (assoc :name (:name o))
@@ -2189,8 +2192,10 @@
                       (add-organism s (cond-> (assoc o :id id :via portal-id)
                                         (and fac (= kind :host)) (assoc :faction fac)
                                         (and entry (= kind :host)) (assoc :entry entry)
-                                        ;; A raider hunts where it comes out.
-                                        (and raid? (= kind :host)) (assoc :order {:mode :hunt})))))))
+                                        ;; A raider makes for the Command Deck on the
+                                        ;; station, or the Replicator on a rival planet,
+                                        ;; fighting on the way (gensymbiosis.battle/raid-goal).
+                                        (and raid? (= kind :host)) (assoc :order {:mode :swarm :to (battle/raid-goal s)})))))))
               s
               (take 32 organisms))))
     @res))
