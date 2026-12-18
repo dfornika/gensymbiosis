@@ -705,8 +705,11 @@
               (let [^js tx (gate-label! gate-labels @gi)
                     r (* px 16)]
                 (vswap! gi inc)
+                ;; Restyling a Text redraws it, so only when it changes.
                 (when (not= text (.-text tx)) (set! (.-text tx) text))
-                (set! (.. tx -style -fill) colour)
+                (when (not= colour (.-gsColour tx))
+                  (set! (.-gsColour tx) colour)
+                  (set! (.. tx -style -fill) colour))
                 (set! (.-visible tx) true)
                 (.set (.-scale tx) (/ 0.55 zoom) (/ 0.55 zoom))
                 (set! (.-x tx) (* x ww))

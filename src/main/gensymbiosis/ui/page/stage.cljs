@@ -453,7 +453,8 @@
       (.appendChild host (.-canvas app))
       (set! (.. app -canvas -style -imageRendering) "pixelated")
       (set! (.-resizeTo app) host)
-      (watch-host! host))))
+      (watch-host! host)
+      (.start (.-ticker app)))))
 
 (defn- create! []
   (when-not @!pixi
@@ -514,6 +515,8 @@
   (watch-host! nil)
   (when-let [^js app (:app @!pixi)]
     (set! (.-resizeTo app) nil)
+    ;; Off screen (the Galaxy, Lab or Monitor), draw nothing.
+    (.stop (.-ticker app))
     (some-> (.-canvas app) (.remove))))
 
 (defui stage
