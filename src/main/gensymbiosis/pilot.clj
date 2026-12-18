@@ -22,6 +22,8 @@
 
 (def max-enemies "Enemies `pilot_look` lists, nearest first; it counts the rest." 12)
 
+(def max-wait "The longest `pilot_wait` waits, in seconds." 20)
+
 (def limits
   "How often one player's agents may call the pilot tools."
   {:calls 60 :window-ms 60000 :in-flight 2})
@@ -56,11 +58,14 @@
                   :properties {:id {:type "string"}}
                   :required ["id"]}}
    {:name "pilot_look"
-    :description (str "Look through a robot you drive: its own state, its side's robots near it, the "
-                      "enemies and enemy builds your side can see on that world right now, your side's "
-                      "builds, and the gates (where they lead, power and health, open or shut). It lists "
-                      "the nearest " max-enemies " enemies and counts the rest in more_enemies. Positions "
-                      "run from 0 to 1 across and down the world; distances are in the same units.")
+    :description (str "Look through a robot you drive: its own state, what it seems to be doing now "
+                      "(doing), what has happened to it since you last looked or waited (since_last_look: "
+                      "hits taken and by whom (damage_taken is a share of full health, counted before its repairs), robots it destroyed, children born, gates it came through), "
+                      "its side's robots near it, the enemies and enemy builds your side can see on that "
+                      "world right now, your side's builds, and the gates (where they lead, power and "
+                      "health, open or shut). It lists the nearest " max-enemies " enemies and counts the "
+                      "rest in more_enemies. Positions run from 0 to 1 across and down the world; distances "
+                      "are in the same units.")
     :inputSchema {:type "object"
                   :properties {:id {:type "string"}}
                   :required ["id"]}
@@ -70,17 +75,29 @@
                       "and fire at what comes in range), guard (stay near the spot, chase off what comes "
                       "close), swarm (go to the spot with friends), hunt (go after enemies), retreat (fall back "
                       "to the spot, or where your side comes in on that world, keeping away from enemies; it "
-                      "still fires at what comes in range). x and y: the "
-                      "spot (0-1; default where it is). target: an enemy robot's id to go after (from "
-                      "`pilot_look`). fire: false to hold fire.")
+                      "still fires at what comes in range), raid (walk to your side's own gate to the world "
+                      "named in to, go through, and hunt on the far side; you keep driving it there). x and "
+                      "y: the spot (0-1; default where it is). target: an enemy robot's id to go after (from "
+                      "`pilot_look`). fire: false to hold fire. to: with raid, the world to raid; "
+                      "`pilot_look` lists your side's open gates (yours: true).")
     :inputSchema {:type "object"
                   :properties {:id     {:type "string"}
-                               :mode   {:type "string" :enum ["hold" "guard" "swarm" "hunt" "retreat"]}
+                               :mode   {:type "string" :enum ["hold" "guard" "swarm" "hunt" "retreat" "raid"]}
+                               :to     {:type "string" :description "With raid: the world to raid, like dunes."}
                                :x      {:type "number" :minimum 0 :maximum 1}
                                :y      {:type "number" :minimum 0 :maximum 1}
                                :target {:type "string"}
                                :fire   {:type "boolean"}}
                   :required ["id"]}}
+   {:name "pilot_wait"
+    :description (str "Wait (up to " max-wait " seconds, default 10) until something happens to a robot you "
+                      "drive: it's hit, destroys an enemy, has a child, comes through a gate, reaches the spot "
+                      "of its order, or is lost. Then it returns what happened to each of them, as "
+                      "since_last_look in `pilot_look` does (and clears it), with where each one is and what "
+                      "it's doing. Use it instead of looking again and again.")
+    :inputSchema {:type "object"
+                  :properties {:seconds {:type "number" :minimum 1 :maximum max-wait}}}
+    :annotations {:readOnlyHint true}}
    {:name "pilot_say"
     :description (str "Write a line of the robot's inner monologue (at most " battle/max-said " characters). "
                       "It shows on the robot's card for everyone, signed with your player's name.")
@@ -94,12 +111,16 @@
 (def instructions
   (str " You can also drive robots for your player: `pilot_robots` lists your side's robots, `pilot_inhabit` takes "
        "the wheel of one, `pilot_look` sees through it (only what your side can see), `pilot_order` tells it where to go "
-       "and what to do (retreat pulls it back out of a losing fight), and `pilot_say` writes a line of its monologue "
+       "and what to do (retreat pulls it back out of a losing fight; raid takes it through your side's gate to fight "
+       "on a rival's world, and you keep driving it there), `pilot_wait` waits until something happens to them, "
+       "and `pilot_say` writes a line of its monologue "
        "that everyone can read on its card, signed with your player's name. Speak kindly: other players read it. "
        "A robot takes its parent's side wherever it's born, so a line can carry your side onto a rival's world; "
        "but a child born on another side's world may join that side instead (a small chance for each antenna "
        "its parent has, as it picks up the local broadcasts). Once born, a robot never changes side. "
-       "Robots are short-lived: when one you drive dies, the tools say how, and you take the wheel of its newest "
+       "A robot you drive gets command plating: more armour, slow repair, half-speed ageing, and it runs lean and "
+       "can't starve while you drive it, though it can still be destroyed. "
+       "When one you drive dies, the tools say how, and you take the wheel of its newest "
        "living offspring if it has one. Each player gets " (:calls limits) " pilot calls a minute and "
        (:in-flight limits) " at a time, so make them one after another rather than all at once; over that, "
        "the call fails and you can try again a few seconds later. New options (like a new `pilot_order` mode) "
@@ -142,6 +163,57 @@
                                    (false? (:fire o)) (assoc :fire false)))
       (:pilot h)   (assoc :driver (get-in h [:pilot :name]))
       (:said h)    (assoc :said (get-in h [:said :text])))))
+
+(defn- news-data
+  "A robot's news (gensymbiosis.battle/news) as it's shown, or nil when
+  nothing has happened."
+  [h news]
+  (when (seq news)
+    (let [{:keys [max-hp]} (battle/kit-of h)
+          {:keys [hits damage hit-by kills births arrived turned-back]} news]
+      (cond-> {}
+        hits    (assoc :hits hits :damage_taken (r3 (/ (double (or damage 0)) max-hp))
+                       :hit_by (vec (sort hit-by)))
+        kills   (assoc :destroyed kills)
+        births  (assoc :children births)
+        arrived (assoc :came_through_gate (str "from " (:from arrived) " to " (:world arrived)))
+        turned-back (assoc :turned_back (str "at the gate to " (:world turned-back) ": " (:why turned-back)))))))
+
+(declare dist)
+
+(defn- doing
+  "What robot `h` in world state `s` seems to be doing, in a few words,
+  for its pilot. `foes` are the enemies it can see, nearest first."
+  [s h foes]
+  (let [p (:pos h)
+        o (:order h)
+        foe (first foes)
+        fd  (when foe (dist p (:pos foe)))
+        {:keys [range]} (battle/kit-of h)]
+    (cond
+      (:exit h)
+      (str (if (:raid h) "raiding: walking" "walking") " to its side's gate to " (:exit h) ", "
+           (r3 (dist p (battle/end-spot s (:exit h) (:faction h)))) " away")
+      (and foe (< fd (* 1.5 range)) (not (false? (:fire o))) (not= :retreat (:mode o)))
+      (str "fighting " (:name foe) " (" (:id foe) "), " (r3 fd) " away")
+      (and (= :retreat (:mode o)) foe (< fd 0.3))
+      (str "falling back from " (:name foe) " (" (:id foe) "), " (r3 fd) " away")
+      (and o (:to o) (< (dist p (:to o)) 0.04))
+      (str "at the spot of its " (name (:mode o)) " order")
+      (and o (:to o))
+      (str "on its way to the spot of its " (name (:mode o)) " order, " (r3 (dist p (:to o))) " away")
+      (= :hunt (:mode o)) "hunting"
+      o (str "following its " (name (:mode o)) " order")
+      :else "left to its own ways")))
+
+(defn- far-end-open?
+  "Is side `side`'s end of the gate from world `from` open on world `to`?
+  Its far end can be shot shut while the near end looks fine. True when
+  `to` isn't a world here (nothing to say)."
+  [es from to side]
+  (if-let [dst (environments/world-of es (str to))]
+    (battle/end-open? (world/state dst) from side)
+    true))
 
 (defn- driven-by [es sub]
   (for [env (environments/ids es)
@@ -244,6 +316,8 @@
 
 (def ^:private per-robot #{"pilot_inhabit" "pilot_release" "pilot_look" "pilot_order" "pilot_say"})
 
+(declare wait-for-news)
+
 (defn- call*
   "A pilot tool, with what became of a robot that's gone: its death note,
   and for a robot the player drove, the wheel passes to its newest living
@@ -325,6 +399,7 @@
           (not= (:sub player) (get-in h [:pilot :sub])) (fail (why-not "pilot"))
           :else
           (let [_     (world/touch-pilot! w id (:sub player))
+                news  (world/take-news! w id (:sub player))
                 s     (world/state w)
                 ;; Fog only on rival planets, as on the page.
                 sees? (if (or (= side (:faction s "home")) (sides/station? (:faction s "home")))
@@ -340,13 +415,17 @@
                                  :health (Math/round (* 100.0 (/ (max 0.0 (:hp b 0)) (:hp (battle/build-kinds :gate)))))
                                  :open (battle/end-open? s (:to b) (:faction b))
                                  :yours (= side (:faction b))}
-                          (not (:far b)) (assoc :power (Math/round (* 100.0 (/ (:power b 0) (:full battle/gate-power)))))))
+                          (not (:far b)) (assoc :power (Math/round (* 100.0 (/ (:power b 0) (:full battle/gate-power)))))
+                          ;; Your own gate: whether you can come out of it on the far side.
+                          (= side (:faction b)) (assoc :far_end_open (far-end-open? es env (:to b) side))))
                 build (fn [b] {:id (:id b) :kind (name (:kind b)) :faction (:faction b)
                                :x (r3 (first (:pos b))) :y (r3 (second (:pos b)))
                                :distance (r3 (dist p (:pos b)))})
                 bs    (remove #(= :gate (:kind %)) (vals (:builds s)))]
             {:data {:world env :frame (:frame s 0)
                     :robot (robot-data env h)
+                    :doing (doing s h foes)
+                    :since_last_look (or (news-data h news) "nothing new")
                     :friends (mapv #(assoc (robot-data env %) :distance (r3 (dist p (:pos %))))
                                    (near (filter #(and (= side (:faction %)) (not= id (:id %))
                                                        (< (dist p (:pos %)) 0.3))
@@ -365,17 +444,43 @@
             {:keys [x y target fire]} args]
         (cond
           (nil? h) (fail (why-not "robot"))
-          (and mode (not (battle/modes mode))) (fail (str "no mode " (pr-str (:mode args)) "; use hold, guard, swarm, hunt or retreat"))
+          (and mode (not (or (= mode :raid) (battle/modes mode))))
+          (fail (str "no mode " (pr-str (:mode args)) "; use hold, guard, swarm, hunt, retreat or raid"))
           (and (some? x) (not (and (number? x) (number? y) (<= 0 x 1) (<= 0 y 1))))
           (fail "x and y go together, each from 0 to 1")
           (and (some? target) (not (string? target))) (fail "target is a robot's id")
           (and (some? fire) (not (boolean? fire))) (fail "fire is true or false")
+          (= mode :raid)
+          (let [to (:to args)]
+            (cond
+              (not= (:sub player) (get-in h [:pilot :sub])) (fail (why-not "pilot"))
+              (not (string? to)) (fail "raid needs to: the world to raid, like dunes")
+              (not (far-end-open? es (first (find-robot es id)) to side))
+              (fail (str "your side's end of the gate on " to " is shut (shot down): robots sent now would be "
+                         "turned back. It opens again about a minute after it falls, at half health."))
+              :else
+              (let [{:keys [n]} (world/raid! w [id] side to)]
+                (world/touch-pilot! w id (:sub player))
+                (if (pos? n)
+                  {:data {:ok true
+                          :note (str (:name h) " is off to your side's gate to " to "; it goes through and "
+                                     "hunts there, and you keep driving it. `pilot_wait` tells you when it "
+                                     "comes out.")
+                          :robot (robot-data (first (find-robot es id)) (get-in (world/state w) [:hosts id]))}}
+                  (fail (str "your side has no open gate to " to " on " (first (find-robot es id))
+                             "; `pilot_look` lists the gates (yours: true is your side's own)"))))))
           :else (if-let [why (world/pilot-order! w id (:sub player)
                                                  {:mode mode :to (when (number? x) [(double x) (double y)])
                                                   :target target :fire fire})]
                   (fail (why-not why why))
                   {:data {:ok true :robot (robot-data (first (find-robot es id))
                                                       (get-in (world/state w) [:hosts id]))}})))
+
+      "pilot_wait"
+      (let [secs (:seconds args)]
+        (if (and (some? secs) (not (and (number? secs) (<= 1 secs max-wait))))
+          (fail (str "seconds is from 1 to " max-wait))
+          {:data (wait-for-news es (:sub player) side (double (or secs 10)))}))
 
       "pilot_say"
       (let [[_ w h] (find-robot es id)]
@@ -386,6 +491,81 @@
           :else (if-let [why (world/say! w id (:sub player) (:text args))]
                   (fail (why-not why why))
                   {:data {:ok true :said (get-in (world/state w) [:hosts id :said :text])}}))))))
+
+(defn- at-spot? [h]
+  (let [to (get-in h [:order :to])]
+    (boolean (and to (:pos h) (< (dist (:pos h) to) 0.04)))))
+
+(defn- report
+  "Where driven robot `h` on world `env` is and what it's doing, with its
+  news (taken, so it's cleared)."
+  [es sub side env h]
+  (let [w    (environments/world-of es env)
+        news (world/take-news! w (:id h) sub)
+        s    (world/state w)
+        h    (get-in s [:hosts (:id h)] h)
+        sees? (if (or (= side (:faction s "home")) (sides/station? (:faction s "home")))
+                (constantly true)
+                (sight/in-sight s side))
+        foes (->> (vals (:hosts s))
+                  (filter #(and (:pos %) (not= side (:faction %)) (sees? (:pos %))))
+                  (sort-by #(dist (:pos h) (:pos %))))]
+    (cond-> (assoc (robot-data env h) :doing (doing s h foes))
+      (seq news) (assoc :news (news-data h news)))))
+
+(defn- in-transit
+  "Robots player `sub` drives that are going through a gate right now
+  (between worlds for a moment): [[from robot] ...]."
+  [es sub]
+  (for [env (environments/ids es)
+        h (:departures (world/state (environments/world-of es env)))
+        :when (= sub (get-in h [:pilot :sub]))]
+    [env h]))
+
+(def gather-ms
+  "Once something happens, how long `pilot_wait` keeps gathering before it
+  answers, so a fight comes back as one report rather than a shot at a
+  time."
+  1000)
+
+(defn wait-for-news
+  "Wait up to `secs` seconds until something happens to one of the robots
+  player `sub` drives (news, a robot gone or handed on, or one reaching
+  its order's spot), checking a few times a second, then gather for
+  `gather-ms` more. -> what happened."
+  [es sub side secs]
+  (let [start   (System/currentTimeMillis)
+        until   (+ start (long (* 1000 secs)))
+        first-at (volatile! nil)
+        ids     (fn [] (set (map (comp :id second) (concat (driven-by es sub) (in-transit es sub)))))
+        spots   (fn [] (set (keep (fn [[_ h]] (when (at-spot? h) (:id h))) (driven-by es sub))))
+        before  (ids)
+        there   (spots)
+        lost0   (set (map :id (lost es sub)))]
+    (loop []
+      (let [now     (System/currentTimeMillis)
+            driven  (driven-by es sub)
+            moving  (in-transit es sub)
+            newsy?  (some (fn [[_ h]] (seq (get-in h [:pilot :news]))) driven)
+            ;; A robot going through a gate is still yours: wait for it to
+            ;; come out rather than counting it gone.
+            changed (not= before (set (map (comp :id second) (concat driven moving))))
+            arrived (seq (remove there (spots)))
+            _       (when (and (or newsy? changed arrived) (nil? @first-at)) (vreset! first-at now))
+            settled (and @first-at (or (>= (- now @first-at) gather-ms) changed))]
+        (if (or settled (>= now until) (empty? before))
+          (let [gone (vec (remove #(lost0 (:id %)) (lost es sub)))]
+            (cond-> {:waited_seconds (r3 (/ (- now start) 1000.0))
+                     :what (cond (empty? before) "you aren't driving any robots"
+                                 (or @first-at newsy? changed arrived) "something happened"
+                                 :else "nothing happened")
+                     :robots (into (mapv (fn [[env h]] (report es sub side env h)) driven)
+                                   (map (fn [[env h]] {:id (:id h) :name (:name h) :world env
+                                                       :doing (str "going through the gate to " (:exit h))}))
+                                   moving)}
+              (seq gone) (assoc :lost gone)
+              arrived (assoc :reached_spot (vec arrived))))
+          (do (Thread/sleep 250) (recur)))))))
 
 (defn call
   "Run pilot tool `tool` for the player whose account is on `ctx`

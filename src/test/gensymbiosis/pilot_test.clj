@@ -46,7 +46,7 @@
 (deftest the-public-server-lists-the-pilot-tools
   (let [{:keys [ctx]} (system)
         names (set (map :name (:tools (:result (mcp/handle ctx {:jsonrpc "2.0" :id 1 :method "tools/list"})))))]
-    (is (every? names ["pilot_robots" "pilot_inhabit" "pilot_release" "pilot_look" "pilot_order" "pilot_say"]))
+    (is (every? names ["pilot_robots" "pilot_inhabit" "pilot_release" "pilot_look" "pilot_order" "pilot_wait" "pilot_say"]))
     (is (not (names "eval")) "and still nothing that runs code")))
 
 (deftest a-player-drives-their-sides-robots
@@ -119,3 +119,70 @@
     (is (= :retreat (get-in (world/state w) [:hosts id :order :mode])))
     (is (re-find #"none of your side's free robots" (:error (data (tool ctx dan "pilot_inhabit" {:env "dunes" :x 0.5 :y 0.5})))))
     (is (<= (count (:enemies (data (tool ctx dan "pilot_look" {:id id})))) pilot/max-enemies))))
+
+(deftest a-driven-robot-cant-starve-or-be-spent-on-building
+  (let [{:keys [ctx w dan]} (system)
+        [id other] (map :id (:robots (data (tool ctx dan "pilot_robots" {:env "home"}))))]
+    (tool ctx dan "pilot_inhabit" {:id id})
+    (swap! (:state w) #(-> % (assoc-in [:hosts id :energy] 0.5) (assoc-in [:hosts other :energy] 0.5)))
+    (world/tick! w)
+    (is (some? (get-in (world/state w) [:hosts id])) "the driven one lives on")
+    (is (<= battle/pilot-floor (get-in (world/state w) [:hosts id :energy])) "at the floor at least")
+    (testing "and its energy isn't counted for building"
+      (swap! (:state w) #(-> % (assoc-in [:hosts id :energy] 30.0)))
+      (let [with    (battle/energy-of (world/state w) "marsh")
+            without (battle/energy-of (update-in (world/state w) [:hosts id] dissoc :pilot) "marsh")]
+        (is (< with without))))))
+
+(deftest a-pilot-hears-what-happened-since-it-last-looked
+  (let [{:keys [ctx w dan]} (system)
+        id (:id (first (:robots (data (tool ctx dan "pilot_robots" {:env "home"})))))]
+    (tool ctx dan "pilot_inhabit" {:id id})
+    (let [first-look (data (tool ctx dan "pilot_look" {:id id}))]
+      (is (= "nothing new" (:since_last_look first-look)))
+      (is (string? (:doing first-look)) "and what it seems to be doing"))
+    (swap! (:state w) update-in [:hosts id]
+           #(-> % (battle/news :hits (fnil inc 0)) (battle/news :hits (fnil inc 0))
+                (battle/news :damage (fnil + 0.0) 3.0)
+                (battle/news :hit-by (fnil conj #{}) "dunes")
+                (battle/news :kills (fnil conj []) "Bo (dunes)")
+                (battle/news :births (fnil inc 0))))
+    (let [news (:since_last_look (data (tool ctx dan "pilot_look" {:id id})))]
+      (is (= 2 (:hits news)))
+      (is (= ["dunes"] (:hit_by news)))
+      (is (= ["Bo (dunes)"] (:destroyed news)))
+      (is (= 1 (:children news)))
+      (is (pos? (:damage_taken news))))
+    (is (= "nothing new" (:since_last_look (data (tool ctx dan "pilot_look" {:id id})))) "told once")
+    (testing "a robot nobody drives gathers no news"
+      (is (= {:id "x"} (battle/news {:id "x"} :hits (fnil inc 0)))))))
+
+(deftest pilot-wait-returns-when-something-happens
+  (let [{:keys [ctx w dan]} (system)
+        id (:id (first (:robots (data (tool ctx dan "pilot_robots" {:env "home"})))))]
+    (is (= "you aren't driving any robots" (:what (data (tool ctx dan "pilot_wait" {:seconds 1})))))
+    (tool ctx dan "pilot_inhabit" {:id id})
+    (tool ctx dan "pilot_order" {:id id :mode "hold"})
+    (let [quiet (data (tool ctx dan "pilot_wait" {:seconds 1}))]
+      (is (= "nothing happened" (:what quiet)))
+      (is (<= 0.9 (:waited_seconds quiet) 3)))
+    (swap! (:state w) update-in [:hosts id] battle/news :kills (fnil conj []) "Bo (dunes)")
+    (let [r (data (tool ctx dan "pilot_wait" {:seconds 5}))]
+      (is (= "something happened" (:what r)))
+      (is (< (:waited_seconds r) 2) "at once, after gathering for a moment")
+      (is (= ["Bo (dunes)"] (get-in r [:robots 0 :news :destroyed]))))
+    (is (re-find #"seconds" (:error (data (tool ctx dan "pilot_wait" {:seconds 99})))))))
+
+(deftest a-raid-needs-an-open-gate-and-keeps-its-pilot-on-the-far-side
+  (let [{:keys [ctx w dan]} (system)
+        id (:id (first (:robots (data (tool ctx dan "pilot_robots" {:env "home"})))))]
+    (tool ctx dan "pilot_inhabit" {:id id})
+    (is (re-find #"needs to" (:error (data (tool ctx dan "pilot_order" {:id id :mode "raid"})))))
+    (is (re-find #"no open gate to dunes" (:error (data (tool ctx dan "pilot_order" {:id id :mode "raid" :to "dunes"})))))
+    (testing "coming out of a gate, the pilot is still at the wheel, and hears of it"
+      (let [pilot (get-in (world/state w) [:hosts id :pilot])
+            s     (-> (world/state w) (update-in [:hosts id] dissoc :pilot)
+                      (battle/board id pilot :arrived {:world "home" :from "dunes"}))]
+        (is (= "s1" (get-in s [:hosts id :pilot :sub])))
+        (is (= {:world "home" :from "dunes"} (get-in s [:hosts id :pilot :news :arrived])))
+        (is (= s (battle/board s "nobody" pilot :arrived {})) "nothing for a robot that isn't here")))))

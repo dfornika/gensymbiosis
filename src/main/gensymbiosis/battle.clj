@@ -546,7 +546,7 @@
 (defn energy-of
   "How much energy `faction`'s robots in `s` could spend on building."
   [s faction]
-  (reduce + 0.0 (keep #(when (= faction (:faction %)) (max 0.0 (- (:energy % 0) keep-energy)))
+  (reduce + 0.0 (keep #(when (and (= faction (:faction %)) (not (:pilot %))) (max 0.0 (- (:energy % 0) keep-energy)))
                       (vals (:hosts s)))))
 
 ;; ---------------------------------------------------------------------------
@@ -613,7 +613,7 @@
   (let [b    (battery s faction)
         from (min b cost)
         s    (cond-> s (pos? from) (assoc :battery (- b from)))]
-    (loop [s s owed (- cost from) [h & more] (sort-by #(- (:energy % 0)) (filter #(= faction (:faction %)) (vals (:hosts s))))]
+    (loop [s s owed (- cost from) [h & more] (sort-by #(- (:energy % 0)) (filter #(and (= faction (:faction %)) (not (:pilot %))) (vals (:hosts s))))]
       (if (or (nil? h) (<= owed 0))
         s
         (let [t (min owed (max 0.0 (- (:energy h 0) keep-energy)))]
@@ -935,6 +935,23 @@
   ordinary one mends 0.04."
   0.15)
 
+(def pilot-thrift
+  "The share of its upkeep a driven robot pays (see gensymbiosis.world's
+  feed): an agent's robot runs lean."
+  0.25)
+
+(def pilot-floor
+  "The least energy a driven robot has: it can't starve while an agent
+  drives it, though it can still be destroyed."
+  5.0)
+
+(defn news
+  "Robot `h` with `f` applied to its pilot's news at `k` (what has
+  happened to it since its pilot last looked); a robot nobody drives is
+  left alone."
+  [h k f & args]
+  (if (:pilot h) (apply update-in h [:pilot :news k] f args) h))
+
 (declare step-sized)
 
 (declare quiet-pilots-leave)
@@ -977,7 +994,13 @@
                                        [armour 0.04])
                        {:keys [d by]} (get dmg (:id h))
                        hp  (min max-hp (+ (- (:hp h max-hp) (* (or d 0.0) (- 1 armour))) mend))
-                       h   (assoc h :hp hp :cool (if fired? (+ 8 (rand-int 5)) (dec (:cool h 0))))]
+                       h   (cond-> (assoc h :hp hp :cool (if fired? (+ 8 (rand-int 5)) (dec (:cool h 0))))
+                             (and d (pos? d))
+                             (-> (news :hits (fnil inc 0))
+                                 (news :damage (fnil + 0.0) (* d (- 1 armour)))
+                                 (news :hit-by (fnil conj #{})
+                                       (or (some-> (get-in s [:builds by]) :faction (str " turret"))
+                                           (:faction (get by-id by)) "something"))))]
                    (cond
                      (<= hp 0)
                      (let [killer (get by-id by)
@@ -989,7 +1012,10 @@
                                      (str "destroyed by a " (or (:faction killer) "stranger") " robot")))
                            (update-in [:events :wrecks] (fnil conj []) (wreck h))
                            (cond-> (get-in s [:hosts by])
-                             (update-in [:hosts by :energy] #(min (:max-energy p 40) (+ (or % 0) 6.0))))))
+                             (update-in [:hosts by :energy] #(min (:max-energy p 40) (+ (or % 0) 6.0))))
+                           (cond-> (get-in s [:hosts by :pilot])
+                             (update-in [:hosts by] news :kills (fnil conj [])
+                                        (str (:name h) " (" (:faction h) ")")))))
 
                      (and (:exit h) (not (end-open? s (:exit h) (:faction h))))
                      (assoc-in s [:hosts (:id h)] (dissoc h :exit :raid))
@@ -1237,6 +1263,28 @@
                  (assoc-in [:hosts id :said] {:text t :by name :frame (:frame s 0)})
                  (assoc-in [:hosts id :pilot :at] (:frame s 0)))
              nil])))
+
+(defn board
+  "Robot `id`, which its pilot drove through a gate (or that was turned
+  back at one), is here still driven by `pilot` ({:sub :name}), with `v`
+  in the pilot's news at `k` (:arrived or :turned-back). Nothing happens
+  if it isn't here or someone else has taken it."
+  [s id pilot k v]
+  (let [h (get-in s [:hosts id])]
+    (if (or (nil? h) (and (:pilot h) (not= (:sub pilot) (get-in h [:pilot :sub]))))
+      s
+      (update-in s [:hosts id]
+                 #(-> %
+                      (assoc :pilot (assoc (select-keys pilot [:sub :name :news]) :at (:frame s 0)))
+                      (news k (constantly v)))))))
+
+(defn take-news
+  "Robot `id`'s news for player `sub`, who drives it: [s' news], with the
+  news cleared, or [s nil]."
+  [s id sub]
+  (if (yours? s id sub)
+    [(update-in s [:hosts id :pilot] dissoc :news) (get-in s [:hosts id :pilot :news])]
+    [s nil]))
 
 (defn touch-pilot
   "Player `sub` looked through robot `id`: it still has a pilot."

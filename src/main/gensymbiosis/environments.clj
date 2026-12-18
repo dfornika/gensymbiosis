@@ -574,18 +574,28 @@
 
 (defn- move-along!
   "Organism `x` (public) from world `from` into `to`; back home if `to` is
-  full, or if it's a robot whose side's gate end there is shut. -> [from
-  to id] if it got there."
-  [envs from to x]
-  (let [src  (get-in envs [from :world])
-        dst  (get-in envs [to :world])
-        shut (and dst (= :host (:kind x)) (string? (:faction x))
-                  (not (battle/end-open? (world/state dst) from (:faction x))))
-        r    (when (and dst (not shut)) (world/arrive! dst (str "from " from) [(assoc x :entry from)]))]
-    (if (seq (:arrived r))
-      [from to (:id x)]
-      ;; Refused (the place is full, or gone): it goes back.
-      (do (when src (world/arrive! src (str "back from " to) [(assoc x :entry to)])) nil))))
+  full, or if it's a robot whose side's gate end there is shut. A robot a
+  player's agent drove keeps its `pilot` either way, and hears which.
+  -> [from to id] if it got there."
+  ([envs from to x] (move-along! envs from to x nil))
+  ([envs from to x pilot]
+   (let [src  (get-in envs [from :world])
+         dst  (get-in envs [to :world])
+         shut (and dst (= :host (:kind x)) (string? (:faction x))
+                   (not (battle/end-open? (world/state dst) from (:faction x))))
+         r    (when (and dst (not shut)) (world/arrive! dst (str "from " from) [(assoc x :entry from)]))]
+     (if (seq (:arrived r))
+       (do (when pilot (world/board! dst (:id x) pilot :arrived {:world to :from from}))
+           [from to (:id x)])
+       ;; Refused (the place is full, or gone): it goes back.
+       (do (when src
+             (world/arrive! src (str "back from " to) [(assoc x :entry to)])
+             (when pilot
+               (world/board! src (:id x) pilot :turned-back
+                             {:world to :why (cond shut (str "your side's end of the gate on " to " is shut")
+                                                   (seq (:refused r)) (first (:refused r))
+                                                   :else (str to " didn't take it"))})))
+           nil)))))
 
 (defn migrate-once!
   "Roll each link once. A link that comes up sends a free virus along it
@@ -620,7 +630,9 @@
                       h (world/take-departures! w)
                       :let [to (:exit h)
                             m  (move-along! envs from to (cond-> (world/public (world/plain-spoken (world/state w) h))
-                                                           (:raid h) (assoc :raid true)))]
+                                                           (:raid h) (assoc :raid true))
+                                            ;; Its pilot goes through with it.
+                                            (:pilot h))]
                       :when m]
                   m))]
     ;; Each world knows where its gates go (to draw them, and for robots
