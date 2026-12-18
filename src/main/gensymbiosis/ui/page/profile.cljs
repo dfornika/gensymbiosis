@@ -216,7 +216,7 @@
   "How each line of a robot's spending looks on its budget bar."
   [[:base "#8a8fb8" "living"] [:genes "#5ab4d6" "genes"] [:bytes "#4a7fb0" "genome"]
    [:expression "#9c7ad6" "enzymes"] [:cpu "#c08ad6" "thinking"] [:moving "#e0b050" "moving"]
-   [:virions "#ff3c5a" "virus copies"]])
+   [:virions "#ff3c5a" "virus copies"] [:sickness "#c02848" "sickness"]])
 
 (defn- r1 [x] (/ (js/Math.round (* 10 x)) 10))
 

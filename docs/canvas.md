@@ -59,8 +59,9 @@ show its charge (blue, home ends only) and health.
 "Gate" in the build tools makes a new one: pick a rival planet, then tap
 where your end goes on your own planet (40 energy). Its far end opens on
 that planet's edge, and only your side can use it. To raid, pick some
-robots on your planet, press Raid and pick a gate: they march through and
-hunt on the far side. Your gates go both ways for your side: on another
+robots on your planet, press Raid and pick a gate: they march through,
+come out fed, and head for the Command Deck on the station or the
+Replicator on a rival planet, fighting on the way. Your gates go both ways for your side: on another
 world, pick your robots and press Home to march them back. Hunters, and robots left to themselves, go after
 the enemy's robots before its gates.
 
