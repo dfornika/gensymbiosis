@@ -151,9 +151,9 @@
 
 (def ^:private gate-refusals
   "What a page says when filling a gate is refused (gensymbiosis.battle/power-gate)."
-  {"world"  "You can only power the gates on your own world."
+  {"world"  "You can only charge the gates on your own world."
    "gate"   "There's no gate there."
-   "full"   "That gate is already full."
+   "full"   "That gate is already fully charged."
    "energy" "Your robots here don't have enough energy for that yet."})
 
 (defn ws-listener

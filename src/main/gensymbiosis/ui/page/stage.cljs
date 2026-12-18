@@ -155,6 +155,8 @@
                     ;; How many builds and gates it draws.
                     :builds (count (:builds @battlefield/!field))
                     :gates (count (:gates @battlefield/!field))
+                    ;; Where each gate end is: [[id x y] ...].
+                    :gate-ends (vec (for [[id [x y]] (sort (:gates @battlefield/!field))] [id x y]))
                     ;; Robots players' agents drive, and the names it knows.
                     :piloted (vec (battlefield/piloted-positions))
                     :pilots (count (:pilots @battlefield/!field))

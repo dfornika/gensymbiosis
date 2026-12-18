@@ -482,11 +482,14 @@
 
 (defn- move-along!
   "Organism `x` (public) from world `from` into `to`; back home if `to` is
-  full. -> [from to id] if it got there."
+  full, or if it's a robot whose side's gate end there is shut. -> [from
+  to id] if it got there."
   [envs from to x]
-  (let [src (get-in envs [from :world])
-        dst (get-in envs [to :world])
-        r   (when dst (world/arrive! dst (str "from " from) [(assoc x :entry from)]))]
+  (let [src  (get-in envs [from :world])
+        dst  (get-in envs [to :world])
+        shut (and dst (= :host (:kind x)) (string? (:faction x))
+                  (not (battle/end-open? (world/state dst) from (:faction x))))
+        r    (when (and dst (not shut)) (world/arrive! dst (str "from " from) [(assoc x :entry from)]))]
     (if (seq (:arrived r))
       [from to (:id x)]
       ;; Refused (the place is full, or gone): it goes back.

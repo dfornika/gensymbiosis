@@ -144,9 +144,33 @@ try {
     console.log(`wall at ${beside}: ${await page.getByTestId('build-said').textContent().catch(() => '?')}`);
     console.log(`builds and gates on the page: ${await page.evaluate(() => { const d = gensymbiosis.ui.page.stage.debug(); return [d.builds, d.gates]; })}`);
     await shot('01g-building', 'building a turret and a wall on your own world');
+    await page.locator('[data-tool="power"]').click();
+    await page.waitForTimeout(600);
+    console.log(`charge gate: ${await page.getByTestId('build-said').textContent().catch(() => '?')}`);
+    await shot('01l-charge-gate', '"Charge gate" picked: how long each of your gates stays open on its charge');
+    await page.getByTestId('build-energy').click();
+    await page.waitForTimeout(400);
+    await shot('01m-energy-tip', 'tapping the energy number: how energy works');
+    await page.getByTestId('build-energy').click();
     await page.getByTestId('build-done').click();
   } catch (e) {
     console.log(`build shot failed: ${e.message.split('\n')[0]}`);
+  }
+  try {
+    // A gate pair close up: your gate's home end beside the far end of
+    // the neighbour's gate to you.
+    const ends = await page.evaluate(() => gensymbiosis.ui.page.stage.debug()['gate-ends']);
+    console.log(`gate ends on marsh: ${JSON.stringify(ends)}`);
+    const far = ends.find((e) => e[0].startsWith('f-')) || ends[0];
+    if (far) {
+      await page.evaluate(([x, y]) => gensymbiosis.ui.page.stage.focus(x, y, 1.6), [far[1], far[2]]);
+      await page.waitForTimeout(1200);
+      await shot('01n-gate-pair', 'a gate pair: your own gate (your colour, with a charge bar) and the far end of a rival\'s gate (their colour)');
+      await page.getByTestId('stage').dblclick();
+      await page.waitForTimeout(300);
+    }
+  } catch (e) {
+    console.log(`gate pair shot failed: ${e.message.split('\n')[0]}`);
   }
   await lookAt('home');
   await page.screenshot({ path: `${dir}/01b-canvas-home-close.png`, clip: { x: 240, y: 160, width: 480, height: 300 } });
