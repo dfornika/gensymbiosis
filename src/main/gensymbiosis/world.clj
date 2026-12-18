@@ -1443,6 +1443,15 @@
     (swap! (:state w) (fn [s] (let [[s r] (battle/power-gate s faction (str to))] (vreset! why r) s)))
     @why))
 
+(defn spin!
+  "Player `who` of side `faction` spins the flywheel, offering `amount`
+  energy to the battery here (gensymbiosis.battle/spin). Returns what
+  went in, as gensymbiosis.battle/spin says."
+  [w faction who amount]
+  (let [out (volatile! nil)]
+    (swap! (:state w) (fn [s] (let [[s r] (battle/spin s faction who amount (System/currentTimeMillis))] (vreset! out r) s)))
+    @out))
+
 (defn claim!
   "Mark whether this world's side has players (their gates then use up
   power: gensymbiosis.battle)."

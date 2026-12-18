@@ -233,6 +233,42 @@
         (is (> (x-of hunt) 0.3))
         (is (< (x-of hold) 0.25))))))
 
+(deftest the-flywheel-fills-a-side-battery-that-building-draws-from-first
+  (let [{:keys [rate cap cool-ms] full :battery} battle/flywheel
+        s0 (assoc (world/seeded) :faction "marsh" :hosts {} :gates [])
+        spin (fn [s amount now] (battle/spin s "marsh" "ana" amount now))]
+    (testing "a player adds at most what their allowance has saved up"
+      (let [[s i] (spin s0 100 0)]
+        (is (= rate (:took i)) "a first spin gives one second's worth")
+        (is (= rate (battle/battery s "marsh")))
+        (let [[s i] (spin s 100 500)]
+          (is (= (* 0.5 rate) (:took i)) "half a second later, half a second's worth")
+          (is (= (* 1.5 rate) (:battery i))))
+        (let [[_ i] (spin s 100 60000)]
+          (is (= (* 2 rate) (:took i)) "a long pause saves up at most two seconds' worth"))))
+    (testing "after giving the cap, a player's wheel cools; then it's fresh"
+      (let [s (reduce (fn [s t] (first (spin s 100 t))) s0 (range 0 60000 1000))
+            [_ i] (spin s 1 60500)]
+        (is (= cap (battle/battery s "marsh")))
+        (is (= "cool" (:why i)))
+        (is (pos? (:cool-ms i)))
+        (is (= 0.0 (:took (second (battle/spin s "marsh" "ana" 1 61000)))))
+        (is (pos? (:took (second (battle/spin s "marsh" "bo" 1 61000)))) "another player's wheel is their own")
+        (is (pos? (:took (second (spin s 1 (+ 60000 cool-ms))))) "cooled down, it spins again")))
+    (testing "the battery holds so much, and only on the side's own world"
+      (is (= "full" (:why (second (spin (assoc s0 :battery full) 1 0)))))
+      (is (= "world" (:why (second (battle/spin s0 "dunes" "ana" 1 0))))))
+    (testing "building takes from the battery first, then the robots"
+      (let [rich (assoc (with-parts (world/seeded) [:wheel] "marsh" [0.2 0.5]) :id "h1" :energy 30.0)
+            s    (-> s0 (assoc :battery 25.0) (assoc-in [:hosts "h1"] rich))
+            [s' why] (battle/build s "marsh" :turret [0.5 0.3])]
+        (is (= 53.0 (battle/spendable s "marsh")))
+        (is (nil? why))
+        (is (= 0.0 (battle/battery s' "marsh")))
+        (is (= 15.0 (get-in s' [:hosts "h1" :energy])))
+        (is (= 25.0 (battle/battery (first (battle/build (assoc s :battery 40.0) "marsh" :wall [0.5 0.3])) "marsh"))
+            "a wall's 15 comes out of the battery alone")))))
+
 (deftest a-side-builds-turrets-and-walls-at-home
   (let [s0    (assoc (world/seeded) :faction "marsh" :hosts {} :gates [])
         rich  (fn [id pos e] (assoc (with-parts (world/seeded) [:wheel] "marsh" pos) :id id :energy e))

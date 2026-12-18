@@ -43,7 +43,7 @@
 
 (def budgets
   "The most of each effect a second."
-  {:zap 5 :boom 2 :chirp 0.4 :cough 0.25})
+  {:zap 5 :boom 2 :chirp 0.4 :cough 0.25 :tick 8})
 
 ;; When each effect last played: {kind [times in the last second]}.
 (defonce !played (atom {}))
@@ -75,6 +75,7 @@
                (.setValueAtTime (.-frequency chirp) (* 1.6 f) (+ t 0.05))
                (when (< (rand) 0.5)
                  (.triggerAttackRelease chirp (* 1.25 f) 0.05 (+ t 0.12) 0.5)))
+      :tick  (.triggerAttackRelease chirp 2400 0.015 t 0.25)
       :cough (do (.triggerAttackRelease cough 0.07 t 0.9)
                  (.triggerAttackRelease cough 0.09 (+ t 0.16) 1.0))
       nil)))
@@ -82,7 +83,7 @@
 (defn sfx!
   "Play an effect, if sound is on and its budget allows: :zap (a laser),
   :boom (a robot wrecked), :chirp (a robot's noise), :cough (a sick
-  robot). -> whether it played."
+  robot), :tick (the flywheel going round). -> whether it played."
   [kind]
   (let [v @!voices now (.now js/performance)]
     (when (and (seq v) (allowed? @!played kind now))

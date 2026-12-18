@@ -29,6 +29,7 @@
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.rng :refer [rand rand-int rand-nth shuffle]]
             [gensymbiosis.battle :as battle]
+            [gensymbiosis.sides :as sides]
             [gensymbiosis.world :as world])
   (:import [clojure.lang LineNumberingPushbackReader]
            [java.io StringReader]
@@ -462,13 +463,16 @@
 
 (defn galaxy-sample
   "The galaxy now, for the Galaxy screen's charts: each world's robots by
-  side, each side's energy across all worlds, and each world's share
-  infected."
+  side, each side's energy across all worlds, each side's battery and
+  each world's share infected."
   [es]
   (let [ss (for [[id {w :world}] (:envs @(:state es))] [id (world/state w)])]
     {:worlds   (into (sorted-map) (for [[id s] ss] [id (into (sorted-map) (map (fn [[f v]] [f (:n v)])) (sides-of s))]))
      :energy   (reduce (fn [m [_ s]] (merge-with + m (into {} (map (fn [[f v]] [f (:energy v)])) (sides-of s))))
                        (sorted-map) ss)
+     ;; Each side's battery, kept on its own world (gensymbiosis.battle/spin).
+     :battery  (into (sorted-map) (for [[id s] ss :when (not (sides/station? id))]
+                                    [id (Math/round (double (battle/battery s id)))]))
      :infected (into (sorted-map) (for [[id s] ss
                                         :let [hs (vals (:hosts s))]]
                                     [id (if (seq hs) (/ (Math/round (* 1000.0 (/ (count (filter #(= :I (:state %)) hs)) (count hs)))) 1000.0) 0.0)]))}))
@@ -495,6 +499,7 @@
                             st (world/strains s 3)]]
                   {:id id :about about :params params :food food :census census
                    :sides (sides-of s)
+                   :battery (Math/round (double (battle/battery s id)))
                    :gates (gates-of s)
                    :code (get-in dna/codes [(get-in s [:params :code] 0) :name] "standard")
                    :code-doc (get-in dna/codes [(get-in s [:params :code] 0) :doc])

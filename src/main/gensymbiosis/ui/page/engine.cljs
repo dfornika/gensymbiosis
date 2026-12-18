@@ -11,7 +11,7 @@
             [gensymbiosis.ui.page.battlefield :as battlefield]))
 
 ;; How the engine reaches the server; gensymbiosis.ui.page.wire fills it in
-;; ({:carry :card :view :side :order :build :unbuild :power}).
+;; ({:carry :card :view :side :order :build :unbuild :power :spin}).
 (defonce !link (atom {}))
 
 (defn- link! [k & args]
@@ -155,6 +155,21 @@
   []
   (let [side (:side @!side)]
     (and side (= side (shown-env)))))
+
+(defonce ^{:doc "The flywheel as the server last said: {:took :given :left
+  :cool-s :battery :cap :why :error :at}, and :open? while its panel shows."}
+  !spin (atom {:open? false}))
+
+(defn spun!
+  "What the server said about a spin."
+  [m]
+  (swap! !spin merge m {:at (js/Date.now)}))
+
+(defn spin!
+  "Offer `energy` from the flywheel to your side's battery (0 asks how
+  things stand)."
+  [energy]
+  (link! :spin energy))
 
 (defn build-at!
   "A tap at world point `at` with a build tool picked: build there, or

@@ -179,6 +179,34 @@ try {
   } catch (e) {
     console.log(`gate pair shot failed: ${e.message.split('\n')[0]}`);
   }
+  try {
+    // The flywheel: a flick round it, then the mouse wheel.
+    await page.getByTestId('squad-bar').getByTestId('flywheel-open').click();
+    const wheel = page.getByTestId('flywheel-wheel');
+    await wheel.waitFor({ timeout: 5000 });
+    const b = await wheel.boundingBox();
+    const cx = b.x + b.width / 2, cy = b.y + b.height / 2, r = b.width * 0.35;
+    await page.mouse.move(cx + r, cy);
+    await page.mouse.down();
+    for (let i = 1; i <= 24; i++) {
+      const a = (i * Math.PI) / 6;
+      await page.mouse.move(cx + r * Math.cos(a), cy + r * Math.sin(a));
+      await page.waitForTimeout(16);
+    }
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    console.log(`flywheel speed after a flick: ${await wheel.getAttribute('data-speed')} rad/s`);
+    await shot('17-flywheel-spinning', 'the flywheel just after a flick, still turning: energy a second in the hub');
+    for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, 150); await page.waitForTimeout(40); }
+    await page.waitForTimeout(5000);
+    console.log(`flywheel: ${await page.getByTestId('flywheel-battery').textContent()}, ${await page.getByTestId('flywheel-given').textContent()}`);
+    await shot('17a-flywheel-battery', 'the flywheel after some spinning: the battery, what you gave of your share, and the battery over time');
+    await page.getByTestId('flywheel').screenshot({ path: `${dir}/17b-flywheel-close.png` });
+    console.log('shot - 17b-flywheel-close: the flywheel card close up');
+    await page.getByTestId('flywheel-close').click();
+  } catch (e) {
+    console.log(`flywheel shots failed: ${e.message.split('\n')[0]}`);
+  }
   await lookAt('home');
   await page.screenshot({ path: `${dir}/01b-canvas-home-close.png`, clip: { x: 240, y: 160, width: 480, height: 300 } });
   console.log('shot - 01b-canvas-home-close: a close look at the home station');
@@ -329,7 +357,7 @@ try {
   }
   await pick('marsh');
   await page.waitForTimeout(1500);
-  await shot('02-galaxy-marsh', 'the Galaxy, marsh picked: the map, the four charts and marsh in detail');
+  await shot('02-galaxy-marsh', 'the Galaxy, marsh picked: the map, the charts (battery among them) and marsh in detail');
   await page.locator('.galaxy-top').screenshot({ path: `${dir}/02a-galaxy-top.png` });
   console.log('shot - 02a-galaxy-top: the Galaxy map and its four charts');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -674,6 +702,25 @@ try {
     console.log(`phone zoom: ${before} before the pinch, ${pinched} after`);
     await phone.waitForTimeout(500);
     await snap('13b-phone-pinched', `a phone after pinching out (zoom ${before} to ${pinched}) and dragging left`);
+    try {
+      await phone.getByTestId('squad-bar').getByTestId('flywheel-open').click();
+      const fw = await phone.getByTestId('flywheel-wheel').boundingBox();
+      const fx = fw.x + fw.width / 2, fy = fw.y + fw.height / 2, fr = fw.width * 0.35;
+      // A swipe round the wheel with one finger, let go quickly.
+      await touch('touchStart', [{ x: fx + fr, y: fy, id: 1 }]);
+      for (let i = 1; i <= 18; i++) {
+        const a = (i * Math.PI) / 6;
+        await touch('touchMove', [{ x: fx + fr * Math.cos(a), y: fy + fr * Math.sin(a), id: 1 }]);
+        await phone.waitForTimeout(16);
+      }
+      await touch('touchEnd', []);
+      await phone.waitForTimeout(400);
+      console.log(`phone flywheel speed: ${await phone.getByTestId('flywheel-wheel').getAttribute('data-speed')} rad/s`);
+      await snap('13d-phone-flywheel', 'a phone: the flywheel after a swipe round it');
+      await phone.getByTestId('flywheel-close').click();
+    } catch (e) {
+      console.log(`phone flywheel failed: ${e.message.split('\n')[0]}`);
+    }
     const card = phone.getByTestId('profile');
     for (let i = 0; i < 60 && !(await card.isVisible()); i++) {
       const { pressed } = await pressRobot(phone, i);

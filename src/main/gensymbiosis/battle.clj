@@ -514,14 +514,73 @@
   (reduce + 0.0 (keep #(when (= faction (:faction %)) (max 0.0 (- (:energy % 0) keep-energy)))
                       (vals (:hosts s)))))
 
+;; ---------------------------------------------------------------------------
+;; The flywheel
+
+(def flywheel
+  "Players spin a flywheel on their page to fill their side's battery,
+  which building and charging gates draw from before the robots. :rate
+  is the most energy one player adds a second (a little can be saved up,
+  to twice that); :cap the most one player adds before their wheel cools
+  (about a turret's worth); :cool-ms how long it cools; :battery the
+  most a side's battery holds."
+  {:rate 2.0 :cap 40.0 :cool-ms 300000 :battery 200.0})
+
+(defn battery
+  "What's in side `faction`'s battery, kept on its own world `s`."
+  [s faction]
+  (if (= faction (:faction s "home")) (:battery s 0.0) 0.0))
+
+(defn spendable
+  "What side `faction` could spend on building in `s`: its battery and
+  its robots' energy."
+  [s faction]
+  (+ (battery s faction) (energy-of s faction)))
+
+(defn spin
+  "Player `who` of side `faction` spins the flywheel at `now` (ms),
+  offering `amount` energy to the battery on its own world `s`. The
+  battery takes what the player's allowance has saved up (:rate a
+  second, at most two seconds' worth), until they've given :cap; then
+  their wheel cools for :cool-ms. -> [s info], info {:took :given :left
+  :cool-ms :battery} and, if nothing could go in, :why: \"world\",
+  \"cool\" or \"full\". An amount of 0 only asks how things stand."
+  [s faction who amount now]
+  (let [{:keys [rate cap cool-ms] full :battery} flywheel
+        k     (str who)
+        fresh {:given 0.0 :bank rate :at now}
+        me    (let [m (get-in s [:spinners k])]
+                (if (or (nil? m) (and (:cool-until m) (<= (:cool-until m) now))) fresh m))
+        level (:battery s 0.0)
+        info  (fn [took me]
+                {:took took :given (:given me cap) :left (max 0.0 (- cap (:given me cap)))
+                 :cool-ms (max 0 (- (:cool-until me 0) now)) :battery (+ level took)})]
+    (cond
+      (not= faction (:faction s "home")) [s {:why "world" :took 0.0 :battery 0.0}]
+      (:cool-until me)                   [s (assoc (info 0.0 me) :why "cool")]
+      (>= level full)                    [s (assoc (info 0.0 me) :why "full")]
+      :else
+      (let [bank  (min (* 2 rate) (+ (:bank me rate) (* rate (/ (max 0 (- now (:at me now))) 1000.0))))
+            took  (max 0.0 (min (double amount) bank (- cap (:given me)) (- full level)))
+            given (+ (:given me) took)
+            me'   (if (>= given (- cap 1e-9))
+                    {:cool-until (+ now cool-ms)}
+                    {:given given :bank (- bank took) :at now})]
+        [(-> s (assoc :battery (+ level took)) (assoc-in [:spinners k] me'))
+         (info took me')]))))
+
 (defn- pay
-  "`s` with `cost` energy taken from `faction`'s robots, the richest first."
+  "`s` with `cost` energy taken from `faction`'s battery first, then its
+  robots, the richest first."
   [s faction cost]
-  (loop [s s owed cost [h & more] (sort-by #(- (:energy % 0)) (filter #(= faction (:faction %)) (vals (:hosts s))))]
-    (if (or (nil? h) (<= owed 0))
-      s
-      (let [t (min owed (max 0.0 (- (:energy h 0) keep-energy)))]
-        (recur (update-in s [:hosts (:id h) :energy] - t) (- owed t) more)))))
+  (let [b    (battery s faction)
+        from (min b cost)
+        s    (cond-> s (pos? from) (assoc :battery (- b from)))]
+    (loop [s s owed (- cost from) [h & more] (sort-by #(- (:energy % 0)) (filter #(= faction (:faction %)) (vals (:hosts s))))]
+      (if (or (nil? h) (<= owed 0))
+        s
+        (let [t (min owed (max 0.0 (- (:energy h 0) keep-energy)))]
+          (recur (update-in s [:hosts (:id h) :energy] - t) (- owed t) more))))))
 
 (defn- build-sized [s faction kind [x y :as p]]
   (let [{:keys [cost hp radius most]} (build-kinds kind)
@@ -534,7 +593,7 @@
       (and (station? s) (not (station/walkable? x y))) "place"
       (some #(and (= :gate (:kind %)) (< (dist p (:pos %)) 0.045)) (vals (:builds s))) "gate"
       (some #(< (dist p (:pos %)) (* 0.8 (+ radius (:radius (build-kinds (:kind %)))))) (vals (:builds s))) "taken"
-      (< (energy-of s faction) cost)             "energy"
+      (< (spendable s faction) cost)             "energy"
       :else
       (let [id (str "b" (:next-build s 1))]
         (-> s
@@ -635,7 +694,7 @@
       (not= faction (:faction s "home")) [s "world"]
       (nil? g) [s "gate"]
       (and (>= (:power g) (- full 1)) (>= (:hp g) (:hp (build-kinds :gate)))) [s "full"]
-      (< (energy-of s faction) cost) [s "energy"]
+      (< (spendable s faction) cost) [s "energy"]
       :else [(-> s
                  (pay faction cost)
                  (update-in [:builds (gate-id to)]
@@ -904,6 +963,8 @@
                             [(:id b) [(when-not (:far b) (Math/round (* 100.0 (/ (:power b 0) (:full gate-power)))))
                                       (Math/round (* 100.0 (/ (max 0.0 (:hp b 0)) (:hp (build-kinds :gate)))))
                                       (end-open b) (faction-index (:faction b)) (:to b)]]))
+     ;; What's in the battery of this world's side (see `spin`).
+     :battery (Math/round (double (:battery s 0.0)))
      ;; What each side here could spend on building: {faction energy}.
      :energy (into {} (for [[f hs] (group-by :faction hs)]
                         [(faction-index f)
