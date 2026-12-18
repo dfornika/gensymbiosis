@@ -56,7 +56,6 @@ try {
   } catch (e) {
     console.log(`side picker shot failed: ${e.message.split('\n')[0]}`);
   }
-  await page.getByRole('tab', { name: 'Workbench' }).click();
   await page.getByLabel('Token', { exact: true }).fill(token);
   await page.getByRole('status', { name: 'Token status' }).getByText(/accepted/).waitFor({ timeout: 15000 });
   await page.getByRole('tab', { name: 'Canvas' }).click();
