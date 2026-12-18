@@ -509,9 +509,10 @@
   {:canvas (canvas es)
    :links  (links es)
    ;; Who holds the Command Deck, and who's trying to take it, with how
-   ;; long they've been at it of how long it takes (gensymbiosis.contest).
+   ;; long they've been at it of how long it takes, and today's seconds held
+   ;; by each side (gensymbiosis.contest).
    :deck   (some-> (world-of es home) world/state :deck
-                   (select-keys [:holder :claim :progress])
+                   (select-keys [:holder :claim :progress :held :day])
                    (assoc :take-s (get-in contest/config [:deck :take-s])))
    ;; The galaxy over the last while, a sample every ten seconds, oldest
    ;; first (see `sample-galaxy!`).

@@ -85,6 +85,18 @@
   (let [{:keys [x y w h]} (first (filter #(= id (:id %)) rooms))]
     (centre [(+ x (quot w 2)) (+ y (quot h 2))])))
 
+(def gate-rooms
+  "The station's gate rooms, by a place's :gate (gensymbiosis.life.places):
+  the four planets' in the four corners, the rebels' in the bunks."
+  [:sequencing :archive :greenhouse :repair :hangar :bunks :dreams :reactor])
+
+(defn gate-side
+  "Which side of the station the gate to place `p` (a places entry) opens
+  on: :left or :right, or nil when it has no gate room."
+  [p]
+  (when-let [{:keys [x w]} (some (fn [r] (when (= (get gate-rooms (:gate p)) (:id r)) r)) rooms)]
+    (if (< (+ x (/ w 2)) (/ cols 2)) :left :right)))
+
 (defn random-spot
   "A world position somewhere inside a random room, away from its walls."
   []

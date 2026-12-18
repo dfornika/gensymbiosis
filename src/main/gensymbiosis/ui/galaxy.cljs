@@ -2,13 +2,15 @@
   "The Galaxy screen: the station and the planets in pixel art, with the
   gates between them, and EVA charts of how the war goes: robots per
   side on a world, each side's energy and battery, the gates' charge and
-  how much of each world is infected. Picking a world shows what the Environments panel
+  how much of each world is infected, and today's leaderboard of time
+  held on the Command Deck. Picking a world shows what the Environments panel
   used to (futures, sweeps, strains, dreams).
 
   Everything comes from the server's environments view (the page's socket,
   gensymbiosis.environments/view): its :galaxy samples, and each world's
   :sides and :gates."
   (:require [gensymbiosis.life.places :as places]
+            [gensymbiosis.ui.page.deck :as deck]
             [gensymbiosis.ui.page.engine :as engine]
             [gensymbiosis.ui.page.environments :as environments]
             [gensymbiosis.ui.page.hooks :as hooks]
@@ -361,12 +363,31 @@
                          :formatY pct})))))))
 
 ;; ---------------------------------------------------------------------------
+;; The Command Deck leaderboard
+
+(defui deck-today
+  "Who holds the Command Deck, and how long each side has held it today
+  (it starts again at midnight, gensymbiosis.contest)."
+  [{:keys [view side]}]
+  (let [{:keys [holder held]} (:deck view)]
+    ($ :section {:class "galaxy-deck" :data-testid "galaxy-deck"}
+       ($ :h3 "Command Deck today"
+          ($ :span {:class "muted"}
+             (if holder
+               ($ :<> " held by " ($ :b {:style {:color (deck/colour-of holder)}} (places/name-of holder)))
+               " nobody holds it")))
+       (if (seq (deck/board held))
+         ($ deck/leaderboard {:held held :side side})
+         ($ :p {:class "muted"} "Nobody has held it yet today. Take it by standing on it alone with a few robots.")))))
+
+;; ---------------------------------------------------------------------------
 ;; The screen
 
 (defui galaxy-view [{:keys [go-canvas!]}]
   (let [view    (hooks/use-atom engine/!environments)
         authed? (:authed? (hooks/use-atom wire/!wire))
         opened  (hooks/use-atom engine/!open-galaxy)
+        side    (:side (hooks/use-atom engine/!side))
         [picked set-picked!] (uix/use-state opened)
         ids      (set (map :id (:envs view)))
         selected (cond (ids picked) picked (ids opened) opened :else (engine/shown-env))
@@ -389,7 +410,8 @@
                                  :on-click #(do (engine/look-at! selected) (go-canvas!))}
                         "Go there")
                      ($ :span {:data-testid "canvas-env" :data-env (:canvas view) :class "muted"}
-                        (str "the canvas shows " (places/name-of (:canvas view))))))
+                        (str "the canvas shows " (places/name-of (:canvas view)))))
+                  ($ deck-today {:view view :side side}))
                ($ charts {:view view :selected selected}))
             (when env
               ($ :section {:class "galaxy-detail"}

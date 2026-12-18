@@ -277,6 +277,14 @@
   (swap! (:state (envs/world-of (sys :environments) envs/home)) assoc-in [:deck :holder] faction)
   faction)
 
+(defn deck-times!
+  "Set today's leaderboard of time held on the Command Deck to `held`
+  ({faction seconds}), to see how it reads (gensymbiosis.contest)."
+  [held]
+  (swap! (:state (envs/world-of (sys :environments) envs/home)) update :deck assoc
+         :held held :day (gensymbiosis.contest/day-of (quot (System/currentTimeMillis) 1000)))
+  held)
+
 (defn fill-battery!
   "Fill the battery of the planet the helpers act on (see in-env!), as if
   its players had spun their flywheels (gensymbiosis.battle/flywheel)."
