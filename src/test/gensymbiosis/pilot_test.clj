@@ -186,3 +186,43 @@
         (is (= "s1" (get-in s [:hosts id :pilot :sub])))
         (is (= {:world "home" :from "dunes"} (get-in s [:hosts id :pilot :news :arrived])))
         (is (= s (battle/board s "nobody" pilot :arrived {})) "nothing for a robot that isn't here")))))
+
+(deftest an-agent-fields-robots-of-its-own-design
+  (let [{:keys [ctx w dan]} (system)
+        g  (:genome (first (filter :pos (vals (:hosts (world/state w))))))
+        _  (swap! (:state w) assoc :faction "marsh")]
+    (testing "on its own side's planet only, and within what it can afford"
+      (is (= {:error "world"} (world/field! w "dunes" g 1 "Lancers (Dan)")))
+      (swap! (:state w) update :hosts update-vals #(assoc % :energy 2.0))
+      (is (= {:error "energy"} (world/field! w "marsh" g 1 "Lancers (Dan)"))))
+    (swap! (:state w) update :hosts update-vals #(assoc % :energy 30.0))
+    (let [before (battle/spendable (world/state w) "marsh")
+          {:keys [ids]} (world/field! w "marsh" g 2 "Lancers (Dan)")
+          s (world/state w)]
+      (is (= 2 (count ids)))
+      (is (every? #(= "Lancers (Dan)" (get-in s [:hosts % :line])) ids) "they found a line")
+      (is (every? #(= "marsh" (get-in s [:hosts % :faction])) ids))
+      (is (< (- before (battle/spendable s "marsh")) (+ 1 (* 2 battle/field-cost))) "paid for")
+      (is (= "Lancers (Dan)" (:line (world/card w (first ids)))) "on its card")
+      (is (= "Lancers (Dan)" (:line (world/public (get-in s [:hosts (first ids)])))) "and it goes through gates with it"))
+    (is (map? (world/field! w "marsh" "zz not a genome" 1 "x")) "a bad genome is refused")
+    (testing "pilot_field says why not"
+      (is (re-find #"isn't here" (:error (data (tool ctx dan "pilot_field" {:genome "0c"})))))
+      (is (re-find #"n is" (:error (data (tool ctx dan "pilot_field" {:genome "0c" :n 9}))))))))
+
+(deftest a-founded-line-fades-from-its-factory-calibration
+  (testing "upkeep by generation down the line"
+    (is (= [0.25 0.5 0.75 0.875] (map #(battle/calibrated-upkeep {:line-gen %}) [0 1 2 3])))
+    (is (= 1.0 (battle/calibrated-upkeep {})) "an ordinary robot pays it all"))
+  (let [{:keys [w]} (system)
+        g  (:genome (first (filter :pos (vals (:hosts (world/state w))))))
+        _  (swap! (:state w) #(-> % (assoc :faction "marsh") (update :hosts update-vals (fn [h] (assoc h :energy 30.0)))))
+        id (first (:ids (world/field! w "marsh" g 1 "Lancers (Dan)")))
+        s  (world/state w)
+        founder (get-in s [:hosts id])
+        [_ child] (#'world/divide (:params s) s founder)
+        [_ grandchild] (#'world/divide (:params s) s child)]
+    (is (= 0 (:line-gen founder)))
+    (is (= [1 "Lancers (Dan)"] ((juxt :line-gen :line) child)) "a child is a generation on")
+    (is (= 2 (:line-gen grandchild)))
+    (is (= 1 (:line-gen (world/public child))) "and takes it through gates")))

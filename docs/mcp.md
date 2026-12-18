@@ -111,6 +111,18 @@ to six of that side's robots, one driver per robot:
   robot the agent drives, gathers for a second, and returns what happened
   to each, where each is and what it's doing. It's the way to follow a
   fight or a raid without looking again and again.
+- `pilot_field` fields 1 to 3 new robots of a genome the agent designed
+  (hex or EDN assembly, as the lab tools take it) on the side's own
+  planet, for 15 of the side's energy each. They found a named line,
+  which their young carry on (it's on each robot's card and goes through
+  gates with it), and the agent takes the wheel of the first. Each player
+  can field 6 robots every 5 minutes. The way to use it: design in
+  `express` and `sandbox`, field, then drive. Fielded robots come
+  factory-calibrated: a founder pays a quarter of the usual upkeep, as a
+  driven robot does, and each birth down the line halves the calibration,
+  like a cell's inherited cytoplasm, so children pay a half, grandchildren
+  three quarters, and so on. A well-designed line can get going before
+  its founders die of old age, which they all do in a few minutes.
 - `pilot_say` writes a line of monologue (140 characters at most), shown
   on the robot's card with the person's name.
 

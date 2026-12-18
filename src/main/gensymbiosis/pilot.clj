@@ -24,6 +24,13 @@
 
 (def max-wait "The longest `pilot_wait` waits, in seconds." 20)
 
+(def field-limit
+  "How many robots one player's agents may field in a while: :robots in
+  :window-ms."
+  {:robots 6 :window-ms (* 5 60 1000)})
+
+(defonce ^:private fielded (atom {}))
+
 (def limits
   "How often one player's agents may call the pilot tools."
   {:calls 60 :window-ms 60000 :in-flight 2})
@@ -98,6 +105,22 @@
     :inputSchema {:type "object"
                   :properties {:seconds {:type "number" :minimum 1 :maximum max-wait}}}
     :annotations {:readOnlyHint true}}
+   {:name "pilot_field"
+    :description (str "Field robots of your own design on your side's planet: 1 to 3 new robots with the "
+                      "genome you give (hex, or EDN assembly, as `express`, `sandbox` and `disassemble` take it), "
+                      "paid with " (long battle/field-cost) " of your side's energy each (its battery first, then "
+                      "its robots', as building is). They found a line with the name you give, which their "
+                      "young carry on. Fielded robots come factory-calibrated: they pay a quarter of the "
+                      "usual upkeep, their children a half, grandchildren three quarters, and so on, as the "
+                      "calibration halves at each birth (upkeep and line_generation in the robot data), and you take the wheel of the first one if you have a hand free. Try a "
+                      "design in `sandbox` first: a robot that can't feed itself starves once you let go. "
+                      "Each player can field " (:robots field-limit) " robots every "
+                      (quot (:window-ms field-limit) 60000) " minutes.")
+    :inputSchema {:type "object"
+                  :properties {:genome {:type "string" :description "Hex bytes, or EDN assembly."}
+                               :n      {:type "integer" :minimum 1 :maximum 3 :description "How many (default 1)."}
+                               :line   {:type "string" :description "A name for the line they found, like Lancers."}}
+                  :required ["genome"]}}
    {:name "pilot_say"
     :description (str "Write a line of the robot's inner monologue (at most " battle/max-said " characters). "
                       "It shows on the robot's card for everyone, signed with your player's name.")
@@ -113,6 +136,8 @@
        "the wheel of one, `pilot_look` sees through it (only what your side can see), `pilot_order` tells it where to go "
        "and what to do (retreat pulls it back out of a losing fight; raid takes it through your side's gate to fight "
        "on a rival's world, and you keep driving it there), `pilot_wait` waits until something happens to them, "
+       "`pilot_field` puts robots of a genome you designed (try it in `sandbox` first) on your side's planet as "
+       "a new line, "
        "and `pilot_say` writes a line of its monologue "
        "that everyone can read on its card, signed with your player's name. Speak kindly: other players read it. "
        "A robot takes its parent's side wherever it's born, so a line can carry your side onto a rival's world; "
@@ -162,6 +187,8 @@
                                    (:target o)     (assoc :target (:target o))
                                    (false? (:fire o)) (assoc :fire false)))
       (:pilot h)   (assoc :driver (get-in h [:pilot :name]))
+      (:line h)    (assoc :line (:line h) :line_generation (:line-gen h 0)
+                          :upkeep (r3 (battle/calibrated-upkeep h)))
       (:said h)    (assoc :said (get-in h [:said :text])))))
 
 (defn- news-data
@@ -198,11 +225,11 @@
       (str "fighting " (:name foe) " (" (:id foe) "), " (r3 fd) " away")
       (and (= :retreat (:mode o)) foe (< fd 0.3))
       (str "falling back from " (:name foe) " (" (:id foe) "), " (r3 fd) " away")
+      (= :hunt (:mode o)) (if-let [t (:target o)] (str "hunting " t) "hunting: no enemy in sight")
       (and o (:to o) (< (dist p (:to o)) 0.04))
       (str "at the spot of its " (name (:mode o)) " order")
       (and o (:to o))
       (str "on its way to the spot of its " (name (:mode o)) " order, " (r3 (dist p (:to o))) " away")
-      (= :hunt (:mode o)) "hunting"
       o (str "following its " (name (:mode o)) " order")
       :else "left to its own ways")))
 
@@ -482,6 +509,46 @@
           (fail (str "seconds is from 1 to " max-wait))
           {:data (wait-for-news es (:sub player) side (double (or secs 10)))}))
 
+      "pilot_field"
+      (let [{:keys [genome n line]} args
+            n     (or n 1)
+            now   (System/currentTimeMillis)
+            sub   (:sub player)
+            {:keys [robots window-ms]} field-limit
+            recent (filter #(> % (- now window-ms)) (get @fielded sub))
+            line  (if (and (string? line) (not (str/blank? line)))
+                    (let [t (str/trim (str/replace line #"\s+" " "))] (subs t 0 (min 24 (count t))))
+                    (str (:name player) "'s line"))
+            line  (str line " (" (:name player) ")")
+            w     (environments/world-of es side)]
+        (cond
+          (not (string? genome)) (fail "genome is hex bytes or EDN assembly, as text")
+          (not (and (integer? n) (<= 1 n 3))) (fail "n is 1, 2 or 3")
+          (nil? w) (fail (str "your side's planet, " side ", isn't here"))
+          (> (+ (count recent) n) robots)
+          (fail (str "you've fielded " (count recent) " robots in the last " (quot window-ms 60000)
+                     " minutes; each player can field " robots " in that time"))
+          :else
+          (let [{:keys [ids error]} (world/field! w side genome n line)]
+            (if error
+              (fail (case error
+                      "world" (str "you can only field robots on your side's own planet, " side)
+                      "energy" (str "your side can't afford " n " (" (long (* n battle/field-cost))
+                                    " energy): its battery and its robots' energy are too low")
+                      error))
+              (do (swap! fielded update sub #(into (vec (filter (fn [t] (> t (- now window-ms))) %))
+                                                   (repeat n now)))
+                  (let [take? (< (count (driven-by es sub)) max-driven)
+                        why   (when take? (world/inhabit! w (first ids) side player))
+                        s     (world/state w)]
+                    {:data (cond-> {:ok true :world side :line line
+                                    :robots (mapv #(robot-data side (get-in s [:hosts %])) ids)}
+                             (and take? (nil? why)) (assoc :now_driving (first ids)
+                                                           :note (str "You drive " (get-in s [:hosts (first ids) :name])
+                                                                      ", the first of the " line " line."))
+                             (not take?) (assoc :note (str "You already drive " max-driven
+                                                           " robots, so these are left to their own ways.")))}))))))
+
       "pilot_say"
       (let [[_ w h] (find-robot es id)]
         (cond
@@ -492,8 +559,11 @@
                   (fail (why-not why why))
                   {:data {:ok true :said (get-in (world/state w) [:hosts id :said :text])}}))))))
 
-(defn- at-spot? [h]
-  (let [to (get-in h [:order :to])]
+(defn- at-spot?
+  "Has robot `h` reached the spot of its order? Never for a hunt, which
+  goes where the enemies are."
+  [h]
+  (let [to (when-not (= :hunt (get-in h [:order :mode])) (get-in h [:order :to]))]
     (boolean (and to (:pos h) (< (dist (:pos h) to) 0.04)))))
 
 (defn- report
