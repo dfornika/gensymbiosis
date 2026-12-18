@@ -492,7 +492,8 @@
                           "to two). A rest motor skips eating. Robots of the rebel side eat three quarters.")
             :spending (str "Each tick it pays upkeep: metabolism (half when resting), plus gene_cost per protein, "
                            "byte_cost per byte of genome, step_cost per enzyme step, cpu_cost per CPU step, "
-                           "move_cost if it moved, and virion_cost per virus copy it sheds while infected. Every "
+                           "move_cost if it moved, virion_cost per virus copy it sheds while infected, and "
+                           "infected_cost each tick a virus is in it (unless it tolerates it). Every "
                            "body part is a protein, so every part costs upkeep forever.")
             :limits "A robot holds at most max_energy, and starves at 0."
             :dividing (str "At divide_at energy (or the threshold its reproduce gene sets) it splits: the child is "
@@ -522,7 +523,7 @@
                  (for [e (environments/ids es)
                        :let [p (world/params (environments/world-of es e))]]
                    [e (into {} (for [k [:batch :food-low :food-high :food-value :receptor-bonus :metabolism
-                                        :gene-cost :byte-cost :step-cost :cpu-cost :move-cost :virion-cost
+                                        :gene-cost :byte-cost :step-cost :cpu-cost :move-cost :virion-cost :infected-cost
                                         :divide-at :max-energy :max-age :mutation :max-hosts]
                                      :when (contains? p k)]
                                  [(keyword (str/replace (name k) "-" "_")) (get p k)]))]))})

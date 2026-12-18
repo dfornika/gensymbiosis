@@ -192,6 +192,15 @@
   [s]
   (if (station? s) (station/room-centre (get-in contest/config [:deck :room])) [0.5 0.5]))
 
+(declare replicator-id)
+
+(defn raid-goal
+  "Where raiders coming out of a gate here make for: the Command Deck on
+  the station, the Replicator on a planet (the middle once it's gone)."
+  [s]
+  (or (when-not (station? s) (get-in s [:builds replicator-id :pos]))
+      (goal-spot s)))
+
 (defn- jitter [[x y] r]
   [(+ x (* r (- (rand) 0.5))) (+ y (* r (- (rand) 0.5)))])
 
@@ -217,7 +226,7 @@
                    :else         (home-spot s (:faction host)))
           a      (* 2 Math/PI (rand))]
       (-> host
-          (assoc :pos (standable s (jitter base (if (:entry host) 0.015 0.04)) base)
+          (assoc :pos (standable s (jitter base (if (:entry host) (get-in contest/config [:raid :spread]) 0.04)) base)
                  :vel [(* 0.03 (Math/cos a)) (* 0.03 (Math/sin a))]
                  :hp (:max-hp (kit-of host))
                  :cool (rand-int 10))
@@ -1206,7 +1215,8 @@
 
 (defn raid
   "Robots `ids` of side `faction` in `s` march through their side's own
-  gate to rival world `to` and hunt there when they come out. With `to`
+  gate to rival world `to`; they come out fed and make for its Replicator,
+  or the Command Deck on the station (`raid-goal`). With `to`
   their own planet, on a world that isn't theirs, they march back home
   through the far end of their gate instead: a side's gates go both ways
   for it. -> [s how many went], or [s 0 why not]: \"gate\" (no open

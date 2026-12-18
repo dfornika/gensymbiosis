@@ -495,3 +495,14 @@
       (let [h (get-in (@#'world/infect s virus host) [:hosts "h1"])]
         (is (<= (get-in h [:infection :at]) (dna/read-limit g)))
         (is (some #(re-find #"shed" (pr-str %)) (get-in h [:traits :programs])))))))
+
+(deftest a-virus-makes-its-host-sick
+  (let [s    (world/seeded)
+        p    (:params s)
+        h    (-> (first (vals (:hosts s))) (assoc :energy 20.0) (dissoc :infection))
+        sick (assoc h :state :I :infection {:virus "v1" :genes [1 2 3] :since 0})
+        feed (fn [x] (:energy (first (#'world/feed p x [] {:motors {} :cpu-steps 0 :moved? false}))))]
+    (is (pos? (:infected-cost p)))
+    (is (< (feed sick) (feed h)) "an infected robot burns more energy each tick")
+    (is (= (:infected-cost p) (get-in (first (#'world/feed p sick [] {:motors {} :cpu-steps 0 :moved? false}))
+                                      [:budget :sickness])))))

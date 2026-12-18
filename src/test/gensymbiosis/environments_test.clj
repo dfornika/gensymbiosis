@@ -22,7 +22,7 @@
         (is (true? (:created r)))
         (is (true? (:food r)))
         (is (= 0.2 (:contact (world/params w))))
-        (is (= 0.8 (:metabolism (world/params w))) "other numbers stay the defaults")
+        (is (= 0.5 (:metabolism (world/params w))) "other numbers stay the defaults")
         (is (= [5 6 7 8] (world/food-palette (world/state w))))
         (is (pos? (:hosts (world/census w))) "it starts with the seed organisms")
         (is (= "gensymbiosis.env.reef" (:namespace (envs/describe-one es "reef"))))))

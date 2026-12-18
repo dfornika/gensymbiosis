@@ -2,6 +2,7 @@
   "The robots of a world moving and fighting."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [gensymbiosis.battle :as battle]
+            [gensymbiosis.contest :as contest]
             [gensymbiosis.environments :as environments]
             [gensymbiosis.life.dna :as dna]
             [gensymbiosis.life.rng :as rng]
@@ -419,10 +420,11 @@
   (let [s   (-> (world/seeded) (assoc :faction "marsh")
                 (update :hosts update-vals #(assoc % :faction "marsh"))
                 (assoc-in [:params :min-hosts] 0) (assoc-in [:params :max-age] 100000))
+        ;; Made from scratch in 20 ticks, whether or not it's still alive.
         made (fn [p] (let [e (nth (iterate world/step (update s :params merge p)) 20)]
                        (count (filter #(and (nil? (:parent %)) (not (contains? (:hosts s) (:id %)))
-                                            (= "marsh" (:faction %)))
-                                      (vals (:hosts e))))))]
+                                            (= "marsh" (:faction %)) (not= :virus (:kind %)))
+                                      (concat (vals (:hosts e)) (vals (:dead e)))))))]
     (is (zero? (made {})) "no production, no robots from scratch")
     (is (<= 9 (made {:production 60}) 10) "60 a minute at two ticks a second: ten in 20 ticks")
     (is (zero? (made {:production 60 :faction-cap 1})) "none past the cap")))
@@ -634,7 +636,7 @@
     (testing "no gate there, no raid"
       (is (= "gate" (nth (battle/raid s ["m1"] "marsh" "canyon") 2)))
       (is (= "gate" (nth (battle/raid s ["m1"] "marsh" "marsh") 2))))
-    (testing "through the gate, a raider hunts"
+    (testing "through the gate, a raider comes out fed and makes for the Replicator"
       (let [es (environments/create (world/create))]
         (environments/define! es environments/home environments/home-source)
         (environments/define! es "marsh" "(def params {})")
@@ -644,9 +646,14 @@
               dunes (environments/world-of es "dunes")
               m     (first (vals (:hosts (world/state marsh))))]
           (swap! (:state marsh) (fn [s] (-> s (update :hosts dissoc (:id m))
-                                            (assoc :departures [(assoc m :exit "dunes" :raid true :faction "marsh")]))))
+                                            (assoc :departures [(assoc m :exit "dunes" :raid true :faction "marsh" :energy 2.0)]))))
+          (swap! (:state dunes) assoc-in [:builds battle/replicator-id] {:id battle/replicator-id :kind :replicator :pos [0.7 0.4]})
           (with-redefs [rng/rand (constantly 0.99)] (environments/migrate-once! es))
-          (is (= {:mode :hunt} (get-in (world/state dunes) [:hosts (:id m) :order]))))))))
+          (let [r (get-in (world/state dunes) [:hosts (:id m)])]
+            (is (= {:mode :swarm :to [0.7 0.4]} (:order r)))
+            (is (<= (get-in contest/config [:raid :meal]) (:energy r)) "it marched instead of eating, so it gets a meal")))))
+    (testing "on the station, raiders make for the Command Deck"
+      (is (= (battle/goal-spot {:faction "home"}) (battle/raid-goal {:faction "home"}))))))
 
 (deftest a-sides-gate-takes-its-raiders-home-too
   (let [bot (fn [id f pos] (assoc (with-parts (world/seeded) [:dish :wheel] f pos) :id id :energy 20.0))
