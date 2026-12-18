@@ -470,7 +470,11 @@ try {
     const envSelect = page.getByLabel('Environment', { exact: true });
     const sample = page.getByRole('list', { name: 'Organisms pulled' });
     const goto = page.getByRole('button', { name: 'Go to the virus' });
+    // An infected robot on the bench, at its viral bytes: preferably one
+    // whose virus broke a weapon gene, so the knockout alarm is up.
     let found = false;
+    let flashing = 0;
+    let tries = 0;
     for (const env of ['marsh', 'highlands', 'dunes', 'home']) {
       if (await envSelect.locator(`option[value="${env}"]`).count() === 0) continue;
       await envSelect.selectOption(env);
@@ -478,18 +482,21 @@ try {
       await page.waitForTimeout(1500);
       const sick = sample.getByRole('button').filter({ hasText: /host I ·/ });
       const n = await sick.count();
-      for (let i = 0; i < n && !found; i++) {
+      for (let i = 0; i < n && !flashing && tries < 16; i++) {
         await sick.nth(i).click();
         await page.waitForTimeout(200);
-        found = (await goto.count()) > 0 && await goto.isEnabled();
+        if ((await goto.count()) > 0 && await goto.isEnabled()) {
+          found = true;
+          tries++;
+          await goto.click();
+          await page.waitForTimeout(700);
+          flashing = await page.locator('.eu-af').count();
+        }
       }
-      console.log(`eva: ${n} infected robots in ${env}${found ? ', one on the bench' : ''}`);
-      if (found) break;
+      console.log(`eva: ${n} infected robots in ${env}${found ? ', one on the bench' : ''}${flashing ? ' with a knockout' : ''}`);
+      if (flashing || tries >= 16) break;
     }
     if (found) {
-      await goto.click();
-      await page.waitForTimeout(700);
-      const flashing = await page.locator('.eu-af').count();
       console.log(`eva: knockout flash ${flashing ? 'showing' : 'not showing (the virus went in between genes)'}`);
       await shot('14-eva-lab-knockout', 'the EVA look: the ribosome scope at the bytes a virus wrote in' + (flashing ? ', the knockout alarm up' : ''));
       await page.locator('.eva-scope').first().screenshot({ path: `${dir}/14k-eva-knockout-contained.png` });
