@@ -38,7 +38,8 @@
 (deftest the-charts-read-the-samples
   (is (= "now" (galaxy/ago 1 2 10)))
   (is (= "-10s" (galaxy/ago 0 2 10)))
-  (is (= "-3m" (galaxy/ago 0 19 10)))
+  (is (= "-3:00" (galaxy/ago 0 19 10)))
+  (is (= "-2:30" (galaxy/ago 0 16 10)))
   (testing "robots on a world by side, zero where a side had none"
     (let [{:keys [sides rows]} (galaxy/robots-rows g "marsh")]
       (is (= #{"home" "marsh"} sides))

@@ -353,7 +353,7 @@ main.monitor { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
                 gap: 1px; padding: 1px 4px; border: 1px solid transparent; background: rgba(5,4,11,.55); color: #f4e8dc;
                 font: 700 12px/1.1 var(--eva-telop, sans-serif), sans-serif; letter-spacing: .06em; text-transform: uppercase;
                 cursor: pointer; white-space: nowrap; }
-.galaxy-world.selected { border-color: var(--eu-accent, #f08724); color: var(--eu-accent, #f08724); }
+.galaxy-world.selected { border-color: #fff; background: #f4e8dc; color: #05040b; }
 .galaxy-world:focus-visible { outline: 2px solid #fff; }
 .galaxy-sides { display: flex; gap: 4px; font: 400 10px/1 var(--eva-mono, monospace), monospace; }
 .galaxy-actions { display: flex; align-items: center; gap: .6rem; margin-top: .4rem; flex-wrap: wrap; }

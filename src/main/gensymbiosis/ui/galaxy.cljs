@@ -249,12 +249,15 @@
 
 (defn ago
   "How long ago sample `i` of `n` was, sampled every `every-s` seconds:
-  \"now\", \"-40s\" or \"-3m\"."
+  \"now\", \"-40s\" or \"-2:30\" (minutes and seconds, so the ticks
+  along the bottom don't repeat)."
   [i n every-s]
-  (let [s (* (- n 1 i) every-s)]
+  (let [s (* (- n 1 i) every-s)
+        m (quot s 60)
+        r (mod s 60)]
     (cond (zero? s) "now"
           (< s 60)  (str "-" s "s")
-          :else     (str "-" (js/Math.round (/ s 60)) "m"))))
+          :else     (str "-" m ":" (when (< r 10) "0") r))))
 
 (defn robots-rows
   "Robots on world `id` by side, a row per sample: [{\"t\" ago side n ...}]
