@@ -6,6 +6,7 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as efs from 'aws-cdk-lib/aws-efs';
 import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as targets from 'aws-cdk-lib/aws-route53-targets';
@@ -24,6 +25,13 @@ export interface GensymbiosisStackProps extends cdk.StackProps {
   readonly adminEmails: string;
   /** GENSYMBIOSIS_ALLOWED_EMAILS, optional. */
   readonly allowedEmails?: string;
+  /**
+   * The server's own agents (gensymbiosis.agents): GENSYMBIOSIS_AGENTS, and
+   * the task's permission to call models on Bedrock. On unless the setting
+   * `agents` is "false". Each agent still starts off until an admin turns it
+   * on at /auth/agents.
+   */
+  readonly agents?: boolean;
   /**
    * An EFS file system kept from an earlier deploy (fs-...), to use for /data
    * instead of making a new one. Optional.
@@ -162,6 +170,22 @@ export class GensymbiosisStack extends cdk.Stack {
     };
     if (props.allowedEmails) {
       environment.GENSYMBIOSIS_ALLOWED_EMAILS = props.allowedEmails;
+    }
+    const agents = props.agents !== false;
+    environment.GENSYMBIOSIS_AGENTS = agents ? 'true' : 'false';
+    if (agents) {
+      // Claude and Nova through inference profiles. A profile may route a call
+      // to any region it covers, so the models themselves are allowed in any
+      // region; the profiles only here.
+      taskDefinition.taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
+        actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
+        resources: [
+          `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/*.anthropic.claude-*`,
+          `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/*.amazon.nova-*`,
+          'arn:aws:bedrock:*::foundation-model/anthropic.claude-*',
+          'arn:aws:bedrock:*::foundation-model/amazon.nova-*',
+        ],
+      }));
     }
 
     const container = taskDefinition.addContainer('app', {

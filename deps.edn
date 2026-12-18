@@ -26,7 +26,15 @@
         ;; OpenTelemetry, used only when GENSYMBIOSIS_OTEL=true
         io.opentelemetry/opentelemetry-api {:mvn/version "1.69.0"}
         io.opentelemetry/opentelemetry-sdk-extension-autoconfigure {:mvn/version "1.69.0"}
-        io.opentelemetry/opentelemetry-exporter-otlp {:mvn/version "1.69.0"}}
+        io.opentelemetry/opentelemetry-exporter-otlp {:mvn/version "1.69.0"}
+        ;; The server's own agents (gensymbiosis.agents) talk to models on
+        ;; Amazon Bedrock. The JDK's own HTTP client is plenty for one call
+        ;; at a time, so the SDK's Netty and Apache clients stay out.
+        software.amazon.awssdk/bedrockruntime {:mvn/version "2.61.3"
+                                               :exclusions [software.amazon.awssdk/netty-nio-client
+                                                            software.amazon.awssdk/apache-client
+                                                            software.amazon.awssdk/apache5-client]}
+        software.amazon.awssdk/url-connection-client {:mvn/version "2.61.3"}}
 
  :aliases
  {;; Java on Linux listens on an IPv6 socket even for 127.0.0.1, which can keep

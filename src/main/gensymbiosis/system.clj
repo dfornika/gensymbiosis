@@ -7,6 +7,8 @@
   (:require [clojure.string :as str]
             [clojure.tools.logging :as log]
             [gensymbiosis.accounts :as accounts]
+            [gensymbiosis.agents :as agents]
+            [gensymbiosis.agents.overseer :as overseer]
             [gensymbiosis.sides :as sides]
             [gensymbiosis.sight :as sight]
             [gensymbiosis.life.places :as places]
@@ -162,12 +164,14 @@
          :accounts   accts
          :sides      sd
          :session-store (when (config/auth? config) (auth-api/session-store (get-in config [:auth :session-secret])))
+         :agents     (agents/create (:agents config) {overseer/id overseer/spec})
          :middleware (atom [])
          :handler    (atom nil)}
         playground/install!
         rebuild-handler!
         (doto (-> :world world/start!))
-        (doto (-> :environments environments/start!)))))
+        (doto (-> :environments environments/start!))
+        (as-> sys (do (agents/start! (:agents sys) sys #(page/watched? pg)) sys)))))
 
 (defn loopback? [host]
   (contains? #{"127.0.0.1" "localhost" "::1"} host))
@@ -195,6 +199,7 @@
   (when server
     (.stop ^org.eclipse.jetty.server.Server server))
   (some-> (:nrepl system) nrepl/stop!)
+  (some-> (:agents system) agents/stop!)
   (playground/stop-all!)
   (some-> (:environments system) environments/stop!)
   (some-> (:world system) world/stop!)

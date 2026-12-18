@@ -32,6 +32,7 @@ new GensymbiosisStack(app, 'Gensymbiosis', {
   adminEmails: setting('adminEmails')!,
   allowedEmails: setting('allowedEmails', false),
   dataFileSystemId: setting('dataFileSystemId', false),
+  agents: setting('agents', false) !== 'false',
 });
 
 // The cheap static page shown at the same domain while the app is down. It

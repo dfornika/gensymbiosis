@@ -272,3 +272,49 @@
     (is (:error (chk (dissoc ok :email))))
     (is (:error (chk (assoc ok :email_verified "true"))) "only a real true")
     (is (= ok (google/claims (jwt ok))))))
+
+(deftest admins-run-the-server-agents
+  (let [who  (atom nil)
+        file (str (java.io.File/createTempFile "accounts" ".edn"))
+        _    (io/delete-file file)
+        sys  (test-system {:public? true :auth (auth-config who :accounts-file file)})
+        anna (browser)
+        boss (browser)
+        page #(:body (go sys boss :get "/auth/agents"))
+        form-csrf #(second (re-find #"name=\"csrf\" value=\"([^\"]+)\"" (page)))]
+    (try
+      (sign-in! sys boss who "boss")
+      (sign-in! sys anna who "anna")
+      (testing "an admin finds them from the start page"
+        (is (str/includes? (:body (go sys boss :get "/auth")) "/auth/agents"))
+        (is (str/includes? (page) "The Overseer"))
+        (is (str/includes? (page) "GENSYMBIOSIS_AGENTS isn") "it says agents are off on this server"))
+      (testing "nobody else does"
+        (is (= "/auth" (location (go sys anna :get "/auth/agents"))))
+        (is (= 403 (:status (go sys anna :post "/auth/agents/settings" {:id "overseer" :enabled "on"}))))
+        (is (= 403 (:status (go sys boss :post "/auth/agents/settings" {:id "overseer" :enabled "on"})))
+            "not without the form's CSRF token"))
+      (testing "the settings form turns it on and picks its models"
+        (is (= 302 (:status (go sys boss :post "/auth/agents/settings"
+                                {:id "overseer" :enabled "on" :daily-cap "0.5" :csrf (form-csrf)
+                                 :daily.on "on" :daily.model "haiku-5.5" :daily.turns "6" :daily.at-hour "9"
+                                 :hourly.on "on" :hourly.model "nova-lite" :hourly.turns "4" :hourly.every-min "120"
+                                 :quick.model "haiku-5.5" :quick.turns "3" :quick.every-min "20"}))))
+        (let [s (gensymbiosis.agents/settings (:agents sys) "overseer")]
+          (is (true? (:enabled? s)))
+          (is (= 0.5 (:daily-cap s)))
+          (is (= {:on? true :model "nova-lite" :turns 4 :every-min 120} (:hourly s)))
+          (is (false? (get-in s [:quick :on?])))
+          (is (= 9 (get-in s [:daily :at-hour])))))
+      (testing "the prompt can be the server's own, and go back to the default"
+        (go sys boss :post "/auth/agents/prompt" {:id "overseer" :text "Be brief." :csrf (form-csrf)})
+        (is (str/includes? (page) "Be brief."))
+        (is (str/includes? (page) "this server's own"))
+        (go sys boss :post "/auth/agents/prompt" {:id "overseer" :reset "1" :text "x" :csrf (form-csrf)})
+        (is (str/includes? (page) "You are the Overseer")))
+      (testing "checking in now says why not, with agents off"
+        (is (str/includes? (:body (go sys boss :post "/auth/agents/run" {:id "overseer" :csrf (form-csrf)}))
+                           "agents are off on this server")))
+      (testing "no such agent"
+        (is (= 404 (:status (go sys boss :post "/auth/agents/run" {:id "nobody" :csrf (form-csrf)})))))
+      (finally (system/stop sys) (io/delete-file file true)))))

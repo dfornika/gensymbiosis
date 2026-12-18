@@ -460,7 +460,7 @@
 (defn describe-one [es id]
   (some #(when (= id (:id %)) %) (describe es true)))
 
-(defn- sides-of
+(defn sides-of
   "Each side's robots in world state `s`: faction -> {:n how many :energy
   what they could spend on building}."
   [s]
@@ -468,7 +468,7 @@
         (for [[f hs] (group-by :faction (vals (:hosts s))) :when f]
           [f {:n (count hs) :energy (Math/round (battle/energy-of s f))}])))
 
-(defn- gates-of
+(defn gates-of
   "The gate ends in world state `s`: [id side to charge health open], with
   charge and health 0-100 (charge nil at a far end)."
   [s]

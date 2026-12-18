@@ -29,7 +29,7 @@ while it runs: from a REPL, over HTTP, or by an agent over MCP.
 | | |
 | --- | --- |
 | **The world** | [Hosts and viruses](life.md), [Environments](environments.md), [Day, night and dreams](dreams.md), [Arms races and other knobs](evolution.md) |
-| **Playing** | [The canvas](canvas.md), [The lab](lab.md), [The monitoring centre](monitor.md), [The habitat](habitat.md) |
+| **Playing** | [The canvas](canvas.md), [The lab](lab.md), [The monitoring centre](monitor.md), [The server's own agents](agents.md), [The habitat](habitat.md) |
 | **The service** | [Running it](running.md), [Logs, traces and metrics](observability.md), [HTTP endpoints](api.md), [MCP](mcp.md), [Code layout](architecture.md), [Safety](safety.md) |
 | **Background** | [Live programming](background/live-programming.md), [Artificial life](background/artificial-life.md), [Molecular biology](background/biology.md), [Epidemiology](background/epidemiology.md), [Cybernetics](background/cybernetics.md), [Program synthesis](background/program-synthesis.md) |
 

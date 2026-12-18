@@ -24,11 +24,11 @@
            [java.io StringReader StringWriter]
            [java.util.concurrent TimeUnit TimeoutException]))
 
-;; The running system ({:genome :habitat :page :world :environments}), set by install!.
+;; The running system ({:genome :habitat :page :world :environments :sides :agents}), set by install!.
 (defonce system (atom nil))
 
 (defn install! [sys]
-  (reset! system (select-keys sys [:genome :habitat :page :world :environments]))
+  (reset! system (select-keys sys [:genome :habitat :page :world :environments :sides :agents]))
   sys)
 
 (defn- sys [k]

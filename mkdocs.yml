@@ -52,6 +52,7 @@ nav:
       - The canvas: canvas.md
       - The lab: lab.md
       - The monitoring centre: monitor.md
+      - The server's own agents: agents.md
       - The habitat: habitat.md
   - The service:
       - Running it: running.md
