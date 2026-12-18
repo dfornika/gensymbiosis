@@ -605,8 +605,9 @@
 
 (defn- draw-gate-mark!
   "Whose gate this is, drawn over the fog so it reads at any zoom: your
-  own side's gates in your colour with an arrow pointing out through
-  them, and anyone else's in red warning brackets. Returns the label to
+  own side's gates with an arrow pointing out through them, in the
+  colour of the world they lead to (so the whole gate reads as where it
+  goes), and anyone else's in red warning brackets. Returns the label to
   show over it, [text colour], or nil."
   [^js g [x y] ts ww wh px zoom me state]
   (let [[_ _ open? fi to] state]
@@ -614,7 +615,7 @@
       (let [cx (* x ww) cy (* y wh) r (* px 16)
             lw (max px (/ 2 zoom))]
         (if (= fi me)
-          (let [c  (faction-colour me)
+          (let [c  (or (:colour (places/by-id to)) (faction-colour me))
                 a  (if open? 0.95 0.5)
                 ;; A chevron above the ring, pointing up and out.
                 ay (- cy r (* 6 px) (* 2 px (js/Math.sin (* 3 ts))))
@@ -629,7 +630,7 @@
             [(if (= to (nth faction-names me nil))
                "\u21a9 Home"
                (str "\u2192 " (places/name-of to)))
-             (if-let [p (places/by-id to)] (:colour p) c)])
+             c])
           (let [b  (* 1.5 r)
                 k  (* 0.55 b)
                 a  (+ 0.65 (* 0.3 (js/Math.sin (* 4 ts))))]

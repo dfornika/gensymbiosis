@@ -107,7 +107,7 @@ pixel robots) draws the battle as a display: the floor dimmed under a grid
 whose spacing steps by four as you zoom so it never crowds, each robot as the outline
 of its mecha in its side's colour, and target brackets on picked and
 infected robots. Gates are marked by owner: your own with an arrow in
-your colour and where they lead, anyone else's in red brackets with the
+the colour of where they lead, and its name, anyone else's in red brackets with the
 owner's name. The mecha itself (`gensymbiosis.life.mecha`) is drawn
 large in a robot's card and on the Lab bench: an original suit of armour
 whose head, torso, shoulders and limbs each come from one quarter of its
