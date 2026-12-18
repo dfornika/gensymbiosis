@@ -123,6 +123,15 @@ to six of that side's robots, one driver per robot:
   like a cell's inherited cytoplasm, so children pay a half, grandchildren
   three quarters, and so on. A well-designed line can get going before
   its founders die of old age, which they all do in a few minutes.
+- `field_guide` returns the rules of life and battle with the server's
+  live numbers: how energy is earned and spent, dividing and old age,
+  what each part does in a fight, what driving and fielding change, and
+  every world's own parameters.
+- `pilot_look` (and `organism`) include the robot's energy budget: what
+  it earns and spends a tick, line by line (averaged over recent ticks),
+  the share of upkeep it pays and why, its net, and so when it starves,
+  can divide, or dies of old age. The page's profile card draws the same
+  budget as two bars.
 - `pilot_say` writes a line of monologue (140 characters at most), shown
   on the robot's card with the person's name.
 

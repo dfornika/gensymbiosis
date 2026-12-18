@@ -46,7 +46,7 @@
 (deftest the-public-server-lists-the-pilot-tools
   (let [{:keys [ctx]} (system)
         names (set (map :name (:tools (:result (mcp/handle ctx {:jsonrpc "2.0" :id 1 :method "tools/list"})))))]
-    (is (every? names ["pilot_robots" "pilot_inhabit" "pilot_release" "pilot_look" "pilot_order" "pilot_wait" "pilot_say"]))
+    (is (every? names ["pilot_robots" "pilot_inhabit" "pilot_release" "pilot_look" "pilot_order" "pilot_wait" "pilot_say" "pilot_field" "field_guide"]))
     (is (not (names "eval")) "and still nothing that runs code")))
 
 (deftest a-player-drives-their-sides-robots
@@ -226,3 +226,23 @@
     (is (= [1 "Lancers (Dan)"] ((juxt :line-gen :line) child)) "a child is a generation on")
     (is (= 2 (:line-gen grandchild)))
     (is (= 1 (:line-gen (world/public child))) "and takes it through gates")))
+
+(deftest a-robot-shows-its-energy-budget
+  (let [{:keys [ctx w dan]} (system)]
+    (dotimes [_ 5] (world/tick! w))
+    (let [s (world/state w)
+          h (first (filter :budget (vals (:hosts s))))
+          b (world/energy-budget (:params s) h)]
+      (is (some? b) "a robot that has fed has a budget")
+      (is (pos? (get-in b [:spends :base])) "it pays to live")
+      (is (= (:max_age b) (get-in s [:params :max-age])))
+      (is (< (Math/abs (- (:net b) (- (+ (get-in b [:earns :food]) (get-in b [:earns :solving]))
+                                      (* (:pays_share b) (reduce + (vals (:spends b)))))))
+             0.1)
+          "net is earnings less what it pays")
+      (is (= b (:budget (world/card w (:id h)))) "on its card")
+      (is (some? (:budget (world/organism w (:id h)))) "and in `organism`"))
+    (testing "field_guide gives the rules and every world's numbers"
+      (let [g (data (tool ctx dan "field_guide" {}))]
+        (is (string? (get-in g [:energy :spending])))
+        (is (number? (get-in g [:worlds "home" :max_age])))))))
