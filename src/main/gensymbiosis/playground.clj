@@ -10,6 +10,7 @@
   (:require [clojure.pprint :as pp]
             [clojure.string :as str]
             [clojure.tools.logging :as log]
+            [gensymbiosis.battle :as battle]
             [gensymbiosis.environments :as envs]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
@@ -275,6 +276,13 @@
   [faction]
   (swap! (:state (envs/world-of (sys :environments) envs/home)) assoc-in [:deck :holder] faction)
   faction)
+
+(defn fill-battery!
+  "Fill the battery of the planet the helpers act on (see in-env!), as if
+  its players had spun their flywheels (gensymbiosis.battle/flywheel)."
+  []
+  (swap! (:state (here)) assoc :battery (:battery battle/flywheel))
+  @!env)
 
 (defn knock-down-replicator!
   "Shoot down the Replicator of the planet the helpers act on (see

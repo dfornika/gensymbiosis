@@ -405,3 +405,11 @@ main.monitor { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
   background: rgba(14,10,4,.88); color: #ffd9a0; border: 1px solid #ff9a1f; }
 .deck-news p.good { color: #7dffb0; border-color: #3fbf7a; }
 .deck-news p.warn { color: #ffb0a8; border-color: #ff4a3a; }
+
+/* Canyon's own chart tone (EVA-UI has five; Canyon was sharing the
+   Rebels' red). */
+.eu-ac-series[data-tone=pink], [data-tone=pink] > i, .eu-ac-cursor circle[data-tone=pink],
+.eu-bc-bar[data-tone=pink] { --tone: #ff6fd8; }
+.eu-chart-status li[data-tone=pink] { --c: #ff6fd8; }
+.eu-bc [data-tone=pink] { --top: #ff6fd8; --low: #7a1a62; }
+.eu-mtr[data-tone=pink], .eu-mtr [data-tone=pink] { --mtr-c: #ff6fd8; }

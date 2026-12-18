@@ -35,10 +35,15 @@
         robots of your side, in the world this page looks at, hold, guard,
         swarm or hunt (gensymbiosis.battle/modes), or are let go (\"free\");
         x and y, the spot, are optional. Answered {\"type\": \"ordered\", \"n\"}
+        With \"mode\": \"raid\" and \"to\": \"dunes\" instead, they go through
+        your gate to that planet and hunt there (gensymbiosis.battle/raid)
     {\"type\": \"build\", \"kind\": \"turret\", \"x\": 0.4, \"y\": 0.6}
         a turret or a wall on your side's own world, paid with your robots'
         energy there (gensymbiosis.battle/build). Answered
         {\"type\": \"built\", \"ok\", \"kind\"} or {\"type\": \"built\", \"ok\": false, \"why\", \"error\"}
+        With \"kind\": \"gate\" and \"to\": \"dunes\", your end of a new gate to
+        that rival planet; its far end opens on that planet's edge
+        (gensymbiosis.battle/build-gate)
     {\"type\": \"spin\", \"energy\": 1.5}  the flywheel: offer energy to your
         side's battery, which building draws from first
         (gensymbiosis.battle/spin; energy 0 only asks). Answered {\"type\":
@@ -160,6 +165,16 @@
   {"world"  "You can only charge the gates on your own world."
    "gate"   "There's no gate there."
    "full"   "That gate is already fully charged."
+   "energy" "Your robots here don't have enough energy for that yet."})
+
+(def ^:private new-gate-refusals
+  "What a page says when a new gate is refused (gensymbiosis.battle/build-gate)."
+  {"world"  "You can only build a gate on your own planet."
+   "to"     "A gate goes to a rival planet."
+   "linked" "You already have a gate to that planet."
+   "place"  "Too close to the edge."
+   "gate"   "Too close to another gate."
+   "taken"  "Something's already built there."
    "energy" "Your robots here don't have enough energy for that yet."})
 
 (def ^:private spin-refusals
@@ -326,6 +341,12 @@
                           (nil? side) (refuse "pick a side first")
                           (nil? w) (refuse "no world to order robots in")
                           (not (sequential? (:ids msg))) (refuse "ids should be a list of robot ids")
+                          (= mode :raid)
+                          (if-not (string? (:to msg))
+                            (refuse "to should be the planet to raid")
+                            (let [{:keys [n why]} (world/raid! w (:ids msg) side (:to msg))]
+                              (send-json! socket (cond-> {:type "ordered" :n n}
+                                                   why (assoc :why why :error "You have no open gate to that planet here.")))))
                           (not (or (= mode :free) (battle/modes mode))) (refuse (str "no mode " (pr-str (:mode msg))))
                           (and (some? x) (not (and (number? x) (number? y) (<= 0 x 1) (<= 0 y 1))))
                           (refuse "x and y should be numbers from 0 to 1")
@@ -346,6 +367,14 @@
                           (not (battle/build-kinds kind)) (refuse (str "can't build " (pr-str (:kind msg))))
                           (not (and (number? x) (number? y) (<= 0 x 1) (<= 0 y 1)))
                           (refuse "x and y should be numbers from 0 to 1")
+                          (= kind :gate)
+                          (let [to  (:to msg)
+                                why (cond (not (and (string? to) (envs/world-of es to))) "to"
+                                          :else (world/build-gate! w side to (double x) (double y)))
+                                why (or why (:error (envs/link! es side to (:rate battle/player-gate))))]
+                            (send-json! socket (if why
+                                                 {:type "built" :ok false :why why :error (new-gate-refusals why why)}
+                                                 {:type "built" :ok true :kind "gate" :to to})))
                           :else
                           (if-let [why (world/build! w side kind (double x) (double y))]
                             (send-json! socket {:type "built" :ok false :why why

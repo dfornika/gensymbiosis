@@ -619,16 +619,27 @@
                 (for [[from {w :world}] envs
                       h (world/take-departures! w)
                       :let [to (:exit h)
-                            m  (move-along! envs from to (world/public (world/plain-spoken (world/state w) h)))]
+                            m  (move-along! envs from to (cond-> (world/public (world/plain-spoken (world/state w) h))
+                                                           (:raid h) (assoc :raid true)))]
                       :when m]
                   m))]
     ;; Each world knows where its gates go (to draw them, and for robots
     ;; to walk to).
+    ;; A link from a world is its side's gate out; a link into it is the
+    ;; far end of the other side's gate. The station has no side, so a
+    ;; link with it, either way, is the planet's gate.
     (doseq [[id {w :world}] envs
-            :let [gs (into (sorted-set) (for [[[f t] r] links :when (pos? r) :when (or (= f id) (= t id))]
-                                          (if (= f id) t f)))]
-            :when (not= gs (:gates (world/state w)))]
-      (swap! (:state w) assoc :gates gs))
+            :let [both? (fn [f t] (or (= f home) (= t home)))
+                  out (into (sorted-set) (for [[[f t] r] links :when (pos? r)
+                                               :when (or (= f id) (and (= t id) (both? f t)))]
+                                           (if (= f id) t f)))
+                  in  (into (sorted-set) (for [[[f t] r] links :when (pos? r)
+                                               :when (or (= t id) (and (= f id) (both? f t)))]
+                                           (if (= t id) f t)))
+                  gs  (into out in)
+                  s   (world/state w)]
+            :when (not= [gs out in] [(:gates s) (:gates-out s) (:gates-in s)])]
+      (swap! (:state w) assoc :gates gs :gates-out out :gates-in in))
     ;; Every world hears who holds the station's Command Deck
     ;; (gensymbiosis.contest): its robots resist viruses.
     (let [holder (get-in (some-> (get-in envs [home :world]) world/state) [:deck :holder])]

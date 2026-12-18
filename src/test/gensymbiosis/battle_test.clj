@@ -582,3 +582,83 @@
            (into {} (map (juxt identity corner)) ["marsh" "highlands" "canyon" "dunes"])))
     (testing "the station's own robots start in the reactor, leaving the Command Deck empty"
       (is (= :reactor (:id (apply station/room-at (battle/home-spot s "home"))))))))
+
+(deftest a-side-builds-a-gate-to-a-rival-planet
+  (let [rich (fn [id pos e] (assoc (with-parts (world/seeded) [:wheel] "marsh" pos) :id id :energy e))
+        s    (-> (assoc (world/seeded) :faction "marsh" :hosts {} :gates (sorted-set "dunes" "home")
+                        :gates-out (sorted-set "dunes" "home") :gates-in (sorted-set "dunes" "home"))
+                 (assoc-in [:hosts "h1"] (rich "h1" [0.2 0.3] 30.0))
+                 (assoc-in [:hosts "h2"] (rich "h2" [0.25 0.3] 25.0)))
+        ends (fn [s] (into {} (for [b (vals (:builds s)) :when (= :gate (:kind b))] [(:id b) (:pos b)])))]
+    (testing "paid with the side's energy; its end goes where it was put"
+      (let [[s' why] (battle/build-gate s "marsh" "canyon" [0.3 0.7])]
+        (is (nil? why))
+        (is (= [0.3 0.7] (get-in s' [:gate-spots "canyon"])))
+        (is (= (- 51.0 (:cost battle/player-gate)) (battle/energy-of s' "marsh")))
+        (testing "and once the link is made, the near end stands there"
+          (let [linked (battle/step (-> s' (update :gates conj "canyon") (update :gates-out conj "canyon")) bury)]
+            (is (= [0.3 0.7] (get (ends linked) "g-canyon")))
+            (is (nil? (get (ends linked) "f-canyon")) "canyon's side gets no gate back into marsh")))))
+    (testing "refused: not a rival planet, already a gate there, someone else's planet, too poor"
+      (is (= "to" (second (battle/build-gate s "marsh" "home" [0.3 0.7]))))
+      (is (= "to" (second (battle/build-gate s "marsh" "rebels" [0.3 0.7]))))
+      (is (= "to" (second (battle/build-gate s "marsh" "marsh" [0.3 0.7]))))
+      (is (= "linked" (second (battle/build-gate s "marsh" "dunes" [0.3 0.7]))))
+      (is (= "world" (second (battle/build-gate s "dunes" "canyon" [0.3 0.7]))))
+      (is (= "place" (second (battle/build-gate s "marsh" "canyon" [0.01 0.7]))))
+      (is (= "energy" (second (battle/build-gate (assoc-in s [:hosts "h1" :energy] 2.0) "marsh" "canyon" [0.3 0.7])))))
+    (testing "on the far planet, only the far end of the builder's gate opens, on that planet's edge"
+      (let [far (battle/step (assoc (world/seeded) :faction "canyon" :hosts {} :gates (sorted-set "marsh" "home")
+                                    :gates-out (sorted-set "home") :gates-in (sorted-set "marsh" "home"))
+                             bury)
+            [x y] (get (ends far) "f-marsh")]
+        (is (some? x))
+        (is (nil? (get (ends far) "g-marsh")))
+        (is (or (< x 0.2) (> x 0.8) (< y 0.2) (> y 0.8)) "near the edge")
+        (is (battle/end-open? far "marsh" "marsh") "marsh's robots can come and go")
+        (is (not (battle/end-open? far "marsh" "canyon")) "canyon's can't use it")))))
+
+(deftest a-raid-goes-through-a-gate-and-hunts-on-the-far-side
+  (let [bot (fn [id f pos] (assoc (with-parts (world/seeded) [:dish :wheel] f pos) :id id :energy 20.0))
+        s   (-> (assoc (world/seeded) :faction "marsh" :hosts {} :gates (sorted-set "dunes")
+                       :gates-out (sorted-set "dunes") :gates-in (sorted-set "dunes"))
+                (assoc-in [:hosts "m1"] (bot "m1" "marsh" [0.5 0.3]))
+                (assoc-in [:hosts "m2"] (bot "m2" "marsh" [0.55 0.3]))
+                (assoc-in [:hosts "d1"] (bot "d1" "dunes" [0.6 0.3]))
+                (battle/step bury))]
+    (testing "your robots head for your gate; others' aren't yours to send"
+      (let [[s' n] (battle/raid s ["m1" "m2" "d1"] "marsh" "dunes")]
+        (is (= 2 n))
+        (is (= ["dunes" true] ((juxt :exit :raid) (get-in s' [:hosts "m1"]))))
+        (is (nil? (:exit (get-in s' [:hosts "d1"]))))))
+    (testing "no gate there, no raid"
+      (is (= "gate" (nth (battle/raid s ["m1"] "marsh" "canyon") 2)))
+      (is (= "gate" (nth (battle/raid s ["m1"] "marsh" "marsh") 2))))
+    (testing "through the gate, a raider hunts"
+      (let [es (environments/create (world/create))]
+        (environments/define! es environments/home environments/home-source)
+        (environments/define! es "marsh" "(def params {})")
+        (environments/define! es "dunes" "(def params {})")
+        (environments/link! es "marsh" "dunes" 0.0001)
+        (let [marsh (environments/world-of es "marsh")
+              dunes (environments/world-of es "dunes")
+              m     (first (vals (:hosts (world/state marsh))))]
+          (swap! (:state marsh) (fn [s] (-> s (update :hosts dissoc (:id m))
+                                            (assoc :departures [(assoc m :exit "dunes" :raid true :faction "marsh")]))))
+          (with-redefs [rng/rand (constantly 0.99)] (environments/migrate-once! es))
+          (is (= {:mode :hunt} (get-in (world/state dunes) [:hosts (:id m) :order]))))))))
+
+(deftest hunters-go-after-robots-before-gates
+  (let [bot  (fn [id f pos] (assoc (with-parts (world/seeded) [:dish :dish :wheel] f pos) :id id :energy 20.0))
+        s    (battle/step (assoc (world/seeded) :faction "dunes" :hosts {} :gates (sorted-set "marsh")
+                                 :gates-out (sorted-set) :gates-in (sorted-set "marsh"))
+                          bury)
+        [fx fy] (get-in s [:builds "f-marsh" :pos])
+        hp   (get-in s [:builds "f-marsh" :hp])
+        s    (-> s
+                 (assoc-in [:hosts "d1"] (assoc (bot "d1" "dunes" [(+ fx 0.05) fy]) :order {:mode :hunt}))
+                 (assoc-in [:hosts "m1"] (bot "m1" "marsh" [0.7 0.8])))]
+    (testing "with an enemy robot about, a hunter leaves the gate alone"
+      (is (= hp (get-in (steps s 10) [:builds "f-marsh" :hp]))))
+    (testing "with nobody left to fight, it goes for the gate"
+      (is (> hp (get-in (steps (update s :hosts dissoc "m1") 30) [:builds "f-marsh" :hp] hp))))))

@@ -50,7 +50,7 @@
                          (engine/set-environments! new)
                          (sound/play! (cues/cues old new)))
         "view"    nil
-        "ordered" (swap! engine/!squad assoc :took (get m "n"))
+        "ordered" (swap! engine/!squad assoc :took (get m "n") :error (get m "error"))
         "spun"    (engine/spun! {:took (get m "took") :given (get m "given") :left (get m "left")
                                  :cool-s (get m "cool-s") :battery (get m "battery") :cap (get m "cap")
                                  :why (get m "why") :error (get m "error")})
@@ -125,15 +125,19 @@
   (send-json! {:type "side" :pick id}))
 
 (defn- order!
-  "Robots `ids` of your side: an order (mode keyword), at x, y or not."
-  [ids mode x y]
+  "Robots `ids` of your side: an order (mode keyword), at x, y or not;
+  a raid goes `to` a planet."
+  [ids mode x y & [to]]
   (send-json! (cond-> {:type "order" :ids ids :mode (name mode)}
-                (number? x) (assoc :x x :y y))))
+                (number? x) (assoc :x x :y y)
+                to          (assoc :to to))))
 
 (defn- build!
-  "Build a `kind` (keyword) at x, y on your own world."
-  [kind x y]
-  (send-json! {:type "build" :kind (name kind) :x x :y y}))
+  "Build a `kind` (keyword) at x, y on your own world; a gate goes `to` a
+  planet."
+  [kind x y & [to]]
+  (send-json! (cond-> {:type "build" :kind (name kind) :x x :y y}
+                to (assoc :to to))))
 
 (defn- power!
   "Fill your world's gate to `to` with power."
