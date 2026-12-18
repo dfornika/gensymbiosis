@@ -65,16 +65,19 @@ code view); that's gone from the page, so the canvas runs much faster. A
 render error anywhere on the page lands in an error boundary with a way
 back.
 
-**Tactical** (off by default, kept in the browser) draws the battle as a
-display instead: the floor dimmed under a grid, each robot as the outline
+**Tactical** (on by default, kept in the browser; turn it off for the
+pixel robots) draws the battle as a display: the floor dimmed under a grid
+whose spacing steps by four as you zoom so it never crowds, each robot as the outline
 of its mecha in its side's colour, and target brackets on picked and
-infected robots. The mecha itself (`gensymbiosis.life.mecha`) is drawn
+infected robots. Gates are marked by owner: your own in your colour with
+an arrow and where they lead, anyone else's in red brackets with the
+owner's name. The mecha itself (`gensymbiosis.life.mecha`) is drawn
 large in a robot's card and on the Lab bench: an original suit of armour
 whose head, torso, shoulders and limbs each come from one quarter of its
 genome, so relatives look alike, with horns, a dish, tanks, chest lights,
 heavy arms and what it stands on from the parts it makes.
 
-**Pixels** (on by default, kept in the browser) draws the canvas at about
+**Pixels** (off by default, kept in the browser) draws the canvas at about
 384 pixels across, scaled up without smoothing, for a 16-bit look. The
 setting is space: each environment has a floor drawn from its own seed
 (`gensymbiosis.life.sprites/backdrop`): deck plates and windows on the

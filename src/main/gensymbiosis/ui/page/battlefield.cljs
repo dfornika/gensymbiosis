@@ -257,7 +257,8 @@
 (def tactical-key "gensymbiosis-tactical")
 
 (defonce !tactical
-  (atom (= "on" (try (.getItem js/localStorage tactical-key) (catch :default _ nil)))))
+  ;; The default look: on unless this browser turned it off.
+  (atom (not= "off" (try (.getItem js/localStorage tactical-key) (catch :default _ nil)))))
 
 (defn set-tactical!
   "Draw the battle as a tactical display (true) or in pixels."
@@ -299,15 +300,43 @@
       (-> g (.moveTo (- cx (* dx l)) cy) (.lineTo cx cy) (.lineTo cx (- cy (* dy l)))))
     (.stroke g #js {:width width :color colour :alpha alpha})))
 
+(defn grid-lines
+  "The grid's lines across one axis, as [world-position major?] pairs, for
+  a view that puts world 0 at screen `o` and scales by `zoom` (screen
+  pixels per world pixel), showing screen 0 to `span`, on a world `size`
+  long. Lines are never closer than 12 screen pixels (each level of the
+  grid is 4 of the one below), every fourth is a major line, and each
+  sits on the middle of a whole `px` screen pixel so it stays one pixel
+  wide and sharp instead of shimmering into a plaid when zoomed."
+  [o zoom span size px]
+  (let [step  (loop [s 16] (if (< (* s zoom) 12) (recur (* 4 s)) s))
+        from  (max 0 (js/Math.ceil (/ (- o) zoom step)))
+        to    (min (js/Math.floor (/ size step)) (js/Math.floor (/ (- span o) zoom step)))
+        snap  (fn [wx] (let [sx (+ o (* zoom wx))
+                             sx (+ (* px (js/Math.floor (/ sx px))) (* 0.5 px))]
+                         (/ (- sx o) zoom)))]
+    {:step step
+     :lines (vec (for [i (range from (inc to))] [(snap (* i step)) (zero? (mod i 4))]))}))
+
 (defn- draw-tactical-floor!
-  "The floor dimmed, under a faint green grid and an amber frame."
-  [^js g ww wh px]
+  "The floor dimmed, under a faint green grid and an amber frame. The grid
+  is laid out in screen pixels (see `grid-lines`); the minor lines fade
+  in as they spread apart."
+  [^js g ww wh px zoom {:keys [ox oy sw sh]}]
   (-> g (.rect 0 0 ww wh) (.fill #js {:color 0x02060a :alpha 0.62}))
-  (let [step (* 16 px)]
-    (doseq [x (range 0 ww step)] (.moveTo g x 0) (.lineTo g x wh))
-    (doseq [y (range 0 wh step)] (.moveTo g 0 y) (.lineTo g ww y))
-    (.stroke g #js {:width (max 1 (* 0.5 px)) :color tactical-green :alpha 0.13}))
-  (-> g (.rect 0 0 ww wh) (.stroke #js {:width (* 2 px) :color tactical-amber :alpha 0.55})))
+  (let [{xs :lines step :step} (grid-lines ox zoom sw ww px)
+        {ys :lines}            (grid-lines oy zoom sh wh px)
+        spread (* step zoom)
+        minor  (* 0.11 (min 1 (/ (- spread 12) 36)))
+        width  (/ px zoom)
+        draw   (fn [major? alpha]
+                 (when (pos? alpha)
+                   (doseq [[x m] xs :when (= m major?)] (.moveTo g x 0) (.lineTo g x wh))
+                   (doseq [[y m] ys :when (= m major?)] (.moveTo g 0 y) (.lineTo g ww y))
+                   (.stroke g #js {:width width :color tactical-green :alpha alpha})))]
+    (draw false minor)
+    (draw true 0.16))
+  (-> g (.rect 0 0 ww wh) (.stroke #js {:width (* 2 (/ px zoom)) :color tactical-amber :alpha 0.55})))
 
 (defn- draw-tactical-robot!
   "Robot `id` as its outline: dark inside, its faction's colour around,
@@ -479,6 +508,51 @@
         (-> over (.rect bx hy (* w (/ (or health 0) 100)) h)
             (.fill #js {:color (cond (< health 34) 0xff4a3a (< health 67) 0xffc040 :else 0x6ee36e)}))))))
 
+(defn- gate-label!
+  "The `i`th gate label in `gate-labels` (a Container), made the first
+  time."
+  [^js gate-labels i]
+  (or (aget (.-children gate-labels) i)
+      (let [^js tx (pixi/Text. #js {:text ""
+                                    :style #js {:fontFamily "monospace" :fontSize 24 :fontWeight "bold"
+                                                :fill 0xffffff :stroke #js {:color 0x05030c :width 5}}})]
+        (.set (.-anchor tx) 0.5 1)
+        (.addChild gate-labels tx)
+        tx)))
+
+(def ^:private enemy-red 0xff3b30)
+
+(defn- draw-gate-mark!
+  "Whose gate this is, drawn over the fog so it reads at any zoom: your
+  own side's gates in your colour with an arrow pointing out through
+  them, and anyone else's in red warning brackets. Returns the label to
+  show over it, [text colour], or nil."
+  [^js g [x y] ts ww wh px zoom me state]
+  (let [[_ _ open? fi to] state]
+    (when (and me fi (< fi 6))
+      (let [cx (* x ww) cy (* y wh) r (* px 16)
+            lw (max px (/ 2 zoom))]
+        (if (= fi me)
+          (let [c  (faction-colour me)
+                a  (if open? 0.95 0.5)
+                ;; A chevron above the ring, pointing up and out.
+                ay (- cy r (* 6 px) (* 2 px (js/Math.sin (* 3 ts))))
+                s  (max (* 5 px) (/ 9 zoom))]
+            (-> g (.circle cx cy (* 1.25 r)) (.stroke #js {:width lw :color c :alpha (* 0.8 a)}))
+            (-> g (.moveTo (- cx s) ay) (.lineTo cx (- ay s)) (.lineTo (+ cx s) ay)
+                (.stroke #js {:width (* 1.5 lw) :color c :alpha a}))
+            (-> g (.moveTo cx (- ay s)) (.lineTo cx (+ ay s))
+                (.stroke #js {:width (* 1.5 lw) :color c :alpha a}))
+            [(str "\u2192 " (places/name-of to)) c])
+          (let [b  (* 1.5 r)
+                k  (* 0.55 b)
+                a  (+ 0.65 (* 0.3 (js/Math.sin (* 4 ts))))]
+            (doseq [[sx sy] [[-1 -1] [1 -1] [1 1] [-1 1]]]
+              (let [px* (+ cx (* sx b)) py* (+ cy (* sy b))]
+                (-> g (.moveTo (- px* (* sx k)) py*) (.lineTo px* py*) (.lineTo px* (- py* (* sy k)))
+                    (.stroke #js {:width (* 1.5 lw) :color enemy-red :alpha a}))))
+            [(str (places/name-of (nth faction-names fi "")) " gate") enemy-red]))))))
+
 (defn own-gates
   "Side `fi`'s own gate ends on the world shown (the ones it can charge):
   [[to [power health open?]] ...]."
@@ -597,7 +671,7 @@
   lasers and sparks), and in the options `labels` (a Container of the
   names over driven robots). ww, wh: the world's size in pixels; px: canvas
   pixel size; zoom: the view's zoom."
-  [^js under ^js layer ^js over {:keys [ww wh px zoom ^js labels]}]
+  [^js under ^js layer ^js over {:keys [ww wh px zoom ^js labels view ^js marks ^js gate-labels me]}]
   (let [t     (now)
         ts    (/ t 1000)
         f     (let [f @!field]
@@ -619,9 +693,27 @@
         sel   @!selected]
     (.clear under)
     (.clear over)
-    (when tac? (draw-tactical-floor! under ww wh px))
+    (when tac? (draw-tactical-floor! under ww wh px zoom view))
     (doseq [[gid p] (:gates f)]
       (draw-gate! under over p ts ww wh px (get-in f [:gate-state gid])))
+    (when marks
+      (.clear marks)
+      (let [gi (volatile! 0)]
+        (doseq [[gid [x y :as p]] (:gates f)]
+          (when-let [[text colour] (draw-gate-mark! marks p ts ww wh px zoom me (get-in f [:gate-state gid]))]
+            (when gate-labels
+              (let [^js tx (gate-label! gate-labels @gi)
+                    r (* px 16)]
+                (vswap! gi inc)
+                (when (not= text (.-text tx)) (set! (.-text tx) text))
+                (set! (.. tx -style -fill) colour)
+                (set! (.-visible tx) true)
+                (.set (.-scale tx) (/ 0.55 zoom) (/ 0.55 zoom))
+                (set! (.-x tx) (* x ww))
+                (set! (.-y tx) (- (* y wh) (* 1.6 r) (/ 22 zoom)))))))
+        (when gate-labels
+          (doseq [j (range @gi (.. gate-labels -children -length))]
+            (set! (.-visible ^js (aget (.-children gate-labels) j)) false)))))
     (doseq [w (:wrecks fx)]
       (draw-wreck! under w t ww wh px))
     (doseq [b (:builds f)]

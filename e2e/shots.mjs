@@ -169,7 +169,10 @@ try {
     if (far) {
       await page.evaluate(([x, y]) => gensymbiosis.ui.page.stage.focus(x, y, 1.6), [far[1], far[2]]);
       await page.waitForTimeout(1200);
-      await shot('01n-gate-pair', 'a gate pair: your own gate (your colour, with a charge bar) and the far end of a rival\'s gate (their colour)');
+      await shot('01n-gate-pair', 'a gate pair: your own gate (your colour, an arrow out and where it leads) and a rival\'s gate (red brackets and its owner\'s name)');
+      await page.evaluate(([x, y]) => gensymbiosis.ui.page.stage.focus(x, y, 0.6), [far[1], far[2]]);
+      await page.waitForTimeout(1200);
+      await shot('01o-gate-marks-out', 'zoomed out: the gate marks still say whose gate is whose');
       await page.getByTestId('stage').dblclick();
       await page.waitForTimeout(300);
     }
@@ -208,13 +211,19 @@ try {
       await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
       await page.mouse.wheel(0, dy);
     };
+    // The grid at a spread of zooms, where it used to shimmer into a plaid.
+    for (const z of [0.25, 0.4, 0.6, 1, 1.7, 3]) {
+      await page.evaluate((z) => gensymbiosis.ui.page.stage.focus(0.5, 0.5, z), z);
+      await page.waitForTimeout(700);
+      const at = await page.evaluate(() => gensymbiosis.ui.page.stage.debug().zoom);
+      await shot(`16g-grid-zoom-${String(z).replace('.', '')}`, `the Tactical grid at zoom ${at.toFixed(2)}: one-pixel lines, never closer than 12 pixels, no plaid`);
+    }
     await wheel(-700);
-    await tactical.click();
     await page.waitForTimeout(1200);
-    await shot('16-tactical-in', 'the Tactical look, zoomed in: each robot the outline of its mecha, in its side\'s colour');
+    await shot('16-tactical-in', 'the Tactical look (the default), zoomed in: each robot the outline of its mecha, in its side\'s colour');
     await tactical.click();
     await page.waitForTimeout(600);
-    await shot('16b-pixel-same', 'the same view in Pixel, to compare');
+    await shot('16b-pixel-same', 'the same view with Tactical off: the pixel robots, one tap away');
     await tactical.click();
     await wheel(1400);
     await page.waitForTimeout(1200);
@@ -234,6 +243,7 @@ try {
     await timing('Pixel, zoomed in');
     await wheel(1400);
     await timing('Pixel, zoomed out');
+    await tactical.click();
     await page.evaluate(() => gensymbiosis.ui.page.stage.crowd(0));
     await page.getByTestId('stage').dblclick();
     await page.waitForTimeout(300);
