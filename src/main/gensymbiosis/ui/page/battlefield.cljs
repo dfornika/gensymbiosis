@@ -762,8 +762,16 @@
                   (set! (.. tx -style -fill) colour))
                 (set! (.-visible tx) true)
                 (.set (.-scale tx) (/ 0.55 zoom) (/ 0.55 zoom))
-                (set! (.-x tx) (* x ww))
-                (set! (.-y tx) (- (* y wh) (* 1.6 r) (/ 22 zoom)))))))
+                ;; Near an edge, the label leans inwards so it isn't cut
+                ;; off: left of the gate on the right, right of it on the
+                ;; left, under it at the top.
+                (let [ax  (cond (< x 0.25) 0.15 (> x 0.75) 0.85 :else 0.5)
+                      top? (< y 0.15)]
+                  (.set (.-anchor tx) ax (if top? 0 1))
+                  (set! (.-x tx) (* x ww))
+                  (set! (.-y tx) (if top?
+                                   (+ (* y wh) (* 1.6 r) (/ 22 zoom))
+                                   (- (* y wh) (* 1.6 r) (/ 22 zoom)))))))))
         (when gate-labels
           (doseq [j (range @gi (.. gate-labels -children -length))]
             (set! (.-visible ^js (aget (.-children gate-labels) j)) false)))))

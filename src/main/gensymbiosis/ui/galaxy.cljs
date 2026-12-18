@@ -39,8 +39,9 @@
      (str "rgb(" (f r) "," (f g) "," (f b) ")"))))
 
 (def tones
-  "EVA-UI has five chart tones; each side gets the nearest."
-  {"home" "blue" "marsh" "mint" "highlands" "grey" "rebels" "red" "dunes" "amber" "canyon" "red"})
+  "EVA-UI has five chart tones; each side gets the nearest, and Canyon
+  its own pink (app.css)."
+  {"home" "blue" "marsh" "mint" "highlands" "grey" "rebels" "red" "dunes" "amber" "canyon" "pink"})
 
 (defn tone-of [id] (get tones (str id) "grey"))
 
