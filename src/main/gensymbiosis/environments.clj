@@ -112,7 +112,7 @@
 ;; four seasons of 50 seconds; viruses don't last long in the cold.
 (def about \"Cold and sparse: little food, numbers that drift with the seasons, short-lived viruses.\")
 
-(def params {:nutrients 120 :virus-ttl 12 :contact 0.03 :code 1 :reward-sum 2
+(def params {:nutrients 120 :virus-ttl 16 :contact 0.05 :code 1 :reward-sum 2
              :fantasies 8 :max-age 240 :min-hosts 16 :spawn-rate 2 :knockout 0.5 :faction-cap 40
              :production 6 :defection 0.02})
 

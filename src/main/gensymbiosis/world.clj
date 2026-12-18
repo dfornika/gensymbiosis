@@ -98,7 +98,7 @@
    :max-virions    1     ; virions a host can make per tick
    :virus-ttl      30    ; ticks a free virus lasts
    :contact        0.05  ; chance per tick a free virus meets a host
-   :recovery       0.04  ; chance per tick an infected host recovers
+   :recovery       0.05  ; chance per tick an infected host recovers
    :reactivation   0.002 ; chance per tick a provirus wakes up by itself
    :immunity-ticks 60    ; how long a recovered host is immune to everything
    :memory         4     ; viruses a host remembers
@@ -944,9 +944,17 @@
 (defn- infect [s virus host]
   (let [g     (:genome host)
         p     (:params s)
-        arms  (when (and (pos? (:knockout p 0)) (< (rand) (:knockout p))) (seq (weapon-sites s g)))
-        sites (dna/boundaries g (macros s))
-        at    (if arms (rand-nth (vec arms)) (rand-nth sites))]
+        ;; A virus writes itself in where the ribosome reads, as real
+        ;; retroviruses favour genes in use: never past a halt that jams
+        ;; it. Before this, robots could hide their genomes' tails behind
+        ;; a halt, viruses written in there never copied, and outbreaks
+        ;; died out for good.
+        limit (binding [dna/*code* (code s)] (dna/read-limit g (macros s)))
+        read? #(<= % limit)
+        arms  (when (and (pos? (:knockout p 0)) (< (rand) (:knockout p)))
+                (seq (filter read? (weapon-sites s g))))
+        sites (or (seq (filter read? (binding [dna/*code* (code s)] (dna/boundaries g (macros s))))) [0])
+        at    (if arms (rand-nth (vec arms)) (rand-nth (vec sites)))]
     (assoc-in s [:hosts (:id host)]
               (read-organism s
                              (-> host

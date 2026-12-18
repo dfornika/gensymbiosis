@@ -476,6 +476,22 @@
      ;; Genes from before bytes: anywhere between two of them.
      (vec (range (inc (count bytes)))))))
 
+(defn read-limit
+  "How far into `bytes` the ribosome reads: the place of the first halt
+  inside a gene (it jams there, and nothing after it is made), or the
+  end. A virus written in past it would never be read."
+  ([bytes] (read-limit bytes default-macros))
+  ([bytes macros]
+   (if-not (every? int? bytes)
+     (count bytes)
+     (loop [[ins & more] (decode bytes macros) open? false]
+       (cond
+         (nil? ins) (count bytes)
+         (and (not open?) (= 'start (:op ins))) (recur more true)
+         (and open? (= 'stop (:op ins))) (recur more false)
+         (and open? (= 'halt (:op ins))) (:at ins)
+         :else (recur more open?))))))
+
 ;; ---------------------------------------------------------------------------
 ;; The assembler
 

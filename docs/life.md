@@ -42,8 +42,9 @@ simulation, nothing more.
   old die.
 - **Infection (S/I/R).** A free virus whose coat fits one of a host's
   receptors (the same site or one bit off) splices its bytes into the
-  host's genome at a gene boundary, unless the host carries an antivirus
-  signature found in the virus. The infected host's ribosome now reads the
+  host's genome at a gene boundary the ribosome reads (never past a
+  `halt` that jams it, as real retroviruses favour genes in use), unless
+  the host carries an antivirus signature found in the virus. The infected host's ribosome now reads the
   virus's genes too: a `:virion` token or a `shed` from its program costs
   it energy and releases a new virus, which may pick up some of the
   host's bytes. Hosts recover (the viral bytes are cut out) and stay

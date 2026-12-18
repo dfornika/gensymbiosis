@@ -187,3 +187,14 @@
     (testing "outside the marker code those bytes are a nop and an end"
       (is (= 'nop (dna/op-of {} 124)))
       (is (= 'end (dna/op-of {} 232))))))
+
+(deftest the-ribosome-stops-at-a-halt-inside-a-gene
+  (let [g (dna/assemble '[(gene (part :wheel)) start (part :arm) halt (part :dish) stop (gene (receptor 3))])
+        at (dna/read-limit g)]
+    (testing "it reads up to the halt and no further"
+      (is (= 'halt (:op (first (filter #(= at (:at %)) (dna/decode g))))))
+      (is (= [:wheel :arm] (:parts (dna/traits (dna/proteins g)))))
+      (is (empty? (:receptors (dna/traits (dna/proteins g))))))
+    (testing "a halt between genes jams nothing"
+      (let [g2 (dna/assemble '[(gene (part :wheel)) halt (gene (receptor 3))])]
+        (is (= (count g2) (dna/read-limit g2)))))))
