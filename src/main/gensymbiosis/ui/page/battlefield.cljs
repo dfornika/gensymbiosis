@@ -566,7 +566,12 @@
                 (.stroke #js {:width (* 1.5 lw) :color c :alpha a}))
             (-> g (.moveTo cx (- ay s)) (.lineTo cx (+ ay s))
                 (.stroke #js {:width (* 1.5 lw) :color c :alpha a}))
-            [(str "\u2192 " (places/name-of to)) c])
+            ;; The far end of your gate on someone else's world is your
+            ;; way home.
+            [(if (= to (nth faction-names me nil))
+               "\u21a9 Home"
+               (str "\u2192 " (places/name-of to)))
+             c])
           (let [b  (* 1.5 r)
                 k  (* 0.55 b)
                 a  (+ 0.65 (* 0.3 (js/Math.sin (* 4 ts))))]
@@ -584,6 +589,13 @@
     (for [[_ [power health open? side to]] gate-state
           :when (and (= side fi) (number? power))]
       [to [power health open?]])))
+
+(defn home-gate?
+  "Is there an open way home here for side `fi`, whose own planet is
+  `home`: the far end of its gate on this world?"
+  [fi home]
+  (let [{:keys [gate-state]} @!field]
+    (boolean (some (fn [[_ [_ _ open? side to]]] (and (= side fi) (= to home) open?)) gate-state))))
 
 (defn own-gate-near
   "The world that side `fi`'s gate end nearest x, y (0-1) leads to, if

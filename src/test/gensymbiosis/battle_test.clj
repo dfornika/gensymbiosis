@@ -648,6 +648,46 @@
           (with-redefs [rng/rand (constantly 0.99)] (environments/migrate-once! es))
           (is (= {:mode :hunt} (get-in (world/state dunes) [:hosts (:id m) :order]))))))))
 
+(deftest a-sides-gate-takes-its-raiders-home-too
+  (let [bot (fn [id f pos] (assoc (with-parts (world/seeded) [:dish :wheel] f pos) :id id :energy 20.0))
+        far (-> (assoc (world/seeded) :faction "canyon" :hosts {} :gates (sorted-set "marsh")
+                       :gates-out (sorted-set) :gates-in (sorted-set "marsh"))
+                (assoc-in [:hosts "m1"] (assoc (bot "m1" "marsh" [0.5 0.5]) :order {:mode :hunt}))
+                (assoc-in [:hosts "c1"] (bot "c1" "canyon" [0.6 0.6]))
+                (battle/step bury))]
+    (testing "on the rival's planet, marsh's robots go home through the far end of marsh's gate"
+      (let [[s n] (battle/raid far ["m1" "c1"] "marsh" "marsh")
+            m (get-in s [:hosts "m1"])]
+        (is (= 1 n))
+        (is (= ["marsh" true nil nil] ((juxt :exit :march :raid :order) m)) "home, not raiding")
+        (is (nil? (:exit (get-in s [:hosts "c1"]))))
+        (let [end (battle/end-spot s "marsh" "marsh")
+              s   (assoc-in s [:hosts "m1" :pos] end)
+              s   (battle/step s bury)]
+          (is (= ["m1"] (map :id (:departures s))) "it goes through"))))
+    (testing "canyon's side has no gate of its own here to march through"
+      (is (= "gate" (nth (battle/raid far ["c1"] "canyon" "marsh") 2))))))
+
+(deftest raiders-march-faster-and-go-through-from-further-out
+  (let [bot (fn [id f pos] (assoc (with-parts (world/seeded) [:dish :wheel] f pos) :id id :energy 20.0))
+        s   (-> (assoc (world/seeded) :faction "marsh" :hosts {} :gates (sorted-set "dunes")
+                       :gates-out (sorted-set "dunes") :gates-in (sorted-set "dunes"))
+                (assoc-in [:hosts "m1"] (bot "m1" "marsh" [0.3 0.5]))
+                (assoc-in [:hosts "m2"] (bot "m2" "marsh" [0.3 0.5]))
+                (battle/step bury))
+        end (battle/end-spot s "dunes" "marsh")
+        s   (-> s (assoc-in [:hosts "m1" :exit] "dunes") (assoc-in [:hosts "m1" :pos] [0.3 0.4])
+                (assoc-in [:hosts "m2" :pos] [0.3 0.6]))
+        [s _] (battle/raid s ["m2"] "marsh" "dunes")
+        moved (fn [s id] (let [s2 (steps s 20)] (some-> (get-in s2 [:hosts id :pos]) (#(Math/hypot (- (first %) (first end)) (- (second %) (second end)))))))]
+    (is (true? (get-in s [:hosts "m2" :march])))
+    (testing "a marching raider closes on its gate faster than a robot wandering through"
+      (let [d0-1 (Math/hypot (- 0.3 (first end)) (- 0.4 (second end)))
+            d0-2 (Math/hypot (- 0.3 (first end)) (- 0.6 (second end)))
+            d1 (moved s "m1") d2 (moved s "m2")]
+        (is (and d1 d2) "neither through yet")
+        (is (> (- d0-2 (or d2 0)) (- d0-1 (or d1 0))))))))
+
 (deftest hunters-go-after-robots-before-gates
   (let [bot  (fn [id f pos] (assoc (with-parts (world/seeded) [:dish :dish :wheel] f pos) :id id :energy 20.0))
         s    (battle/step (assoc (world/seeded) :faction "dunes" :hosts {} :gates (sorted-set "marsh")

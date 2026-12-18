@@ -225,11 +225,34 @@ try {
     await page.getByTestId('squad-raid').click();
     await page.waitForTimeout(400);
     await shot('19c-raid-pick', 'Raid: pick the gate your picked robots go through');
+    const marshOn = async (env) => {
+      const envs = await (await fetch(`${base}/api/environments`, { headers: { accept: 'application/json' } })).json();
+      const e = envs.environments.find((x) => x.id === env);
+      return e?.census?.factions?.marsh ?? 0;
+    };
+    const sent = Number((await page.getByTestId('squad-count').textContent()).split(' ')[0]);
     await page.locator('[data-testid="raid-to"][data-to="canyon"]').click();
-    await page.waitForTimeout(12000);
+    for (const s of [4, 8, 12]) {
+      await page.waitForTimeout(4000);
+      console.log(`raid: ${await marshOn('canyon')} Marsh robots on Canyon ${s}s after sending ${sent}`);
+    }
     await lookAt('canyon');
     await page.waitForTimeout(3000);
-    await shot('19d-raiders', 'on Canyon: your raiders come out of the gate and hunt');
+    await shot('19d-raiders', 'on Canyon: your raiders come out of the gate and hunt; the far end of your gate reads Home');
+    try {
+      for (let i = 0; i < 10; i++) {
+        await page.getByTestId('squad-pick').click();
+        if (await page.getByTestId('squad-count').isVisible()) break;
+        await page.waitForTimeout(800);
+      }
+      await shot('19e-home-button', 'on Canyon, your raiders picked: Home marches them back through your gate');
+      const before = await marshOn('canyon');
+      await page.getByTestId('squad-home').click();
+      await page.waitForTimeout(10000);
+      console.log(`home: ${before} Marsh robots on Canyon, ${await marshOn('canyon')} ten seconds after Home`);
+    } catch (e) {
+      console.log(`home shot failed: ${e.message.split('\n')[0]}`);
+    }
     await lookAt('marsh');
   } catch (e) {
     console.log(`gate and raid shots failed: ${e.message.split('\n')[0]}`);

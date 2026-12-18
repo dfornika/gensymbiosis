@@ -293,6 +293,11 @@
                               :data-testid "squad-mode" :data-mode (name k)
                               :on-click #(engine/order! k)}
                      label)))
+              (when (and (not own?) (battlefield/home-gate? (engine/side-index) side))
+                ($ :button {:class "quiet" :data-testid "squad-home"
+                            :title "March them back home through your gate"
+                            :on-click #(engine/raid! side)}
+                   "Home"))
               (when (and own? (seq (battlefield/own-gates (engine/side-index))))
                 ($ :button {:class "quiet" :data-testid "squad-raid" :aria-pressed raiding?
                             :title "Send them through one of your gates to hunt on the far side"

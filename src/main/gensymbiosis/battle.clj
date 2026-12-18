@@ -394,7 +394,9 @@
         hungry? (and (< (:energy h 0) 10)
                      (not= mode :hold)
                      (or (not= mode :hunt) (< (:energy h 0) 4)))
-        engage? (and enemy (< enemy-d sense) (not quiet?) (not away?)
+        ;; Raiders and robots going home march past fights (they still
+        ;; shoot what comes in range).
+        engage? (and enemy (< enemy-d sense) (not quiet?) (not away?) (not (:march h))
                      (not= mode :hold)
                      (or (not= mode :guard) (< d-to 0.3)))
         {build :build build-d :build-d} seen
@@ -441,19 +443,25 @@
                     :guard (min 3.0 (/ d-to 0.08))
                     (if (> d-to 0.04) 1.6 0.3)))))))
 
+(def march-speed
+  "How much faster robots go when sent through a gate on purpose (a raid,
+  or home): they march straight there."
+  1.5)
+
 (defn- bumps?
-  "Would going from `from` to `to` walk into a build? Walking out of one
-  (a robot born inside, or one it was built on) is fine."
+  "Would going from `from` to `to` walk into a build? A robot already
+  inside one (born in the Replicator, or one it was built on) walks
+  freely until it's out, whichever way it goes."
   [s from to]
   (some (fn [b] (let [r (:radius (build-kinds (:kind b)))
                       d (dist to (:pos b))]
-                  (and (not= :gate (:kind b)) (< d r) (< d (dist from (:pos b))))))
+                  (and (not= :gate (:kind b)) (< d r) (>= (dist from (:pos b)) r))))
         (vals (:builds s))))
 
 (defn- move-free
   "`h` a step on, dt seconds, steering towards what it wants."
   [s h kit seen dt]
-  (let [speed   (* (:speed kit) (if (= :I (:state h)) 0.7 1.0))
+  (let [speed   (* (:speed kit) (if (= :I (:state h)) 0.7 1.0) (if (:march h) march-speed 1.0))
         desired (scale (unit (wants s h kit seen)) speed)
         vel     (add (scale (:vel h) 0.75) (scale desired 0.25))
         [x y]   (:pos h)
@@ -1052,9 +1060,12 @@
                                         (str (:name h) " (" (:faction h) ")")))))
 
                      (and (:exit h) (not (end-open? s (:exit h) (:faction h))))
-                     (assoc-in s [:hosts (:id h)] (dissoc h :exit :raid))
+                     (assoc-in s [:hosts (:id h)] (dissoc h :exit :raid :march))
 
-                     (and (:exit h) (< (dist (:pos h) (end-spot s (:exit h) (:faction h))) gate-radius))
+                     ;; A marching squad crowds the gate, so it goes
+                     ;; through from a little further out.
+                     (and (:exit h) (< (dist (:pos h) (end-spot s (:exit h) (:faction h)))
+                                       (if (:march h) (* 2.5 gate-radius) gate-radius)))
                      (-> s
                          (update :hosts dissoc (:id h))
                          (update :departures (fnil conj []) h)
@@ -1194,15 +1205,23 @@
     s))
 
 (defn raid
-  "Robots `ids` of side `faction` in `s` go through their side's own gate
-  to rival world `to` and hunt there when they come out. -> [s how many
-  went], or [s 0 why not]: \"gate\" (no open gate of yours there)."
+  "Robots `ids` of side `faction` in `s` march through their side's own
+  gate to rival world `to` and hunt there when they come out. With `to`
+  their own planet, on a world that isn't theirs, they march back home
+  through the far end of their gate instead: a side's gates go both ways
+  for it. -> [s how many went], or [s 0 why not]: \"gate\" (no open
+  gate of yours there)."
   [s ids faction to]
-  (let [to (str to)]
-    (if (or (= to (str faction)) (not (end-open? s to faction)) (not (near-end? s faction)))
+  (let [to    (str to)
+        home? (= to (str faction))
+        ok?   (and (end-open? s to faction)
+                   (if home? (not (near-end? s faction)) (near-end? s faction)))]
+    (if-not ok?
       [s 0 "gate"]
       (let [ids (filter #(= faction (get-in s [:hosts % :faction])) ids)]
-        [(reduce (fn [s id] (update-in s [:hosts id] #(-> % (dissoc :order) (assoc :exit to :raid true))))
+        [(reduce (fn [s id] (update-in s [:hosts id] #(-> % (dissoc :order :raid)
+                                                          (assoc :exit to :march true)
+                                                          (cond-> (not home?) (assoc :raid true)))))
                  s ids)
          (count ids)]))))
 

@@ -84,7 +84,8 @@
                       "close), swarm (go to the spot with friends), hunt (go after enemies), retreat (fall back "
                       "to the spot, or where your side comes in on that world, keeping away from enemies; it "
                       "still fires at what comes in range), raid (walk to your side's own gate to the world "
-                      "named in to, go through, and hunt on the far side; you keep driving it there). x and "
+                      "named in to, go through, and hunt on the far side; you keep driving it there; with to your "
+                      "own planet, from another world, it marches home through your gate). x and "
                       "y: the spot (0-1; default where it is). target: an enemy robot's id to go after (from "
                       "`pilot_look`). fire: false to hold fire. to: with raid, the world to raid; "
                       "`pilot_look` lists your side's open gates (yours: true).")
@@ -240,7 +241,7 @@
         {:keys [range]} (battle/kit-of h)]
     (cond
       (:exit h)
-      (str (if (:raid h) "raiding: walking" "walking") " to its side's gate to " (:exit h) ", "
+      (str (cond (:raid h) "raiding: marching" (:march h) "marching" :else "walking") " to its side's gate to " (:exit h) ", "
            (r3 (dist p (battle/end-spot s (:exit h) (:faction h)))) " away")
       (and foe (< fd (* 1.5 range)) (not (false? (:fire o))) (not= :retreat (:mode o)))
       (str "fighting " (:name foe) " (" (:id foe) "), " (r3 fd) " away")
@@ -645,9 +646,12 @@
                 (world/touch-pilot! w id (:sub player))
                 (if (pos? n)
                   {:data {:ok true
-                          :note (str (:name h) " is off to your side's gate to " to "; it goes through and "
-                                     "hunts there, and you keep driving it. `pilot_wait` tells you when it "
-                                     "comes out.")
+                          :note (if (= (str to) (str side))
+                                  (str (:name h) " is marching home through your side's gate; you keep driving "
+                                       "it. `pilot_wait` tells you when it comes out.")
+                                  (str (:name h) " is off to your side's gate to " to "; it goes through and "
+                                       "hunts there, and you keep driving it. `pilot_wait` tells you when it "
+                                       "comes out."))
                           :robot (robot-data (first (find-robot es id)) (get-in (world/state w) [:hosts id]))}}
                   (fail (str "your side has no open gate to " to " on " (first (find-robot es id))
                              "; `pilot_look` lists the gates (yours: true is your side's own)"))))))
