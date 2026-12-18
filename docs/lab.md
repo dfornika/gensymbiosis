@@ -51,7 +51,7 @@ The analysis is `gensymbiosis.life.lab` (`annotate`, `genome-map`, `gene-class`,
 server's side is `GET /api/lab/organisms`, `GET /api/lab/organism`, `POST
 /api/lab/sandbox` and `POST /api/lab/release` (token), and over MCP the
 `search` and `sandbox` tools, while `disassemble` now says what each gene is
-for. The Workbench tab, for the server's own definitions, is still there.
+for.
 
 **Tree** above the sample draws it as a family tree instead of a list:
 UPGMA on the Mash distances between genomes, the root on the left, each

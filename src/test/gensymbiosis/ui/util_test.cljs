@@ -10,9 +10,3 @@
     (is (= "hello" @seen))
     (testing "and leaves the input alone"
       (is (= "hello" (.-value target))))))
-
-(deftest parse-json-test
-  (is (= {:value nil} (util/parse-json "")))
-  (is (= {:value nil} (util/parse-json "  \n")))
-  (is (= {:value [{"input" 1 "output" 2}]} (util/parse-json "[{\"input\": 1, \"output\": 2}]")))
-  (is (string? (:error (util/parse-json "{nope")))))

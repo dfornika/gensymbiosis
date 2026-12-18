@@ -76,8 +76,8 @@ mirrored, filled from a random seeded by the genome's bytes, in their
 family's colours, with lights for their state; infected ones glitch) and
 viruses are small flickering packets.
 
-The workbench (definitions, starters, the habitat, the log) is the other
-tab.
+The page has no workbench tab any more: definitions, starters and the
+habitat are still there for agents, over the HTTP API and MCP.
 
 ## The link to the server
 

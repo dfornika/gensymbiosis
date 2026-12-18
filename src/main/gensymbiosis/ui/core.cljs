@@ -1,16 +1,15 @@
 (ns gensymbiosis.ui.core
-  "A small UI for watching and changing the genome while it runs."
+  "The page: canvas, galaxy, lab and monitor, with the token box."
   (:require [clojure.string :as str]
             [gensymbiosis.ui.api :as api]
             [gensymbiosis.ui.eva :as eva]
             [gensymbiosis.ui.galaxy :as galaxy]
-            [gensymbiosis.ui.habitat :as habitat]
             [gensymbiosis.ui.lab :as lab]
             [gensymbiosis.ui.mode :as mode]
             [gensymbiosis.ui.monitor :as monitor]
             [gensymbiosis.ui.page :as page]
             [gensymbiosis.ui.page.engine :as engine]
-            [gensymbiosis.ui.util :refer [pretty parse-json on-text]]
+            [gensymbiosis.ui.util :refer [on-text]]
             [uix.core :as uix :refer [defui $]]
             [uix.dom]))
 
@@ -22,66 +21,38 @@
              (.setItem js/localStorage token-key t)
              (set-token! t))]))
 
-;; ---------------------------------------------------------------------------
-;; Live genome: definitions plus the event log, kept current by long polling
-;; /api/changes. Changes made anywhere (this page, curl, Claude over MCP)
-;; show up within a moment.
-
-(defn use-genome []
-  (let [[defs set-defs!]           (uix/use-state {})
-        [events set-events!]       (uix/use-state [])
-        [seen-at-load set-seen!]   (uix/use-state nil)
-        [live? set-live!]          (uix/use-state false)]
+(defn use-live
+  "Whether the page can reach the server, kept current by long polling
+  /api/changes (which also answers at once whenever anything changes)."
+  []
+  (let [[live? set-live!] (uix/use-state false)]
     (uix/use-effect
      (fn []
-       (let [stopped? (atom false)
-             refresh-defs! (fn []
-                             (-> (api/defs)
-                                 (.then (fn [{:keys [body]}] (set-defs! (or body {}))))))
-             reload-all! (fn []
-                           (refresh-defs!)
-                           (-> (api/log)
-                               (.then (fn [{:keys [body]}]
-                                        (let [log (vec body)]
-                                          (set-events! log)
-                                          (set-seen! (fn [s] (or s (count log))))
-                                          (count log))))))]
+       (let [stopped? (atom false)]
          (letfn [(poll [after]
                    (when-not @stopped?
                      (-> (api/changes after 20)
                          (.then (fn [{:keys [status body]}]
                                   (if (not= 200 status)
                                     (throw (js/Error. (str "status " status)))
-                                    (let [{new-events :events next :next} body]
-                                      (set-live! true)
-                                      (cond
-                                        ;; The server restarted with a shorter log: start over.
-                                        (< next after)
-                                        (do (set-seen! 0)
-                                            (-> (reload-all!) (.then poll)))
-
-                                        (seq new-events)
-                                        (do (set-events! (fn [old] (into old new-events)))
-                                            (refresh-defs!)
-                                            (poll next))
-
-                                        :else (poll next))))))
+                                    (do (set-live! true)
+                                        ;; A restarted server's log is shorter, and its next
+                                        ;; is below ours, so following next is right both ways.
+                                        (poll (:next body))))))
                          (.catch (fn [_]
                                    (set-live! false)
-                                   (js/setTimeout #(-> (reload-all!) (.then poll)) 2000))))))]
-           (-> (reload-all!)
-               (.then poll)
-               (.catch (fn [_]
-                         (set-live! false)
-                         (js/setTimeout #(-> (reload-all!) (.then poll)) 2000)))))
+                                   (js/setTimeout #(poll 0) 2000))))))]
+           (poll 0))
          (fn [] (reset! stopped? true))))
      [])
-    {:defs defs :events events :seen-at-load (or seen-at-load 0) :live? live?}))
+    live?))
 
 ;; ---------------------------------------------------------------------------
 ;; Components
 
 (def view-key "gensymbiosis-view")
+
+(def views #{"canvas" "galaxy" "lab" "monitor"})
 
 (defn use-token-check
   "Asks the server whether it takes `token`, a moment after typing stops.
@@ -150,8 +121,7 @@
   ($ :header
      ($ :h1 "gensymbiosis")
      ($ :nav {:class "views" :role "tablist"}
-        (for [[v label] (cond-> [["canvas" "Canvas"] ["galaxy" "Galaxy"] ["lab" "Lab"] ["monitor" "Monitor"]]
-                          (not (mode/public?)) (conj ["workbench" "Workbench"]))]
+        (for [[v label] [["canvas" "Canvas"] ["galaxy" "Galaxy"] ["lab" "Lab"] ["monitor" "Monitor"]]]
           ($ :button {:key v :role "tab" :aria-selected (= v view)
                       :class (str "tab" (when (= v view) " selected"))
                       :on-click #(set-view! v)}
@@ -164,171 +134,10 @@
      (when-not (mode/public?)
        ($ token-box {:token token :set-token! set-token!}))))
 
-(defui def-list [{:keys [defs selected on-select]}]
-  ($ :section
-     ($ :h2 "Definitions")
-     (if (empty? defs)
-       ($ :p {:class "muted"} "None yet.")
-       ($ :ul {:class "plain defs"}
-          (for [[k {:keys [active versions]}] (sort-by key defs)
-                :let [n (name k)]]
-            ($ :li {:key n
-                    :class (when (= n selected) "selected")
-                    :on-click #(on-select n)}
-               ($ :span n)
-               ($ :span (str "v" active "/" (count versions)))))))
-     ;; With nothing selected, the editor on the right already is the
-     ;; new-definition form, so the button only shows when one is selected.
-     (when selected
-       ($ :div {:class "row"}
-          ($ :button {:class "quiet" :on-click #(on-select nil)} "New definition")))))
-
-(defui failures-table [{:keys [failures]}]
-  ($ :table
-     ($ :thead ($ :tr ($ :th "#") ($ :th "input") ($ :th "expected") ($ :th "got")))
-     ($ :tbody
-        (for [{:keys [index input expected actual error]} failures]
-          ($ :tr {:key index}
-             ($ :td index)
-             ($ :td ($ :code (pretty input)))
-             ($ :td ($ :code (pretty expected)))
-             ($ :td {:class "bad"} ($ :code (or error (pretty actual)))))))))
-
-(defui result-view [{:keys [status body]}]
-  (let [{:keys [error problems failures]} (when (map? body) body)]
-    (cond
-      (nil? status) nil
-
-      (< status 300)
-      ($ :pre {:class "ok"} (pretty body))
-
-      :else
-      ($ :div
-         ($ :p {:class "bad"} (str status ": " (or error (pretty body))))
-         (when (seq problems)
-           ($ :ul (for [p problems] ($ :li {:key p} ($ :code p)))))
-         (when (seq failures)
-           ($ failures-table {:failures failures}))))))
-
-(defui editor
-  "Define a new version. Prefilled from the active version when one is selected."
-  [{:keys [def-name active token]}]
-  (let [[n set-n!]               (uix/use-state (or def-name ""))
-        [source set-source!]     (uix/use-state (or (:source active) "(fn [{:keys [query-params body state]}]\n  body)"))
-        [examples set-examples!] (uix/use-state (if (seq (:examples active)) (pretty (:examples active)) ""))
-        [result set-result!]     (uix/use-state nil)
-        [busy? set-busy!]        (uix/use-state false)
-        {:keys [status body]}    result
-        parsed                   (parse-json examples)
-        submit!                  (fn []
-                                   (set-busy! true)
-                                   (-> (api/define! token n source (:value parsed))
-                                       (.then set-result!)
-                                       (.catch (fn [e] (set-result! {:status 0 :body {:error (.-message e)}})))
-                                       (.finally #(set-busy! false))))]
-    ($ :section
-       ($ :h2 (if def-name (str "New version of " def-name) "New definition"))
-       (when-not def-name
-         ($ :<>
-            ($ :label "Name")
-            ($ :input {:type "text" :value n :placeholder "word-count" :aria-label "Name"
-                       :on-change (on-text set-n!)})))
-       ($ :label "Source: one form that evaluates to (fn [input] ...)")
-       ($ :textarea {:value source :rows 8 :aria-label "Source" :on-change (on-text set-source!)})
-       ($ :label "Examples (JSON): [{\"input\": ..., \"output\": ...}]. The new version only goes live if all pass.")
-       ($ :textarea {:value examples :rows 4 :aria-label "Examples" :placeholder "[{\"input\": {\"body\": 2}, \"output\": 4}]"
-                     :on-change (on-text set-examples!)})
-       (when-let [e (:error parsed)] ($ :p {:class "bad"} (str "Examples aren't valid JSON: " e)))
-       ($ :div {:class "row"}
-          ($ :button {:disabled (or busy? (str/blank? n) (str/blank? token) (some? (:error parsed)))
-                      :on-click submit!}
-             (if busy? "Checking..." "Define"))
-          (when (str/blank? token) ($ :span {:class "muted"} "Enter the token above to make changes.")))
-       (if (and status (< status 300))
-         ($ :p {:class "ok"} (str (:name body) " version " (:version body) " is live."))
-         ($ result-view result)))))
-
-(defui caller [{:keys [def-name]}]
-  (let [[body set-body!]     (uix/use-state "")
-        [query set-query!]   (uix/use-state "")
-        [result set-result!] (uix/use-state nil)
-        parsed               (parse-json body)
-        call!                (fn []
-                               (-> (api/call! def-name (:value parsed) query)
-                                   (.then set-result!)
-                                   (.catch (fn [e] (set-result! {:status 0 :body {:error (.-message e)}})))))]
-    ($ :section
-       ($ :h2 (str "Call " def-name))
-       ($ :label "Body (JSON, sent with POST; leave blank to GET)")
-       ($ :textarea {:value body :rows 3 :aria-label "Call body" :on-change (on-text set-body!)})
-       ($ :label "Query string (GET only)")
-       ($ :input {:type "text" :value query :placeholder "name=Dan" :on-change (on-text set-query!)})
-       (when-let [e (:error parsed)] ($ :p {:class "bad"} (str "Body isn't valid JSON: " e)))
-       ($ :div {:class "row"}
-          ($ :button {:disabled (some? (:error parsed)) :on-click call!} "Call"))
-       ($ result-view result))))
-
-(defui versions-view [{:keys [def-name the-def token]}]
-  (let [{:keys [active versions]} the-def
-        [result set-result!] (uix/use-state nil)]
-    ($ :section
-       ($ :h2 (str def-name ": " (count versions) " versions"))
-       ($ :div {:class "row"}
-          ($ :button {:class "quiet"
-                      :disabled (or (<= active 1) (str/blank? token))
-                      :on-click #(-> (api/rollback! token def-name) (.then set-result!))}
-             (str "Roll back to v" (dec active))))
-       ($ result-view result)
-       (for [{:keys [version source author at examples]} (reverse versions)]
-         ($ :div {:key version :class "version"}
-            ($ :div
-               ($ :strong (str "v" version)) " "
-               (when (= version active) ($ :span {:class "badge active"} "active")) " "
-               ($ :span {:class "muted"} (str author " · " at)))
-            ($ :pre source)
-            (when (seq examples)
-              ($ :details
-                 ($ :summary {:class "muted"} (str (count examples) " examples"))
-                 ($ :pre (pretty examples)))))))))
-
-(defui event-log [{:keys [events seen-at-load]}]
-  ($ :section
-     ($ :h2 "Change log")
-     (if (empty? events)
-       ($ :p {:class "muted"} "No changes yet.")
-       ($ :ul {:class "plain log"}
-          (for [[i {:keys [event name version author at examples-passed]}]
-                (reverse (map-indexed vector events))]
-            ($ :li {:key i :class (when (>= i seen-at-load) "fresh")}
-               ($ :div ($ :strong (str event " " name " → v" version))
-                  (when examples-passed ($ :span {:class "ok"} (str " ✓ " examples-passed " examples"))))
-               ($ :div {:class "muted"} (str author " · " at))))))))
-
-(defui workbench [{:keys [defs events seen-at-load token]}]
-  (let [[selected set-selected!] (uix/use-state nil)
-        the-def                  (when selected (get defs (keyword selected)))
-        active                   (when the-def
-                                   (some #(when (= (:version %) (:active the-def)) %) (:versions the-def)))]
-    ($ :main
-       ($ :div
-          ($ def-list {:defs defs :selected selected :on-select set-selected!})
-          ($ habitat/starters-panel {:token token}))
-       ($ :div
-          ($ habitat/habitat-panel {:token token})
-          (when the-def
-            ($ :<>
-               ($ caller {:key (str "call-" selected) :def-name selected})
-               ($ versions-view {:def-name selected :the-def the-def :token token})))
-          ;; Keyed on the active version so it refills when the definition
-          ;; changes underneath (say, Claude defines a new version).
-          ($ editor {:key (str selected "@" (:active the-def))
-                     :def-name selected :active active :token token}))
-       ($ :div ($ event-log {:events events :seen-at-load seen-at-load})))))
-
 (defui app []
-  (let [{:keys [defs events seen-at-load live?]} (use-genome)
+  (let [live?                    (use-live)
         [token set-token!]       (use-token)
-        [view set-view-state!]   (uix/use-state #(or (.getItem js/localStorage view-key) "canvas"))
+        [view set-view-state!]   (uix/use-state #(or (views (.getItem js/localStorage view-key)) "canvas"))
         set-view!                (uix/use-callback (fn [v]
                                                      (.setItem js/localStorage view-key v)
                                                      (set-view-state! v))
@@ -344,8 +153,7 @@
      [set-view!])
     ($ :<>
        ($ header-bar {:live? live? :token token :set-token! set-token! :view view :set-view! set-view!})
-       (case (if (and (mode/public?) (= view "workbench")) "canvas" view)
-         "workbench" ($ workbench {:defs defs :events events :seen-at-load seen-at-load :token token})
+       (case view
          "galaxy"    ($ eva/frame-always ($ galaxy/galaxy-view {:go-canvas! #(set-view! "canvas")}))
          "lab"       ($ eva/frame ($ lab/lab-view {:token token}))
          "monitor"   ($ eva/frame ($ monitor/monitor-view {:token token}))

@@ -178,13 +178,11 @@ try {
   }
   check(await page.evaluate(() => gensymbiosis.ui.page.stage.debug().dust) === 70, 'a click on the canvas stirs the dust and adds none');
 
-  await page.getByRole('tab', { name: 'Workbench' }).click();
+  check((await page.getByRole('tab', { name: 'Workbench' }).count()) === 0, 'there is no Workbench tab');
+  await page.getByText('● live').waitFor({ timeout: 30000 });
+  check(true, 'the header says the page is live');
 
-  // Type like a person, one key at a time, and read the box back.
-  const name = page.getByLabel('Name');
-  await name.pressSequentially('shout');
-  check((await name.inputValue()) === 'shout', 'typing into the name box sticks');
-
+  // The token box is in the header, so check it from the canvas.
   const tokenBox = page.getByLabel('Token', { exact: true });
   const tokenStatus = page.getByRole('status', { name: 'Token status' });
   await tokenBox.pressSequentially('not-the-token');
@@ -192,6 +190,7 @@ try {
   check(true, 'a wrong token shows as not accepted');
   await tokenBox.fill('');
   await tokenBox.pressSequentially(token);
+  check((await tokenBox.inputValue()) === token, 'typing into the token box sticks');
   await tokenStatus.getByText(/^✓ accepted$/).waitFor({ timeout: 10000 });
   check(true, 'the right token shows as accepted');
   check((await tokenBox.getAttribute('type')) === 'password', 'the token is hidden at first');
@@ -200,43 +199,6 @@ try {
         'Show displays the token as plain text');
   await page.getByRole('button', { name: 'Hide token' }).click();
   check((await tokenBox.getAttribute('type')) === 'password', 'and Hide hides it again');
-  await page.getByLabel('Source').fill('(fn [{:keys [body]}] (clojure.string/upper-case body))');
-  await page.getByLabel('Examples').fill('[{"input": {"body": "hi"}, "output": "HI"}]');
-  await page.getByRole('button', { name: 'Define' }).click();
-  await page.getByText('shout version 1 is live.').waitFor({ timeout: 15000 });
-  check(true, 'Define puts version 1 live');
-
-  // The live log and the list pick it up without a reload.
-  await page.locator('.log li', { hasText: 'define shout' }).waitFor({ timeout: 30000 });
-  check(true, 'the change log shows the new definition');
-
-  await page.locator('.defs li', { hasText: 'shout' }).click();
-  await page.getByLabel('Call body').fill('"quiet please"');
-  await page.getByRole('button', { name: 'Call' }).click();
-  await page.locator('pre.ok', { hasText: 'QUIET PLEASE' }).waitFor({ timeout: 15000 });
-  check(true, 'calling the definition returns its result');
-
-  await page.getByRole('button', { name: 'New definition' }).click();
-  await page.getByLabel('Name').waitFor({ timeout: 5000 });
-  check(true, '"New definition" switches back to an empty form');
-
-  // Starters and the habitat: the view comes over the WebSocket, clicks go back.
-  await page.getByRole('button', { name: 'Load Counter' }).click();
-  await page.getByText('Loaded counter.').waitFor({ timeout: 15000 });
-  const stage = page.locator('.habitat .stage');
-  await stage.getByRole('button', { name: '+' }).waitFor({ timeout: 15000 });
-  check(true, 'the counter starter loads and its view arrives over the WebSocket');
-  await page.getByText('connected: click away').waitFor({ timeout: 15000 });
-  await stage.getByRole('button', { name: '+' }).click();
-  await stage.getByRole('button', { name: '+' }).click();
-  await stage.getByText('2', { exact: true }).waitFor({ timeout: 15000 });
-  check(true, 'clicks in the view go back to habitat-step and the new world comes back');
-
-  await page.getByRole('button', { name: 'Load Game of Life' }).click();
-  await stage.getByText(/generation 0/).waitFor({ timeout: 15000 });
-  await stage.getByRole('button', { name: 'Play' }).click();
-  await stage.getByText(/generation [1-9]/).waitFor({ timeout: 15000 });
-  check(true, 'the Game of Life starter runs on its own heartbeat');
 
   // Code both ways. With the token, the canvas page links to the server; a
   // second browser, with no token, watches.

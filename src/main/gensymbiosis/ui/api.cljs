@@ -20,38 +20,14 @@
                                         (try (js->clj (js/JSON.parse text) :keywordize-keys true)
                                              (catch :default _ text)))})))))))))
 
-(defn defs [] (request "GET" "/api/defs"))
-
 (defn check-token
   "Does the server take `token` for changes? Resolves to a response whose
   body is {:accepted bool :changes bool}."
   [token]
   (request "GET" "/api/token" {:token token}))
 
-(defn log [] (request "GET" "/api/log"))
-
 (defn changes
   "Long poll: resolves when there are events after the first `after`, or
   after `wait` seconds."
   [after wait]
   (request "GET" (str "/api/changes?after=" after "&wait=" wait)))
-
-(defn define! [token def-name source examples]
-  (request "PUT" (str "/api/defs/" def-name)
-           {:token token
-            :body (cond-> {:source source} (some? examples) (assoc :examples examples))}))
-
-(defn rollback! [token def-name]
-  (request "POST" (str "/api/defs/" def-name "/rollback") {:token token}))
-
-(defn call!
-  "POST /x/{name} with `body` when given, else GET with `query-string`."
-  [def-name body query-string]
-  (if (some? body)
-    (request "POST" (str "/x/" def-name) {:body body})
-    (request "GET" (str "/x/" def-name (when (seq query-string) (str "?" query-string))))))
-
-(defn starters [] (request "GET" "/api/starters"))
-
-(defn load-starter! [token starter-name]
-  (request "POST" (str "/api/starters/" starter-name "/load") {:token token}))
