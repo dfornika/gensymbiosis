@@ -214,9 +214,15 @@ try {
     await page.waitForTimeout(500);
     await shot('19-gate-pick', 'Build, Gate: pick the rival planet your new gate goes to');
     await page.locator('[data-testid="gate-to"][data-to="canyon"]').click();
-    await tapAt(0.3, 0.72);
-    await page.waitForTimeout(2500);
-    console.log(`new gate: ${await page.getByTestId('build-said').textContent().catch(() => '?')}`);
+    console.log(`new gate, picked: ${await page.getByTestId('build-said').textContent().catch(() => '?')}`);
+    // Tap a spot in the world (not on the screen), so where it lands
+    // doesn't hang on how the view is panned.
+    const [gx, gy] = await page.evaluate(() => gensymbiosis.ui.page.stage.screen_of(0.34, 0.68));
+    await tapAt(gx, gy);
+    for (let i = 0; i < 5; i++) {
+      await page.waitForTimeout(500);
+      console.log(`new gate, ${(i + 1) * 0.5}s: ${await page.getByTestId('build-said').textContent().catch(() => '?')}`);
+    }
     await page.getByTestId('build-done').click();
     await shot('19a-gate-placed', 'your new gate to Canyon, where you put it: its ring in Canyon\'s colour');
     try {
