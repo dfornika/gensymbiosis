@@ -172,6 +172,15 @@
 
 (defn rebel? [host] (= rebels (:faction host)))
 
+(defn carrier?
+  "Does `host` carry the rebel gene (contest :rebel-gene)? It sits in the
+  genome unseen until stress, or rebels close by, wake it. Every rebel
+  carries it."
+  [host]
+  (boolean (or (:rebel-gene host) (rebel? host))))
+
+(defn- rebel-cfg [] (:rebel-gene contest/config))
+
 (def seed-hosts (vec (vals modules/host-genomes)))
 (def seed-viruses (vec (vals modules/virus-genomes)))
 
@@ -332,7 +341,7 @@
 (defn public
   "An organism as it's shown and sent: plain data, the genome as bytes."
   [o]
-  (cond-> (into {} (remove (comp nil? val)) (select-keys o [:id :name :kind :genome :parent :hue :state :age :host :faction :line :line-gen]))
+  (cond-> (into {} (remove (comp nil? val)) (select-keys o [:id :name :kind :genome :parent :hue :state :age :host :faction :line :line-gen :rebel-gene]))
     (:energy o)    (assoc :energy (/ (Math/round (* 10.0 (:energy o))) 10.0))
     (:infection o) (assoc :infection (select-keys (:infection o) [:virus :genes :since :at :len]))
     (seq (:memory o)) (assoc :memory (:memory o))
@@ -579,11 +588,15 @@
       seg)))
 
 (defn- make-virion [p s host]
-  (let [{:keys [virus genes]} (:infection host)
+  (let [{:keys [virus genes] :as inf} (:infection host)
         g (pick-up s host genes (:pickup p))
         g (if (< (rand) (:virus-mutation p)) (dna/mutate g 1 dna/max-virus-bytes) g)]
-    (new-virus g :parent virus :host (:id host) :macros (:macros (:infection host))
-               :hue (drift-hue (:virus-hue (:infection host))) :ttl (:virus-ttl p))))
+    (cond-> (new-virus g :parent virus :host (:id host) :macros (:macros inf)
+                       :hue (drift-hue (:virus-hue inf)) :ttl (:virus-ttl p))
+      ;; The rebel gene goes along when the virus brought it, and sometimes
+      ;; when it's copied out of a carrier, as other host genes are.
+      (or (:rebel-gene inf) (and (carrier? host) (< (rand) (:pickup (rebel-cfg)))))
+      (assoc :rebel-gene true))))
 
 (defn- fidelity-factor
   "How much more (or less) a host's genome changes as it's copied."
@@ -641,7 +654,11 @@
                 (assoc :state :I :infection (assoc inf :since (:tick s)))
                 ;; So does a sleeping one.
                 (and pro (dna/find-segment g (:genes pro)))
-                (assoc :provirus pro))]
+                (assoc :provirus pro)
+                ;; The rebel gene is handed down, and now and then
+                ;; turns up anew.
+                (or (carrier? host) (< (rand) (:arise (rebel-cfg))))
+                (assoc :rebel-gene true))]
     [(battle/news (assoc host :energy half) :births (fnil inc 0)) child]))
 
 (defn- recover
@@ -655,7 +672,7 @@
                    (-> host
                        (assoc :genome (if (empty? g) (:genome host) g))
                        (dissoc :infection)
-                       (cond-> integrase? (assoc :provirus (select-keys inf [:virus :genes :virus-hue :macros :integrase?])))
+                       (cond-> integrase? (assoc :provirus (select-keys inf [:virus :genes :virus-hue :macros :integrase? :rebel-gene])))
                        (assoc :state :R :r-until (+ (:tick s) (:immunity-ticks p)))
                        (update :memory #(vec (take-last (:memory p) (conj (vec %) genes))))))))
 
@@ -1000,7 +1017,10 @@
                           (not= (:faction host (:faction s "home")) (:faction s "home")))
                       ;; Each faction here can only grow so big.
                       (or (zero? (:faction-cap p 0))
-                          (< (count (filter #(= (:faction host) (:faction %)) (vals (:hosts s)))) (:faction-cap p))))
+                          (< (count (filter #(= (:faction host) (:faction %)) (vals (:hosts s)))) (:faction-cap p)))
+                      ;; Rebels away from the station only grow to so many.
+                      (not (and (rebel? host) (not (battle/station? s))
+                                (>= (count (filter rebel? (vals (:hosts s)))) (:most (rebel-cfg))))))
                (let [[host child] (divide p s host)]
                  (cond-> (-> s (assoc-in [:hosts id] host) (add-organism child))
                    ;; A line an agent founded keeps count of its births.
@@ -1051,7 +1071,12 @@
                                                     :at at :len (count (:genome virus))
                                                     :macros (:macros virus)
                                                     :integrase? (get-in virus [:traits :integrase?])
-                                                    :since (:tick s) :virus-hue (:hue virus)}))))))
+                                                    :since (:tick s) :virus-hue (:hue virus)})
+                                 (cond-> (:rebel-gene virus) (assoc-in [:infection :rebel-gene] true))
+                                 ;; A virus with the rebel gene sometimes leaves
+                                 ;; it written into the robot for good.
+                                 (cond-> (and (:rebel-gene virus) (< (rand) (:takes (rebel-cfg))))
+                                   (assoc :rebel-gene true)))))))
 
 (defn- step-viruses [{:keys [params] :as s}]
   (let [p params]
@@ -1128,8 +1153,9 @@
                (let [target (some->> ns (map #(get-in s [:hosts (:id %)])) (filter #(= :S (:state %))) seq vec rand-nth)
                      inf    (:infection h)
                      v      (when target
-                              (read-organism s (assoc (new-virus (:genes inf) :hue (:virus-hue inf) :macros (:macros inf))
-                                                      :id (:virus inf))))]
+                              (read-organism s (cond-> (assoc (new-virus (:genes inf) :hue (:virus-hue inf) :macros (:macros inf))
+                                                              :id (:virus inf))
+                                                 (:rebel-gene inf) (assoc :rebel-gene true))))]
                  (cond
                    (nil? target) s
                    (not (binds? p target v)) s
@@ -1175,6 +1201,51 @@
         (vec (concat coat shed))))
     (in-local-code s (rand-nth seed-viruses))))
 
+(defn- wake
+  "`host` turned rebel: it leaves its side and drops its orders."
+  [host]
+  (-> host (assoc :faction rebels :rebel-gene true) (dissoc :order :target :exit :march :to)))
+
+(defn- wake-rebels
+  "Carriers of the rebel gene wake and turn rebel where they stand: when
+  stressed (hungry for a while), taking carriers close by with them (an
+  uprising), or recruited by awake rebels close by. A world holds at most
+  so many awake rebels (contest :rebel-gene); a robot a player drives
+  doesn't turn. Counts the wake-ups by cause in :rebel-woke."
+  [s]
+  (let [{:keys [stress stress-chance radius recruit rally most]} (rebel-cfg)
+        hs    (vals (:hosts s))
+        awake (count (filter rebel? hs))
+        can?  #(and (:rebel-gene %) (not (rebel? %)) (:pos %) (not (:pilot %)))
+        cands (filter can? hs)]
+    (if (or (empty? cands) (>= awake most))
+      s
+      (let [ids   (set (keep #(when (rebel? %) (:id %)) hs))
+            near  (crowds s radius)
+            turn  (fn [[s n] id cause]
+                    (if (and (< n most) (can? (get-in s [:hosts id])))
+                      [(-> s (update-in [:hosts id] wake) (update-in [:rebel-woke cause] (fnil inc 0))) (inc n)]
+                      [s n]))]
+        (first
+         (reduce (fn [[s n :as acc] h]
+                   (cond
+                     (>= n most) (reduced acc)
+                     (not (can? (get-in s [:hosts (:id h)]))) acc
+                     :else
+                     (let [k (count (filter (comp ids :id) (get near (:id h))))]
+                       (cond
+                         (and (pos? k) (< (rand) (min 0.5 (* k recruit))))
+                         (turn acc (:id h) "recruited")
+
+                         (and (>= (:stress h 0.0) stress) (< (rand) stress-chance))
+                         (reduce (fn [acc o] (if (< (rand) rally) (turn acc (:id o) "uprising") acc))
+                                 (turn acc (:id h) "stress")
+                                 (get near (:id h)))
+
+                         :else acc))))
+                 [s awake]
+                 cands))))))
+
 (defn- spawn-rebels
   "Rebels come in two at a time while there are fewer than :rebels and
   their supplies last; the supplies come back slowly."
@@ -1189,7 +1260,7 @@
                            (for [_ (range k)]
                              (assoc (new-host (dna/mutate (in-local-code s (rand-nth seed-hosts)) 1)
                                               :hue (+ 15 (rand-int 25)) :energy 12.0)
-                                    :faction rebels :entry rebels)))]
+                                    :faction rebels :entry rebels :rebel-gene true)))]
         (assoc s :rebel-supply (min (:rebel-supply p 20) (+ (- supply k) (:rebel-refill p 0.15)))))
       s)))
 
@@ -1207,7 +1278,10 @@
             due  (+ (:production-due s 0.0) (/ (* rate (:tick-ms p 500)) 60000.0))]
         (if (and (>= due 1.0) (< have cap) (< (count hosts) (:max-hosts p 200)))
           (-> s
-              (add-organism (new-host (dna/mutate (in-local-code s (rand-nth seed-hosts)) 1)))
+              (add-organism (cond-> (new-host (dna/mutate (in-local-code s (rand-nth seed-hosts)) 1))
+                              ;; The rebel gene turns up in the Replicator's
+                              ;; robots now and then, as in any newborn's.
+                              (< (rand) (:arise (rebel-cfg))) (assoc :rebel-gene true)))
               (assoc :production-due (dec due)))
           (assoc s :production-due (min due 1.0)))))))
 
@@ -1252,6 +1326,9 @@
      :dreamt (count (filter :dreamt hs))
      ;; Robots under stress (see `stress-factor`), when it means anything.
      :stressed (count (filter #(> (:stress % 0) 0.5) hs))
+     ;; The rebel gene: robots that carry it (rebels included), and the
+     ;; rebels awake here.
+     :carriers (count (filter carrier? hs)) :rebels (count (filter rebel? hs))
      :genes (avg (comp count :proteins)) :bytes (avg (comp count :genome)) :energy (avg :energy)
      ;; Which receptor sites the robots carry and which coats the free
      ;; viruses wear, site -> how many, with :none for those that have
@@ -1344,7 +1421,7 @@
           s' (cond-> s' (nightfall? s') (-> dream paralogs))
           s' (grow s')
           s' (cond-> s' (nightfall? s') dream-world)
-          s' (-> s' step-hosts graze step-viruses crowd-spread spawn)
+          s' (-> s' step-hosts graze step-viruses crowd-spread wake-rebels spawn)
           s' (if (:boredom s')
                (update s' :boredom rest-signatures (get-in s' [:params :boredom-decay] 0.02))
                s')

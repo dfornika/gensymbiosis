@@ -104,6 +104,14 @@ try {
     await evalCode('(do (in-env! "marsh") (knock-down-replicator!) (in-env! "home"))');
     await page.waitForTimeout(2500);
     await shot('18d-replicator-down', 'its Replicator shot down: rebuilding, no robots made meanwhile');
+    try {
+      // The rebel gene: write it into some of Marsh's robots, as viruses
+      // would, and wake a few: they turn vibrant red and fight where they
+      // stand. The Monitor's marsh card and the Lab show the carriers.
+      await evalCode('(do (in-env! "marsh") [(seed-rebel-gene! 0.35) (wake-rebels! 5) (in-env! "home")])');
+      await page.waitForTimeout(3000);
+      await shot('20-rebels-marsh', 'Marsh with five of its robots woken as rebels (vibrant red), fighting where they stand');
+    } catch (e) { console.log(`rebel shots failed: ${e.message.split('\n')[0]}`); }
     await evalCode('(hold-deck! nil)');
   } catch (e) {
     console.log(`deck shots: ${e.message}`);

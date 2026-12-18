@@ -45,14 +45,29 @@
                  with, charges and moves its gates with); rate: the most
                  its home planet's robots put into it a second, from what
                  they'd have spent dividing when the side can't grow any
-                 bigger there (the flywheel adds on top)."
+                 bigger there (the flywheel adds on top).
+    :rebel-gene  a hidden gene that can turn any robot rebel
+                 (gensymbiosis.world). arise: the chance a newborn gets it
+                 anew; pickup: the chance a virion copied out of a carrier
+                 takes it along; takes: the chance an infection with such a
+                 virus writes it into the robot for good; stress: how
+                 stressed (0-1, from going hungry) a carrier must be before
+                 it may wake; stress-chance: the chance each tick (half a
+                 second) that a stressed carrier wakes; rally: the chance
+                 each carrier close by wakes with it (an uprising); radius: how close,
+                 in heights, awake rebels must be to recruit; recruit: the
+                 chance each tick, for each awake rebel that close, that a
+                 carrier joins them; most: the most awake rebels a world
+                 holds before no more wake (or divide) there."
   {:replicator {:hp 1500.0 :radius 0.045 :down-s 180}
    :deck       {:room :command :take-s 45 :least 3}
    :board      {:zone "America/Vancouver"}
    :holder     {:resistance 0.25}
    :crowd      {:radius 0.05 :free 3 :per 0.004 :most 0.06 :deck 2.0}
    :raid       {:meal 20.0 :spread 0.04}
-   :store      {:cap 250.0 :rate 0.4}})
+   :store      {:cap 250.0 :rate 0.4}
+   :rebel-gene {:arise 0.01 :pickup 0.3 :takes 0.5 :stress 0.6 :stress-chance 0.003
+                :rally 0.5 :radius 0.06 :recruit 0.03 :most 12}})
 
 ;; ---------------------------------------------------------------------------
 ;; The Command Deck

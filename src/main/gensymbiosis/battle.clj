@@ -36,8 +36,8 @@
   again. Each planet starts with one gate, to the station; a side builds
   any others (`build-gate`) and can move both their ends (`move-gate`).
   Where a side has players (:claimed), its near ends use up power to
-  stay open (`gate-drain`); the side keeps them going with its robots'
-  energy (`power-gate`). A far end on someone else's world is a threat
+  stay open (`gate-drain`); the side keeps them going from its store
+  (`power-gate`). A far end on someone else's world is a threat
   there: the world's side can shoot it down and wall it in. A built gate
   that runs out of power, or that enemies shoot down at either end, is
   gone (`lose-gate`): the planet's own gate to the station only shuts,
@@ -445,8 +445,10 @@
       ;; of the nearest other faction here. Hunters always do.
       (and (or free? (= mode :hunt)) armed? (not (:exit h)) (or (nil? enemy) (>= enemy-d sense)))
       (add (if-let [front (nearest-front s h)] (scale (toward s p front) (if free? 0.7 1.4)) [0.0 0.0]))
-      ;; Invaders with nobody to fight push on toward the middle.
+      ;; Invaders with nobody to fight push on toward the middle. Rebels
+      ;; who woke on a planet fight where they stand instead.
       (and free? (not= (:faction h) (:faction s "home")) (not (:exit h))
+           (or (station? s) (not= "rebels" (:faction h)))
            (or (nil? enemy) (>= enemy-d sense)))
       (add (scale (toward s p (goal-spot s)) 0.4))
       ;; The spot it was sent to.

@@ -280,6 +280,7 @@
                ($ thumb {:organism o :size 2})
                ($ :span {:class "lab-id"} id)
                (when (names/robot? o) ($ :span {:class "lab-name"} (names/display-name o)))
+               (when (:rebel-gene o) ($ :span {:class "lab-rebel-tag" :title "Carries the rebel gene"} "rebel gene"))
                ($ :span {:class "muted"} (str (name kind) (when state (str " " (name state)))
                                               " · " (count genome) "b"))
                (when d ($ :span {:class "lab-dist" :title "Mash distance from the genome on the bench"}
@@ -544,6 +545,12 @@
                (when (and ok? (eva/eva? look))
                  ($ eva/ribosome-scope {:genome genome :macros my-macros :code code :organism selected :notes notes :head head
                                         :go! (fn [i] (stop-reading!) (set-head! i))}))
+               (when (and ok? (:rebel-gene selected) (not edited?))
+                 ($ :p {:class "lab-rebel" :data-testid "rebel-gene-note"}
+                    ($ :strong "Rebel gene. ")
+                    (if (= "rebels" (:faction selected))
+                      "Awake: this robot has turned rebel and fights every side."
+                      "Asleep in this genome: the robot looks like any other, until hunger or rebels close by wake it. Viruses copied out of it can carry it on.")))
                (when ok? ($ genome-ui/genome-map {:genome genome :macros my-macros :code code
                                                    :head (when head (get notes head))}))
                (when ok? ($ annotation {:genome genome :macros my-macros :code code :virus? (= "virus" bench-kind)})))))
