@@ -418,3 +418,32 @@ main.monitor { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
 .eu-chart-status li[data-tone=pink] { --c: #ff6fd8; }
 .eu-bc [data-tone=pink] { --top: #ff6fd8; --low: #7a1a62; }
 .eu-mtr[data-tone=pink], .eu-mtr [data-tone=pink] { --mtr-c: #ff6fd8; }
+
+/* Phones: everything fits 390 wide with no sideways scroll of the page,
+   and what a thumb taps is at least 2.2rem tall. */
+@media (max-width: 1100px) {
+  main.lab, main.monitor { grid-template-columns: minmax(0, 1fr); }
+  main.lab > *, main.monitor > * { min-width: 0; }
+  .lab-tree { max-width: 100%; height: auto; }
+}
+@media (max-width: 700px) {
+  main { padding: .5rem; gap: .5rem; }
+  .lab .row, .monitor .row { flex-wrap: wrap; }
+  .lab table, .monitor table:not(.ledger) { display: block; overflow-x: auto; }
+  .monitor label.inline { white-space: normal; }
+  /* The canvas toolbar stays one row and scrolls sideways if it must. */
+  .page-toolbar { right: .6rem; overflow-x: auto; scrollbar-width: none; }
+  .page-toolbar::-webkit-scrollbar { display: none; }
+  .page-toolbar > * { flex: none; white-space: nowrap; }
+  .page-toolbar button.quiet { min-height: 2.2rem; }
+  .deck-chip, .env-panel, .profile-card { top: 3.4rem; }
+  /* Cards stop above the orders bar and the world buttons. */
+  .env-panel, .profile-card { max-height: calc(100% - 10.2rem); }
+  .profile-close { min-width: 2.2rem; min-height: 2.2rem; }
+  .profile-card button.small, .env-panel button.small { min-height: 2rem; padding: .2rem .6rem; }
+  .profile-mecha svg { max-width: 100%; height: auto; }
+}
+@media (max-width: 520px) {
+  header h1 { display: none; }
+  header .tab { padding: .45rem .6rem; min-height: 2.2rem; }
+}
