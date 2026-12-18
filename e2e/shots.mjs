@@ -799,6 +799,9 @@ try {
     console.log(`phone zoom: ${before} before the pinch, ${pinched} after`);
     await phone.waitForTimeout(500);
     await snap('13b-phone-pinched', `a phone after pinching out (zoom ${before} to ${pinched}) and dragging left`);
+    // A tap in the pan or pinch can open a robot's card; close it so the
+    // close-ups show the battlefield.
+    if (await phone.getByTestId('profile').isVisible()) await phone.getByTestId('profile').getByLabel('Close').click();
     try {
       // Zoomed in on the Replicator: robot outlines and its health ring,
       // with no stray diagonal lines (NaN corners) through them.
@@ -840,6 +843,58 @@ try {
     await card.waitFor({ timeout: 2000 });
     await phone.waitForTimeout(600);
     await snap('13c-phone-profile', "a phone: a robot's profile card");
+    // What runs off the side of a 390-wide screen, and buttons too small
+    // for a thumb, on each screen.
+    const fit = (name) => phone.evaluate((name) => {
+      const w = document.documentElement.clientWidth;
+      const clips = (el) => { const o = getComputedStyle(el).overflowX; return o !== 'visible'; };
+      const off = (el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.right <= w + 1) return false;
+        for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+          if (clips(a) && a.getBoundingClientRect().right <= w + 1) return false;
+        }
+        return true;
+      };
+      const all = [...document.querySelectorAll('body *')].filter(off);
+      const outer = all.filter((el) => !all.includes(el.parentElement));
+      const label = (el) => `${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).join('.') : ''} (${Math.round(el.getBoundingClientRect().right)})`;
+      const small = [...document.querySelectorAll('button, [role=tab], select, a.button')].filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.height < 32 && r.bottom > 0 && r.top < innerHeight;
+      });
+      return `${name}: page ${document.documentElement.scrollWidth} wide; off the side: ${outer.slice(0, 8).map(label).join(', ') || 'nothing'}; `
+        + `${small.length} small buttons in view${small.length ? ' (' + small.slice(0, 6).map((el) => `${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 16)} ${Math.round(el.getBoundingClientRect().height)}px`).join(', ') + ')' : ''}`;
+    }, name);
+    console.log(`phone fit - ${await fit('canvas with a robot card')}`);
+    try {
+      await phone.getByTestId('profile-study').click();
+      await phone.locator('main.lab').waitFor({ timeout: 10000 });
+      await phone.waitForTimeout(1500);
+      console.log(`phone fit - ${await fit('lab')}`);
+      await snap('13g-phone-lab', 'a phone: the Lab with that robot on the bench');
+      await phone.locator('.eva-scope, .genome-map').first().scrollIntoViewIfNeeded().catch(() => {});
+      await phone.waitForTimeout(500);
+      await snap('13h-phone-lab-scope', 'a phone: the Lab, further down');
+      await phone.getByRole('tab', { name: 'Monitor' }).click();
+      await phone.locator('main.monitor').waitFor({ timeout: 10000 });
+      await phone.waitForTimeout(1500);
+      console.log(`phone fit - ${await fit('monitor')}`);
+      await snap('13i-phone-monitor', 'a phone: the Monitor');
+      await phone.evaluate(() => { const m = document.querySelector('main.monitor'); m.closest('main, #app').scrollTop = 900; window.scrollTo(0, 900); });
+      await phone.waitForTimeout(500);
+      await snap('13j-phone-monitor-down', 'a phone: the Monitor, further down');
+      await phone.getByRole('tab', { name: 'Galaxy' }).click();
+      await phone.waitForTimeout(2500);
+      console.log(`phone fit - ${await fit('galaxy')}`);
+      await snap('13k-phone-galaxy', 'a phone: the Galaxy');
+      await phone.getByRole('tab', { name: 'Canvas' }).click();
+      await phone.waitForTimeout(1500);
+      console.log(`phone fit - ${await fit('canvas')}`);
+      await snap('13l-phone-canvas-toolbar', 'a phone: the canvas toolbar and orders');
+    } catch (e) {
+      console.log(`phone screens failed: ${e.message.split('\n')[0]}`);
+    }
     await ctx.close();
   } catch (e) {
     console.log(`phone shots failed: ${e.message.split('\n')[0]}`);
