@@ -98,7 +98,7 @@
    :max-virions    1     ; virions a host can make per tick
    :virus-ttl      30    ; ticks a free virus lasts
    :contact        0.05  ; chance per tick a free virus meets a host
-   :recovery       0.04  ; chance per tick an infected host recovers
+   :recovery       0.05  ; chance per tick an infected host recovers
    :reactivation   0.002 ; chance per tick a provirus wakes up by itself
    :immunity-ticks 60    ; how long a recovered host is immune to everything
    :memory         4     ; viruses a host remembers
@@ -180,7 +180,11 @@
   "How many points the Red Queen record keeps: types-every x this ticks."
   120)
 (def lineage-size 4000)
-(def dead-size 500)
+(def dead-size
+  "How many of the robots that died or left a world it remembers, and as
+  many viruses: kept apart, so a busy epidemic's expiring viruses don't
+  crowd out the robots."
+  500)
 (def max-pickup 16)
 
 ;; ---------------------------------------------------------------------------
@@ -188,8 +192,12 @@
 
 (defn- id-number [id] (some-> (re-matches #"[hv](\d+)" (str id)) second parse-long))
 
-(defn- next-id [s kind]
-  [(str (if (= kind :host) "h" "v") (:next s)) (update s :next inc)])
+(defn- next-id
+  "A new id for an organism of `kind` here, and `s` with the counter on.
+  Ids go up by :id-stride (1 unless several worlds share out the numbers:
+  see gensymbiosis.environments/separate-ids!)."
+  [s kind]
+  [(str (if (= kind :host) "h" "v") (:next s)) (update s :next + (:id-stride s 1))])
 
 (defn- drift-hue [hue] (mod (+ (or hue (rand-int 360)) (- (rand 16) 8)) 360.0))
 
@@ -296,8 +304,15 @@
                  ;; Newborns switch their timed genes on from birth, as a
                  ;; restored world would.
                  (= kind :host) (express-timers s))
+        ;; An id of this world's own that's past the counter (a world
+        ;; restored from its save) moves the counter on. A newcomer's id is
+        ;; another world's, so it doesn't: two worlds that moved their
+        ;; counters along with each other's newcomers would end up handing
+        ;; out the same ids.
+        n      (id-number id)
+        k      (:id-stride s 1)
         s      (cond-> s
-                 (and (id-number id) (>= (id-number id) (:next s))) (assoc :next (inc (id-number id))))]
+                 (and n (>= n (:next s)) (= (mod n k) (mod (:next s) k))) (assoc :next (+ n k)))]
     (-> s
         (assoc-in [(if (= kind :host) :hosts :viruses) id] o)
         (remember-birth o))))
@@ -726,7 +741,7 @@
                        (assoc :hosts {} :viruses {} :history [] :lineage {} :dead {} :dreams [] :quiet 0)
                        (assoc :params (merge p {:min-hosts 0 :spillover 1000000000 :night 0 :fantasies 0
                                                 :paralogs 0})))
-            add    (fn [[s ids] g] (let [s (add-organism s (new-host g))] [s (conj ids (str "h" (dec (:next s))))]))
+            add    (fn [[s ids] g] [(add-organism s (new-host g)) (conj ids (str "h" (:next s)))])
             [s0 rids] (reduce add [s0 []] (map :genome real))
             [s0 fids] (reduce add [s0 []] fans)
             s1     (nth (iterate step s0) (:dream-ticks p 60))
@@ -736,8 +751,8 @@
             out?   (and best (pos? score) (>= score bar))
             note   {:fantasies n :best (Math/round (double score)) :bar (Math/round (double bar)) :out out?}
             [s note] (if out?
-                       (let [s (add-organism s (assoc (new-host best) :dreamt night))]
-                         [s (assoc note :walked-out (str "h" (dec (:next s))))])
+                       [(add-organism s (assoc (new-host best) :dreamt night))
+                        (assoc note :walked-out (str "h" (:next s)))]
                        [s note])]
         (update s :dreams #(vec (take-last 20 (conj (or % []) (assoc note :night night :tick (:tick s))))))))))
 
@@ -929,9 +944,17 @@
 (defn- infect [s virus host]
   (let [g     (:genome host)
         p     (:params s)
-        arms  (when (and (pos? (:knockout p 0)) (< (rand) (:knockout p))) (seq (weapon-sites s g)))
-        sites (dna/boundaries g (macros s))
-        at    (if arms (rand-nth (vec arms)) (rand-nth sites))]
+        ;; A virus writes itself in where the ribosome reads, as real
+        ;; retroviruses favour genes in use: never past a halt that jams
+        ;; it. Before this, robots could hide their genomes' tails behind
+        ;; a halt, viruses written in there never copied, and outbreaks
+        ;; died out for good.
+        limit (binding [dna/*code* (code s)] (dna/read-limit g (macros s)))
+        read? #(<= % limit)
+        arms  (when (and (pos? (:knockout p 0)) (< (rand) (:knockout p)))
+                (seq (filter read? (weapon-sites s g))))
+        sites (or (seq (filter read? (binding [dna/*code* (code s)] (dna/boundaries g (macros s))))) [0])
+        at    (if arms (rand-nth (vec arms)) (rand-nth (vec sites)))]
     (assoc-in s [:hosts (:id host)]
               (read-organism s
                              (-> host
@@ -1104,7 +1127,7 @@
 (defn- bury
   "Remember `o`, which left the world at this tick, for `cause` (a short
   phrase), so it can still be looked up and its line traced. Keeps the
-  most recent `dead-size`."
+  most recent `dead-size` robots, and as many viruses."
   [s o cause & {:as more}]
   (let [s (assoc-in s [:dead (:id o)] (merge (public o) {:died (:tick s) :cause cause} more))
         ;; A driven robot is also remembered for its driver, so their
@@ -1114,8 +1137,9 @@
                        #(vec (take-last lost-size (conj (or % []) {:id (:id o) :name (:name o) :died (:tick s)
                                                                    :cause cause}))))
             s)]
-    (if (> (count (:dead s)) (+ dead-size 50))
-      (update s :dead #(into {} (take-last dead-size (sort-by (comp :died val) %))))
+    (if (> (count (:dead s)) (+ (* 2 dead-size) 50))
+      (update s :dead (fn [d] (into {} (mapcat #(take-last dead-size (sort-by (comp :died val) %)))
+                                    (vals (group-by (comp #(= :host %) :kind val) d)))))
       s)))
 
 (defn- record-deaths
@@ -1194,9 +1218,11 @@
   Ids count up from `next` (default 1)."
   ([] (seeded default-params))
   ([params] (seeded params 1))
-  ([params next]
-   (let [s {:tick 0 :next next :hosts {} :viruses {} :history [] :lineage {} :dead {} :quiet 0
-            :params params :macros dna/default-macros}
+  ([params next] (seeded params next 1))
+  ([params next stride]
+   (let [s (cond-> {:tick 0 :next next :hosts {} :viruses {} :history [] :lineage {} :dead {} :quiet 0
+                    :params params :macros dna/default-macros}
+             (not= 1 stride) (assoc :id-stride stride))
          t (dna/recoding {} (code s))
          s (reduce add-organism s (for [g seed-hosts _ (range 8)] (new-host (dna/mutate (dna/recode t g) 0.3))))]
      (reduce add-organism s (for [[k g] modules/virus-genomes _ (range 3)]
@@ -1549,7 +1575,7 @@
   "Start the world over from the seeds, keeping the parameters (and the
   environment's food)."
   [w]
-  (swap! (:state w) (fn [s] (cond-> (merge (seeded (:params s) (:next s)) (select-keys s [:food :faction]))
+  (swap! (:state w) (fn [s] (cond-> (merge (seeded (:params s) (:next s) (:id-stride s 1)) (select-keys s [:food :faction]))
                               (:faction s) (update :hosts update-vals #(assoc % :faction (:faction s))))))
   (census w))
 
@@ -1906,7 +1932,7 @@
                     (recur (cond-> more (get-in s [:lineage p :parent]) (conj (get-in s [:lineage p :parent])))
                            (conj seen p)))
                   seen))]
-    (-> (select-keys s [:tick :next :params :quiet :macros :dreams :shed :builds :next-build])
+    (-> (select-keys s [:tick :next :id-stride :params :quiet :macros :dreams :shed :builds :next-build])
         ;; Pilots don't outlast a restart: their robots go back to their own ways.
         (assoc :hosts (update-vals (:hosts s) #(cond-> (dissoc % :proteins :traits :expressing :pilot)
                                                   (get-in % [:order :pilot?]) (dissoc :order)))

@@ -96,8 +96,14 @@
         :when (floor? t)]
     t))
 
+(defn- mag
+  "The size of `x`. (Math/abs on an untyped number is a slow reflective
+  call on the JVM, and these run on every step of the battle.)"
+  [x]
+  (if (neg? x) (- x) x))
+
 (defn- manhattan [[a b] [c d]]
-  (+ (Math/abs (- a c)) (Math/abs (- b d))))
+  (+ (mag (- a c)) (mag (- b d))))
 
 (defn path
   "A* over floor tiles from world position `from` to `to`: the tile
@@ -137,7 +143,7 @@
   "Can a robot see straight from a to b without a wall in between? (A
   point every half tile or so along the line.)"
   [[x1 y1] [x2 y2]]
-  (let [n (max 2 (long (* 2 (max (* cols (Math/abs (- x2 x1))) (* rows (Math/abs (- y2 y1)))))))]
+  (let [n (max 2 (long (* 2 (max (* cols (mag (- x2 x1))) (* rows (mag (- y2 y1)))))))]
     (every? (fn [i] (let [f (/ i (double n))]
                       (walkable? (+ x1 (* f (- x2 x1))) (+ y1 (* f (- y2 y1))))))
             (range 1 n))))

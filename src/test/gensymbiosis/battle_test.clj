@@ -408,6 +408,21 @@
         end (steps (-> s0 (assoc-in [:hosts "h1"] me) (assoc-in [:hosts "h2"] foe)) 60)]
     (is (> (first (get-in end [:hosts "h1" :pos])) 0.7) "it pulls back toward the spot")))
 
+(deftest a-pilots-retreat-falls-back-from-the-enemy
+  (let [s0  (assoc (world/seeded) :faction "marsh" :hosts {})
+        foe (assoc (with-parts (world/seeded) [:dish] "highlands" [0.22 0.5]) :id "h2" :order {:mode :hold :to [0.22 0.5]})
+        me  (assoc (with-parts (world/seeded) [:dish :arm] "marsh" [0.3 0.5]) :id "h1" :energy 30.0
+                   :pilot {:sub "s1" :name "Dan" :at 0})
+        s   (-> s0 (assoc-in [:hosts "h1"] me) (assoc-in [:hosts "h2"] foe))
+        [s why] (battle/pilot-order s "h1" "s1" {:mode :retreat})
+        gap (fn [s] (Math/abs (- (first (get-in s [:hosts "h1" :pos])) (first (get-in s [:hosts "h2" :pos])))))]
+    (is (nil? why))
+    (is (nil? (get-in s [:hosts "h1" :order :to])) "no spot: it falls back to where its side comes in")
+    (doseq [n [15 30]]
+      (is (> (gap (steps s n)) (+ (gap s) 0.02)) (str "further from the enemy after " n " steps")))
+    (is (< (Math/abs (- 0.5 (first (get-in (steps s 120) [:hosts "h1" :pos])))) 0.12)
+        "and ends up near the middle, where marsh robots come in")))
+
 (deftest a-robot-takes-its-parents-side-and-sometimes-defects
   (let [s    (-> (world/seeded) (assoc :faction "marsh") (assoc-in [:params :divide-at] 0)
                  (assoc-in [:params :max-age] 100000) (assoc-in [:params :min-hosts] 0)

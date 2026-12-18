@@ -84,7 +84,9 @@
     (run w 200)
     (let [dead (vals (:dead (world/state w)))]
       (is (seq dead) "organisms die, and are remembered")
-      (is (<= (count dead) (+ world/dead-size 50)))
+      (is (<= (count dead) (+ (* 2 world/dead-size) 50)))
+      (is (<= (count (filter #(= :host (:kind %)) dead)) (+ world/dead-size 50))
+          "as many robots, and as many viruses, kept apart")
       (is (every? (comp #{"old age" "starved" "infected a host" "expired" "stopped by an immune host"
                           "left for another world" "culled"} :cause) dead))
       (let [d (first dead)
@@ -477,3 +479,19 @@
           "the first gene is timed")
       (is (= (:id h) (:id c)) "and the card still comes")
       (is (= 2 (count (:genes c)))))))
+
+(deftest viruses-write-themselves-in-where-they-get-read
+  ;; A robot that jams its ribosome with a halt early on can't hide a
+  ;; virus in the unread tail: the virus goes in before the halt.
+  (let [w     (world/create)
+        s     (world/state w)
+        g     (dna/assemble '[(gene (part :wheel) (receptor 3)) start (part :arm) halt stop
+                              (gene (part :dish)) (gene (part :wheel)) (gene (part :wheel))])
+        host  (assoc (world/read-organism s (world/new-host g)) :id "h1" :state :S)
+        shed  (dna/assemble '[(gene (coat 3) (program (ld energy) (cmpi 1) (blt 2) (ldi 1) (st shed)))])
+        virus (assoc (world/new-virus shed) :id "v1")
+        s     (-> s (assoc-in [:params :knockout] 0) (assoc-in [:hosts "h1"] host) (assoc-in [:viruses "v1"] virus))]
+    (dotimes [_ 30]
+      (let [h (get-in (@#'world/infect s virus host) [:hosts "h1"])]
+        (is (<= (get-in h [:infection :at]) (dna/read-limit g)))
+        (is (some #(re-find #"shed" (pr-str %)) (get-in h [:traits :programs])))))))
