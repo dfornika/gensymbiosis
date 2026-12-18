@@ -83,7 +83,11 @@
          ($ :p {:class "galaxy-wait"} "BATTERY · a sample every ten seconds")
          ($ eva-ui/EvaBarChart
             (clj->js {:data rows :xKey "t" :series [{:key "battery" :label "Battery" :tone "mint"}]
-                      :axes true :height 110 :title (str "BATTERY · " (.toUpperCase (places/name-of side)))
+                      :axes true :height 110
+                      ;; Small numbers keep a decimal, so the axis doesn't
+                      ;; read 2, 2, 1, 1, 0.
+                      :formatY (fn [v] (if (< (js/Math.abs v) 10) (.toFixed v 1) (str (js/Math.round v))))
+                      :title (str "BATTERY · " (.toUpperCase (places/name-of side)))
                       :titleJp "蓄電" :description "your side's battery, the last three minutes"}))))))
 
 (defn- vibrate! [ms]

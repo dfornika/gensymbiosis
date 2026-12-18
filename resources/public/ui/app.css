@@ -371,7 +371,7 @@ main.monitor { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
                             border: 1px solid rgba(240,135,36,.35); }
 
 /* The flywheel: spin it to charge your side's battery. */
-.flywheel { position: absolute; z-index: 7; right: .5rem; bottom: 6.6rem; width: 15rem; max-width: calc(100% - 1rem);
+.flywheel { position: absolute; z-index: 7; right: .5rem; bottom: 6.6rem; width: 17.5rem; max-width: calc(100% - 1rem);
   background: rgba(8,6,16,.88); border: 1px solid #ff9a1f; border-radius: .4rem; padding: .5rem .6rem; color: #ffd9a0;
   font: 600 .8rem/1.3 "Share Tech Mono", ui-monospace, monospace; backdrop-filter: blur(4px); }
 .flywheel-head { display: flex; justify-content: space-between; align-items: center; letter-spacing: .12em; color: #ff9a1f; }
@@ -388,5 +388,5 @@ main.monitor { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
 .flywheel-wheel.cooling .fw-spoke, .flywheel-wheel.cooling .fw-weight { opacity: .4; }
 .flywheel-stats { display: flex; justify-content: space-between; gap: .4rem; }
 .flywheel-hint { margin: .3rem 0; color: #c8b890; font-weight: 400; font-size: .74rem; }
-.flywheel-chart { margin-top: .3rem; }
+.flywheel-chart { margin-top: .3rem; overflow: hidden; } /* EVA's charts are at least 240px wide */
 .flywheel .eva-root, .flywheel .eu-shell { min-height: 0; background: transparent; }
