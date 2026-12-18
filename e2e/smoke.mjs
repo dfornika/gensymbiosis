@@ -96,7 +96,7 @@ try {
     const picker = page.getByTestId('side-picker');
     await picker.waitFor({ timeout: 15000 });
     const sides = await picker.getByTestId('pick-side').evaluateAll((bs) => bs.map((b) => b.dataset.env));
-    check(sides.join(',') === 'marsh,highlands,dunes', `a new player is asked to pick a planet (${sides})`);
+    check(sides.join(',') === 'marsh,highlands,dunes,canyon', `a new player is asked to pick a planet (${sides})`);
     await picker.locator('[data-env="marsh"]').click();
     await picker.waitFor({ state: 'hidden', timeout: 5000 });
     await page.getByTestId('side-chip').getByText('You: Marsh').waitFor({ timeout: 10000 });
@@ -238,7 +238,7 @@ try {
   await page.getByTestId('open-galaxy').click();
   const envMap = (p) => p.getByRole('group', { name: 'Environments map' });
   await envMap(page).getByRole('button').nth(3).waitFor({ timeout: 15000 });
-  check((await envMap(page).getByRole('button').count()) === 4, 'its Galaxy button opens the Galaxy, with home and the three starters');
+  check((await envMap(page).getByRole('button').count()) === 5, 'its Galaxy button opens the Galaxy, with home and the four starters');
   check(await envMap(page).locator('[data-env="home"]').getAttribute('aria-pressed') === 'true', 'on the world the page shows');
   for (const chart of ['chart-robots', 'chart-energy', 'chart-gates', 'chart-infection']) {
     await page.getByTestId(chart).waitFor({ timeout: 5000 });

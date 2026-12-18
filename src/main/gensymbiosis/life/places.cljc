@@ -11,7 +11,8 @@
     :colour    its faction's colour on the canvas
     :backdrop  its floor (gensymbiosis.life.sprites/backdrop); places
                not listed here are open space
-    :gate      which gate spot leads to it from other worlds")
+    :gate      which gate spot leads to it from other worlds: on the
+               station, the planets' are its four corner rooms")
 
 (def planet-size
   "How big a planet's battlefield is, each way, in the units robots pace
@@ -27,7 +28,9 @@
    {:id "marsh"     :name "Marsh"     :colour 0x8cff5a :backdrop :ocean   :gate 0}
    {:id "highlands" :name "Highlands" :colour 0xc9a7ff :backdrop :ice     :gate 1}
    {:id "rebels"    :name "Rebels"    :colour 0xff7a2f                    :gate 5}
-   {:id "dunes"     :name "Dunes"     :colour 0xffd84a :backdrop :dunes   :gate 3}])
+   {:id "dunes"     :name "Dunes"     :colour 0xffd84a :backdrop :dunes   :gate 3}
+   ;; A placeholder name, until there's a better one.
+   {:id "canyon"    :name "Canyon"    :colour 0xff6fd8 :backdrop :canyon  :gate 4}])
 
 (def ids (mapv :id places))
 

@@ -158,14 +158,30 @@
 
 (defn food [tick]
   (range 8 28))
+"
+
+   "canyon"
+   ";; canyon: red rock in steps. Food is middling and comes in middling
+;; numbers; viruses linger in the shade but don't pass between hosts easily.
+;; (Canyon is a placeholder name.)
+(def about \"Red rock in steps: middling food; viruses that linger but spread slowly.\")
+
+(def params {:nutrients 220 :virus-ttl 30 :contact 0.05
+             :max-age 240 :min-hosts 16 :spawn-rate 2 :knockout 0.5 :faction-cap 40
+             :production 6 :defection 0.02})
+
+(defn food [tick]
+  (range 4 20))
 "))
 
 (def starter-links
   [[home "marsh" 0.2] ["marsh" home 0.2]
    [home "highlands" 0.15] ["highlands" home 0.15]
    [home "dunes" 0.15] ["dunes" home 0.15]
+   [home "canyon" 0.15] ["canyon" home 0.15]
    ;; Two planets that see each other, so not every raid goes by the station.
-   ["marsh" "dunes" 0.08] ["dunes" "marsh" 0.08]])
+   ["marsh" "dunes" 0.08] ["dunes" "marsh" 0.08]
+   ["highlands" "canyon" 0.08] ["canyon" "highlands" 0.08]])
 
 ;; ---------------------------------------------------------------------------
 ;; Evaluating an environment's namespace

@@ -40,7 +40,7 @@
 
 (def tones
   "EVA-UI has five chart tones; each side gets the nearest."
-  {"home" "blue" "marsh" "mint" "highlands" "grey" "rebels" "red" "dunes" "amber"})
+  {"home" "blue" "marsh" "mint" "highlands" "grey" "rebels" "red" "dunes" "amber" "canyon" "red"})
 
 (defn tone-of [id] (get tones (str id) "grey"))
 

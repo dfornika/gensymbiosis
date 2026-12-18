@@ -12,6 +12,14 @@ is the chart in the corner. A fresh server also has:
   four seasons of 50 seconds, and viruses that don't last.
 - **dunes:** hot and bright. Plenty of food in big numbers (8 to 27), but
   viruses mutate twice as much and immunity is short.
+- **canyon** (a placeholder name): red rock in steps. Middling food in
+  middling numbers (4 to 19); viruses linger but pass between hosts
+  less easily.
+
+Each planet's gate opens into its own corner of the station (marsh
+north-west, highlands north-east, canyon south-west, dunes south-east), and
+the Command Deck in the middle is left empty. A server restored from a save
+made before canyon existed gets it only after a reset.
 
 These are ids, which the server, the API and saved worlds use. The names
 players see come from one map, `places` in

@@ -307,6 +307,7 @@
    :ocean   [0x061a2e 0x0b2b4a 0x12406a 0x1f6a8a 0x2f8f5a 0x1f6a3e 0x14482b 0x4fb09a 0x0d3320]
    :ice     [0x0a0f1e 0x9bb7d4 0xb9d3ea 0xdcebf7 0x7f9fc0 0x5e7da3 0x3f5a80 0xffffff 0x2a3a5a]
    :dunes   [0x2a1408 0x5a2e12 0x8a4a1a 0xc0702a 0xe8a048 0xffd07a 0xfff0c0 0x3a1c0c 0xa0582a]
+   :canyon  [0x1a0810 0x3a1220 0x5e1e2a 0x8a2e30 0xb44a36 0xd8724a 0xf4a878 0x12050a 0x6a2a4e]
    :void    [0x020208 0x05050f 0x0a0a1a 0x8fa0ff 0xffffff 0xffd08a 0x10102a 0x181838 0x000000]})
 
 (defn- station-pixel [x y seed]
@@ -387,6 +388,20 @@
       (> wave -0.85) 2
       :else (if (> d 0.8) 8 1))))
 
+(defn- canyon-pixel
+  "Canyon: red rock in steps, like a contour map: each step's edge dark,
+  the high mesas bright, shadow in the lowest ground."
+  [x y seed]
+  (let [v    (* 7 (field x y seed))
+        band (Math/floor v)
+        frac (- v band)
+        d    (noise-at x y (+ 4 seed))]
+    (cond
+      (< frac 0.08) 8
+      (< band 1)    (if (> d 0.85) 9 1)
+      :else         (let [c (min 7 (+ 1 (long band)))]
+                      (if (> d 0.95) (min 7 (inc c)) c)))))
+
 (def env-backdrops
   "The floor each place gets (gensymbiosis.life.places); places not named
   there are open space."
@@ -395,15 +410,15 @@
 (defn backdrop
   "The floor of environment `env` (an id) as a `w` by `h` sprite: a
   space station's rooms and corridors for home, an ocean and jungle planet for
-  marsh, an ice moon for highlands, sand dunes for dunes,
-  open space anywhere else."
+  marsh, an ice moon for highlands, sand dunes for dunes, red rock for
+  canyon, open space anywhere else."
   [env w h]
   (let [kind  (get env-backdrops (str env) :void)
         seed  (inc (mod (hash-bytes (map int (str env))) 997))
         w     (max 1 (min 640 (long w)))
         h     (max 1 (min 400 (long h)))
         px    (case kind :station (station-plan-pixel w h) :ocean ocean-pixel :ice ice-pixel
-                :dunes dunes-pixel void-pixel)]
+                :dunes dunes-pixel :canyon canyon-pixel void-pixel)]
     {:w w :h h :kind kind
      :data (vec (for [y (range h) x (range w)] (px x y seed)))
      ;; Index 0 is see-through, so the palette starts at 1.
