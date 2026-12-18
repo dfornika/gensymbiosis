@@ -82,7 +82,12 @@ the worlds' life.
 The tools an agent gets: `environments`, `environment`, `census`, `wait`
 (at most 40 ticks), `strains`, `sample`, `organism`, `phylogeny`,
 `search`, `disassemble`, `express`, `sandbox`, `forecast`, `sweep`,
-`dreams` and `watch`. Each account gets 120 calls a minute and two at a
+`tournament`, `dreams` and `watch`. `tournament` duels viruses in pairs
+on copies of a world: the lab's classics and the worm, plus entrants the
+agent brings (name -> genome, or the id of a virus living there), at
+most 6 in all, 2 runs of at most 300 ticks per pair. It returns the
+games, standings, and each entrant's proteins, with a warning for one
+that makes no coat or can't make virions. Each account gets 120 calls a minute and two at a
 time. Asking for any other tool gets "unknown tool".
 
 ### Driving robots

@@ -258,6 +258,26 @@
                                :ticks {:type "integer" :minimum 10 :maximum 400}}}
     :annotations {:readOnlyHint true}}
 
+   {:name "tournament"
+    :description (str "Viruses duel in pairs, round robin, each pair among its own copy of a world's robots "
+                      "(with none of its free viruses), 20 of each let loose together. A virus scores its "
+                      "free copies plus the robots it's infecting, averaged over the second half, and its "
+                      "descendants count for it while they're at least half alike; it wins a pair by scoring "
+                      "at least 1 and half again what the other does. Enter your own: entrants maps a name "
+                      "to a genome (hex or EDN assembly, at most 48 bytes) or to the id of a virus in that "
+                      "world, to try the strain going round. The lab's classics (imp, dwarf, gemini) and the "
+                      "worm join unless classics is false; at most 6 entrants in all. Returns every game and "
+                      "the standings (2 points a win, 1 a draw), and each entrant's proteins, with a warning if it can't "
+                      "infect or copy itself. Duels are chancy: run it more than once before trusting a ranking. "
+                      "The world itself isn't changed.")
+    :inputSchema {:type "object"
+                  :properties {:entrants {:type "object" :additionalProperties {:type "string"}
+                                          :description "Name -> genome (hex or assembly) or a virus id."}
+                               :classics {:type "boolean" :description "Include the classics and the worm (default true)."}
+                               :runs {:type "integer" :minimum 1 :maximum 2 :description "Duels per pair, default 2."}
+                               :ticks {:type "integer" :minimum 20 :maximum 300 :description "Default 200."}}}
+    :annotations {:readOnlyHint true}}
+
    {:name "sweep"
     :description (str "Where does a world tip? Tries one setting (param: contact, mutation, virus-mutation, "
                       "fit-bits, recovery or virus-ttl) at several values (default a spread of them, at "
@@ -454,7 +474,7 @@
 
 (def ^:private life-tools
   #{"census" "wait" "strains" "sample" "organism" "disassemble" "search" "sandbox" "phylogeny" "release"
-    "vaccinate" "cull" "life_params" "dreams" "dream" "forecast" "sweep"})
+    "vaccinate" "cull" "life_params" "dreams" "dream" "forecast" "sweep" "tournament"})
 
 (def tools
   "The tools, with an optional `env` on every one that looks at or changes
@@ -472,7 +492,7 @@
   experiments on copies of them, but not change them, and nothing in it runs
   code sent from outside."
   #{"census" "wait" "strains" "sample" "organism" "phylogeny" "disassemble" "express" "search"
-    "sandbox" "forecast" "sweep" "dreams" "environments" "environment" "watch"})
+    "sandbox" "forecast" "sweep" "tournament" "dreams" "environments" "environment" "watch"})
 
 (def public-max-wait-ticks
   "`wait` holds a request open while the world ticks: on a public server,
@@ -743,6 +763,27 @@
                      (assoc :listing (dna/listing (:genome o) (world/macros (world/state (:world ctx))))))
                    (update :ancestors (fn [as] (mapv #(cond-> % (:kind %) (update :kind name)) as))))}
         {:data {:error (str "no organism " (pr-str (:id args)) " (not alive, and not among the recently dead)")} :error? true})
+
+      "tournament"
+      (if-let [w (:world ctx)]
+        (let [s (world/state w)
+              {:keys [entrants error]} (world/tournament-entrants s (:entrants args) (:classics args))]
+          (if error
+            {:data {:error error} :error? true}
+            (let [r (world/tournament s entrants :runs (min 2 (or (:runs args) 2)) :ticks (min 300 (or (:ticks args) 200)))]
+              {:data (assoc r
+                            :standings (world/standings r)
+                            :entrants (into {} (for [[k g] entrants
+                                                     :let [ps (:proteins (world/read-organism s {:genome g}))
+                                                           coat? (some #(and (seq? %) (= 'coat (first %))) ps)]]
+                                                 [k (cond-> {:hex (dna/hex g) :proteins (mapv pr-str ps)}
+                                                      (not coat?)
+                                                      (assoc :warning (str "it makes no coat, so it can't get into any robot. "
+                                                                           "Proteins are only made inside genes: put (coat n) "
+                                                                           "in a (gene ...)."))
+                                                      (and coat? (not (lab/replicator? ps)))
+                                                      (assoc :warning "it can't make virions with its own genes, so it can only spread by riding along (integrase) or not at all."))])))})))
+        {:data {:error "no world"} :error? true})
 
       "sweep"
       (if-let [w (:world ctx)]

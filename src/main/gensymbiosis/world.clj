@@ -1992,6 +1992,59 @@
   []
   (assoc modules/classic-genomes :worm (:worm modules/virus-genomes)))
 
+(def max-entrants "The most viruses one tournament can have." 6)
+
+(defn tournament-entrants
+  "The entrants for a tournament in world state `s`: `entries` (name ->
+  genome as `read-genome` takes it, or the id of a virus in `s`, so the
+  strain going round can enter), plus the usual `entrants` unless
+  `classics?` is false. -> {:entrants {name bytes}} or {:error ...}."
+  [s entries classics?]
+  (let [usual (if (false? classics?) {} (entrants))
+        named (for [[k v] entries]
+                (let [t (str/replace (str/trim (name k)) #"\s+" "-")
+                      n (subs t 0 (min 24 (count t)))
+                      id? (and (string? v) (re-matches #"v\d+" (str/trim v)))
+                      g (if-let [v (and id? (get-in s [:viruses (str/trim v)]))]
+                          (vec (:genome v))
+                          (if id?
+                            {:error (str "there's no virus " (str/trim v) " in this world now (viruses don't last long: "
+                                         "give its genome, as `strains` lists it)")}
+                            (read-genome s v)))]
+                  [n g]))
+        bad   (first (for [[n g] named
+                           :let [why (cond (str/blank? n) "every entrant needs a name"
+                                           (contains? usual (keyword n)) (str n " is already a classic entrant; pick another name")
+                                           (map? g) (str n ": " (:error g))
+                                           (empty? g) (str n ": the genome is empty")
+                                           (> (count g) dna/max-virus-bytes) (str n ": a virus is at most " dna/max-virus-bytes " bytes")
+                                           (not (dna/byte-genome? g)) (str n ": that genome can't be read"))]
+                           :when why]
+                       why))
+        all   (merge usual (into {} (for [[n g] named] [(keyword n) (vec g)])))]
+    (cond
+      bad {:error bad}
+      (not= (count named) (count (distinct (map first named)))) {:error "two entrants have the same name"}
+      (< (count all) 2) {:error "a tournament needs at least two entrants"}
+      (> (count all) max-entrants)
+      {:error (str "a tournament has at most " max-entrants " entrants"
+                   (when-not (false? classics?) (str ", and the " (count usual) " classics take up " (count usual)
+                                                     " of them unless classics is false")))}
+      :else {:entrants all})))
+
+(defn standings
+  "A tournament's result as a table, best first: each entrant's wins,
+  draws and losses, and points (2 a win, 1 a draw)."
+  [{:keys [names games]}]
+  (->> names
+       (map (fn [n]
+              (let [mine (filter #(#{(:a %) (:b %)} n) games)
+                    w (count (filter #(= n (:winner %)) mine))
+                    d (count (filter #(nil? (:winner %)) mine))]
+                {:name n :wins w :draws d :losses (- (count mine) w d) :points (+ (* 2 w) d)})))
+       (sort-by (juxt (comp - :points) (comp - :wins)))
+       vec))
+
 (defn tournament
   "Every pair of the named viruses `entrants` ({name genome}) duels in
   this world, `runs` times each (default 2), for `ticks` ticks (default
