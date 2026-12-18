@@ -5,9 +5,11 @@
   change. The look is the player's to pick, and kept in localStorage.
 
   The ribosome scope reads a genome the way the Lab's stepper does: a trace
-  that stays in step while the ribosome reads the robot's own genes, and
-  falls out of step in bytes a virus wrote in. When those bytes broke a
-  gene, the bench flashes KNOCKOUT."
+  with one step per byte, as high as the byte, coloured by what the
+  ribosome is reading (the robot's own genes, the bytes between them, or
+  bytes a virus wrote in), and a marker on the byte under the stepper's
+  cursor, named by its opcode. When the virus's bytes broke a gene, the
+  scope flashes KNOCKOUT."
   (:require ["eva-ui" :as eva-ui]
             [gensymbiosis.life.dna :as dna]
             [uix.core :as uix :refer [defui $]]))
@@ -23,7 +25,7 @@
 
 (defonce !look
   (atom (let [v (try (.getItem js/localStorage look-key) (catch :default _ nil))]
-          (if (some #(= v (first %)) looks) v "pixel"))))
+          (if (some #(= v (first %)) looks) v "original"))))
 
 (defn eva? [look] (not= "pixel" look))
 
@@ -128,20 +130,74 @@
                                        (dna/proteins (subvec before a b) macros)))}))
           (dna/orfs before macros))))
 
+(defn region
+  "What byte `i` of a genome is: :virus (written in by the virus, `span`),
+  :own (in one of the `genes`) or :between."
+  [i genes span]
+  (let [in? (fn [[x y]] (and (<= x i) (< i y)))]
+    (cond (and span (in? span)) :virus
+          (some in? genes)      :own
+          :else                 :between)))
+
 (defn reading
   "What the scope shows with the ribosome on `note` (from the Lab's score):
-  {:where :own|:between|:virus :phase :op :at}."
+  {:where :own|:between|:virus :op :at}."
   [note genes span]
-  (let [{:keys [at op b]} note
-        in?    (fn [[x y]] (and (<= x at) (< at y)))
-        where  (cond (and span (in? span)) :virus
-                     (some in? genes)      :own
-                     :else                 :between)]
-    {:where where :op op :at at
-     :phase (case where
-              :virus   (if (even? (or b 0)) 38 -38)
-              :own     (* 1.4 (- (mod (or b 0) 17) 8))
-              :between 2)}))
+  (let [{:keys [at op]} note]
+    {:where (region at genes span) :op op :at at}))
+
+(def trace-bytes "How many bytes the scope shows at once." 32)
+
+(defn trace-window
+  "The first byte the scope shows, for a genome of `n` bytes with the
+  ribosome on byte `at` (or nil): the marker stays a little left of the
+  middle, and the window stays inside the genome."
+  [n at]
+  (max 0 (min (- n trace-bytes) (- (or at 0) 12))))
+
+(defn trace-runs
+  "The trace of bytes [from from+trace-bytes) of `genome` as runs of one
+  region: [[region [[i byte] ...]] ...]."
+  [genome genes span from]
+  (let [g (vec genome)]
+    (->> (range from (min (count g) (+ from trace-bytes)))
+         (map (fn [i] [(region i genes span) [i (nth g i)]]))
+         (partition-by first)
+         (mapv (fn [run] [(ffirst run) (mapv second run)])))))
+
+(def ^:private region-colour
+  {:own "var(--eu-mint, #3ce08a)" :between "var(--eu-muted, #998)" :virus "var(--eu-alert, #e31c18)"})
+
+(defui byte-trace
+  "One step per byte the ribosome reads, as high as the byte; the marker
+  is the byte under the cursor."
+  [{:keys [genome genes span at op]}]
+  (let [n     (count genome)
+        from  (trace-window n at)
+        w 640 h 96 top 10 cell (/ w trace-bytes)
+        y     (fn [b] (+ top (* (- 1 (/ b 255)) (- h top 22))))
+        hex   (fn [b] (let [x (.toString b 16)] (if (< b 16) (str "0" x) x)))
+        marker (when at (* cell (- at from)))]
+    ($ :svg {:class "eva-trace" :viewBox (str "0 0 " w " " h) :preserveAspectRatio "none"
+             :role "img" :aria-label "The bytes the ribosome reads, one step each"}
+       (for [k (range 0 (inc trace-bytes) 4)]
+         ($ :line {:key k :x1 (* k cell) :x2 (* k cell) :y1 top :y2 (- h 20) :class "eva-trace-grid"}))
+       (when marker
+         ($ :rect {:class "eva-trace-marker" :x 0 :y 0 :width cell :height (- h 18)
+                   :style {:transform (str "translateX(" marker "px)")}}))
+       (for [[i [where steps]] (map-indexed vector (trace-runs genome genes span from))]
+         ($ :path {:key i :fill "none" :stroke (region-colour where) :stroke-width 2.5
+                   :d (apply str (map-indexed (fn [j [k b]]
+                                                (str (if (zero? j) "M" "L") (* cell (- k from)) " " (y b)
+                                                     " H" (* cell (inc (- k from)))))
+                                              steps))}))
+       (for [i (range from (min n (+ from trace-bytes)))]
+         ($ :text {:key i :x (* cell (+ 0.5 (- i from))) :y (- h 5) :text-anchor "middle"
+                   :class (str "eva-trace-hex" (when (= i at) " on"))}
+            (hex (nth genome i))))
+       (when (and marker op)
+         ($ :text {:x (min (- w 4) (max 4 (+ marker (/ cell 2)))) :y 9 :text-anchor "middle" :class "eva-trace-op"}
+            (str op))))))
 
 (defui ribosome-scope
   "The ribosome as a scope, for the bench in the EVA look. `notes` and
@@ -157,6 +213,7 @@
         r      (when note (reading note genes span))
         inside (= :virus (:where r))
         [flash set-flash!] (uix/use-state false)
+        where  (:where r)
         done!  (uix/use-callback #(set-flash! false) [])
         jump   (when span (first (keep-indexed (fn [i n] (when (>= (:at n) (first span)) i)) notes)))]
     (uix/use-effect
@@ -166,19 +223,24 @@
        js/undefined)
      [inside ko])
     ($ :div {:class "eva-scope"}
-       ($ eva-ui/EvaWaveform
-          (clj->js {:title "RIBOSOME"
-                    :subtitle (if note
-                                (str "リボソーム · instruction " (inc head) " of " (count notes))
-                                "リボソーム · step or listen to read the genome")
-                    :phase (:phase r 0)
-                    :tolerance 22
-                    :reference (nil? r)
-                    :amplitude (if (= :between (:where r)) 0.16 0.36)
-                    :readout {:label "OPCODE" :value (or (:op r) "—") :unit (if r (str "@" (:at r)) "")}
-                    :axis false
-                    :height 120
-                    :ariaLabel "The ribosome reading the genome"}))
+       ($ :div {:class "eva-scope-stage" :data-testid "ribosome-scope"}
+          ($ :div {:class "eva-scope-head"}
+             ($ :span {:class "eva-scope-title"} "RIBOSOME")
+             ($ :span {:class "eva-scope-sub"}
+                (if note
+                  (str "リボソーム · instruction " (inc head) " of " (count notes))
+                  "リボソーム · step or listen to read the genome"))
+             ($ :span {:class (str "eva-scope-readout" (when where (str " " (name where))))}
+                ($ :small "OPCODE ") ($ :b (or (some-> (:op r) str) "—")) ($ :small (if r (str " @" (:at r)) ""))))
+          ($ byte-trace {:genome (vec genome) :genes genes :span span :at (:at r) :op (:op r)})
+          ($ :div {:class "eva-scope-key"} "one step per byte, as high as the byte · "
+             ($ :span {:class "own"} "own gene") " · " ($ :span {:class "between"} "between genes") " · "
+             ($ :span {:class "virus"} "viral code"))
+          ($ eva-ui/EvaAlertFlash
+             (clj->js {:open flash :contained true :variant "emergency"
+                       :word "KNOCKOUT" :jp "遺伝子破壊"
+                       :tag (if (:weapon? ko) "WEAPON GENE" "GENE")
+                       :duration 2600 :onDone done!})))
        ($ :div {:class "eva-scope-row"}
           ($ eva-ui/EvaStatusPlate
              (clj->js (case (:where r)
@@ -198,9 +260,4 @@
                         :title (if jump "Put the ribosome on the first byte the virus wrote in"
                                    "The virus's bytes are past the end of the tune")
                         :on-click #(go! jump)}
-               "Go to the virus")))
-       ($ eva-ui/EvaAlertFlash
-          (clj->js {:open flash :contained true :variant "emergency"
-                    :word "KNOCKOUT" :jp "遺伝子破壊"
-                    :tag (if (:weapon? ko) "WEAPON GENE" "GENE")
-                    :duration 2600 :onDone done!})))))
+               "Go to the virus"))))))

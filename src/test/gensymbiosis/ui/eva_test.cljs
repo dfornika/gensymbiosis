@@ -35,7 +35,7 @@
         o (infected between)]
     (is (nil? (eva/knockout (:genome o) m (eva/insert-span o))) "between genes breaks nothing")))
 
-(deftest the-scope-falls-out-of-step-in-the-virus
+(deftest the-scope-reads-one-byte-a-step
   (let [{:keys [genome] :as o} (infected 1)
         span  (eva/insert-span o)
         genes (dna/orfs genome m)
@@ -43,5 +43,16 @@
         reads (map #(eva/reading % genes span) notes)]
     (is (every? :op notes) "each note names its instruction")
     (is (some #(= :virus (:where %)) reads))
-    (is (every? #(> (abs (:phase %)) 22) (filter #(= :virus (:where %)) reads)) "past the tolerance")
-    (is (every? #(<= (abs (:phase %)) 22) (remove #(= :virus (:where %)) reads)) "in step otherwise")))
+    (is (= (map :at notes) (map :at reads)) "the marker is on the stepper's byte")
+    (is (= :virus (eva/region 1 genes span)))
+    (is (= :between (eva/region (dec (count genome)) [[0 3]] nil))))
+  (is (= 0 (eva/trace-window 100 nil)))
+  (is (= 0 (eva/trace-window 100 5)) "near the start the window starts at 0")
+  (is (= 38 (eva/trace-window 100 50)) "the marker sits a little left of the middle")
+  (is (= 68 (eva/trace-window 100 99)) "the window stays inside the genome")
+  (is (= 0 (eva/trace-window 10 9)) "a short genome shows whole")
+  (let [g (vec (range 40))
+        runs (eva/trace-runs g [[0 10] [20 30]] [12 15] 0)]
+    (is (= [:own :between :virus :between :own :between] (map first runs)))
+    (is (= 32 (count (mapcat second runs))) "one step per byte shown")
+    (is (= [[12 12] [13 13] [14 14]] (second (nth runs 2))))))

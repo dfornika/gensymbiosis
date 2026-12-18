@@ -49,7 +49,26 @@
 /* The ribosome scope on the bench */
 .gs-eva .lab-bench { position: relative; }
 .eva-scope { margin: .8rem 0; }
-.eva-scope .eu-wf { width: 100%; }
+/* The stage holds the trace and, when a virus broke a gene, the KNOCKOUT
+   alarm: the alarm fills the stage, not the bench. */
+.eva-scope-stage { position: relative; overflow: hidden; height: 150px; padding: .35rem .5rem .3rem;
+                   background: var(--wf-card, #060405); border: 1px solid var(--eu-border, rgba(240,135,36,.5)); }
+.eva-scope-head { display: flex; align-items: baseline; gap: .6rem; }
+.eva-scope-title { font: 700 16px/1 var(--eva-telop), sans-serif; letter-spacing: .14em; color: var(--eu-accent); }
+.eva-scope-sub { font-size: 11px; color: var(--eu-muted); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eva-scope-readout { border: 1px solid var(--eu-border); padding: 0 .4rem; color: var(--eu-ink); white-space: nowrap; }
+.eva-scope-readout b { font: 700 15px/1.2 var(--eva-telop), sans-serif; letter-spacing: .06em; color: var(--eu-accent); }
+.eva-scope-readout.virus b { color: var(--eu-alert); }
+.eva-scope-readout.own b { color: var(--eu-mint); }
+.eva-trace { display: block; width: 100%; height: 96px; overflow: visible; }
+.eva-trace-grid { stroke: var(--eu-border-soft, #2c1606); stroke-width: 1; }
+.eva-trace-marker { fill: var(--eu-accent); opacity: .18; transition: transform .12s linear; }
+.eva-trace-hex { font: 9px var(--eva-mono), monospace; fill: var(--eu-muted); }
+.eva-trace-hex.on { fill: var(--eu-accent); font-weight: 700; }
+.eva-trace-op { font: 700 10px var(--eva-telop), sans-serif; letter-spacing: .06em; fill: var(--eu-accent); }
+.eva-scope-key { font-size: 10px; color: var(--eu-muted); }
+.eva-scope-key .own { color: var(--eu-mint); }
+.eva-scope-key .virus { color: var(--eu-alert); }
 .eva-scope-row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-top: .5rem; }
 
 /* The Monitor's headline readouts */

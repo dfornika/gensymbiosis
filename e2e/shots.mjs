@@ -470,7 +470,11 @@ try {
     const envSelect = page.getByLabel('Environment', { exact: true });
     const sample = page.getByRole('list', { name: 'Organisms pulled' });
     const goto = page.getByRole('button', { name: 'Go to the virus' });
+    // An infected robot on the bench, at its viral bytes: preferably one
+    // whose virus broke a weapon gene, so the knockout alarm is up.
     let found = false;
+    let flashing = 0;
+    let tries = 0;
     for (const env of ['marsh', 'highlands', 'dunes', 'home']) {
       if (await envSelect.locator(`option[value="${env}"]`).count() === 0) continue;
       await envSelect.selectOption(env);
@@ -478,23 +482,28 @@ try {
       await page.waitForTimeout(1500);
       const sick = sample.getByRole('button').filter({ hasText: /host I ·/ });
       const n = await sick.count();
-      for (let i = 0; i < n && !found; i++) {
+      for (let i = 0; i < n && !flashing && tries < 16; i++) {
         await sick.nth(i).click();
         await page.waitForTimeout(200);
-        found = (await goto.count()) > 0 && await goto.isEnabled();
+        if ((await goto.count()) > 0 && await goto.isEnabled()) {
+          found = true;
+          tries++;
+          await goto.click();
+          await page.waitForTimeout(700);
+          flashing = await page.locator('.eu-af').count();
+        }
       }
-      console.log(`eva: ${n} infected robots in ${env}${found ? ', one on the bench' : ''}`);
-      if (found) break;
+      console.log(`eva: ${n} infected robots in ${env}${found ? ', one on the bench' : ''}${flashing ? ' with a knockout' : ''}`);
+      if (flashing || tries >= 16) break;
     }
     if (found) {
-      await goto.click();
-      await page.waitForTimeout(700);
-      const flashing = await page.locator('.eu-af').count();
       console.log(`eva: knockout flash ${flashing ? 'showing' : 'not showing (the virus went in between genes)'}`);
       await shot('14-eva-lab-knockout', 'the EVA look: the ribosome scope at the bytes a virus wrote in' + (flashing ? ', the knockout alarm up' : ''));
+      await page.locator('.eva-scope').first().screenshot({ path: `${dir}/14k-eva-knockout-contained.png` });
+      console.log('shot - 14k-eva-knockout-contained: the knockout alarm inside the ribosome scope');
       await page.waitForTimeout(3000);
       await page.locator('.lab-bench').screenshot({ path: `${dir}/14a-eva-lab-scope.png` });
-      console.log('shot - 14a-eva-lab-scope: the bench in the EVA look, the scope out of step in the viral bytes');
+      console.log('shot - 14a-eva-lab-scope: the bench in the EVA look, the trace in the viral bytes after the alarm');
       for (let i = 0; i < 40; i++) await page.getByRole('button', { name: 'Back one instruction' }).click();
       for (let i = 0; i < 7; i++) await page.getByRole('button', { name: 'Read one instruction' }).click();
     } else {
@@ -503,6 +512,8 @@ try {
     }
     await page.waitForTimeout(500);
     await shot('14b-eva-lab-own-gene', 'the EVA look: the ribosome stepped a few instructions into the robot\'s genome');
+    await page.locator('.eva-scope').first().screenshot({ path: `${dir}/14t-eva-byte-trace.png` });
+    console.log('shot - 14t-eva-byte-trace: the byte trace, one step per byte, the marker on the stepper\'s byte');
     await page.getByLabel('Look of the Lab and Monitor').selectOption('modern');
     await page.waitForTimeout(800);
     await shot('14c-eva-lab-modern', 'the Lab in EVA-UI\'s Modern theme');
