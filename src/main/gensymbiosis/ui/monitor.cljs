@@ -266,6 +266,7 @@
                         "no report yet, really ")
                       (js/Math.round (* 100 (:truth e 0))) "%")
          "algedonic-alarm" (str " " (:env e) " (infected share up " (js/Math.round (* 100 (:pain e 0))) " points, locked " (:rounds e) " rounds)")
+         "decree" (str ": " (:text e))
          "")
        (when (and cost (pos? cost)) (str ", cost " (fmt cost)))))
 

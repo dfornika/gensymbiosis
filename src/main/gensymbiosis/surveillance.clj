@@ -950,6 +950,13 @@
                                :points (r3 (/ points rounds))})))
       :log (vec (reverse (:log w)))})))
 
+(defn note!
+  "Put `entry` (a map with :do and :by, like the controller's own) in the
+  Monitor's log, as of this round."
+  [es entry]
+  (swap-watch! es note entry)
+  nil)
+
 (defn controller-source [es] (get-in (watch es) [:controller :source]))
 
 (defn through-fog

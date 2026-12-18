@@ -20,7 +20,7 @@ RUN clojure -T:build uber
 
 FROM public.ecr.aws/docker/library/eclipse-temurin:21-jre
 # Its own user, not root. /data is for what has to outlive the container
-# (the accounts file); mount storage there. See docs/deploy.md.
+# (the accounts file, the agents' folder); mount storage there. See docs/deploy.md.
 RUN useradd --system --uid 10001 --home-dir /app gensymbiosis \
  && mkdir -p /data && chown gensymbiosis /data
 WORKDIR /app
@@ -30,7 +30,8 @@ COPY --from=build /src/target/gensymbiosis.jar .
 ENV GENSYMBIOSIS_HOST=0.0.0.0 \
     PORT=8080 \
     GENSYMBIOSIS_LOG_FORMAT=json \
-    GENSYMBIOSIS_ACCOUNTS_FILE=/data/accounts.edn
+    GENSYMBIOSIS_ACCOUNTS_FILE=/data/accounts.edn \
+    GENSYMBIOSIS_AGENTS_DIR=/data/agents
 USER 10001
 EXPOSE 8080
 # GET /health answers 200 once the server is up. bash's /dev/tcp, because

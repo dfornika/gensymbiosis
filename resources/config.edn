@@ -55,6 +55,15 @@
  ;; starters); unset leaves those alone. 0 turns the trickle off.
  :battle {:production #env GENSYMBIOSIS_PRODUCTION}
 
+ ;; The server's own agents (gensymbiosis.agents): language models on Amazon
+ ;; Bedrock that check in on the game now and then. Nothing calls a model
+ ;; unless GENSYMBIOSIS_AGENTS=true; then each agent still starts off until an
+ ;; admin turns it on (/auth/agents). GENSYMBIOSIS_AGENTS_DIR keeps their
+ ;; settings, spending, notebooks and own prompts; unset = memory only.
+ :agents {:on? #boolean #or [#env GENSYMBIOSIS_AGENTS false]
+          :dir #env GENSYMBIOSIS_AGENTS_DIR
+          :region #or [#env GENSYMBIOSIS_AGENTS_REGION "ca-central-1"]}
+
  ;; nil path = state lives in memory only
  :store {:path #env GENSYMBIOSIS_STATE_FILE}
 

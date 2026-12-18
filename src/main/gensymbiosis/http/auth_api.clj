@@ -16,12 +16,18 @@
     POST /auth/sign-out
     GET  /auth/admin           admins: every account, with approve and reject
     POST /auth/admin/decide    admins: sub, status (approved, rejected, pending)
+    GET  /auth/agents          admins: the server's own agents, their settings and spending
+    POST /auth/agents/settings admins: id and the settings form
+    POST /auth/agents/run      admins: id; check in now
+    POST /auth/agents/prompt   admins: id, text (or reset)
+    POST /auth/agents/global   admins: monthly-cap
     GET  /auth/tokens          your access tokens, for AI agents on /mcp
     POST /auth/tokens          make one (label); it's shown this once
     POST /auth/tokens/revoke   id"
   (:require [clojure.string :as str]
             [clojure.tools.logging :as log]
             [gensymbiosis.accounts :as accounts]
+            [gensymbiosis.agents :as agents]
             [gensymbiosis.google :as google]
             [gensymbiosis.http.evolve-api :as evolve-api]
             [gensymbiosis.http.limits :as limits]
@@ -128,6 +134,12 @@
     ".notice.bad{background:var(--bad-soft);border-color:var(--bad)}.notice.ok{background:var(--ok-soft);border-color:var(--ok)}"
     ".notice.wait{background:var(--wait-soft);border-color:var(--wait)}"
     ".empty{text-align:center;color:var(--muted);padding:2.5rem 1rem}"
+    "select,input[type=number],textarea{font:inherit;padding:.4rem .6rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}"
+    "input[type=number]{width:5.5rem}textarea{width:100%;min-height:16rem;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}"
+    ".grid{display:grid;grid-template-columns:auto repeat(4,auto);gap:.5rem .9rem;align-items:center;margin:0 0 1rem}"
+    ".grid .h{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}"
+    ".dispatch{color:var(--muted);font-size:.86rem;margin-top:.2rem}"
+    "details{margin-top:1rem}summary{cursor:pointer;color:var(--accent);font-weight:560}"
     ".fine{font-size:.85rem;color:var(--muted);margin-top:1.4rem;padding-top:1rem;border-top:1px solid var(--line)}"
     "@media (max-width:560px){.top{padding:.7rem 1rem}.who{display:none}.stats{grid-template-columns:1fr}"
     ".wrap{margin-top:1.5rem}.card{padding:1.2rem}th:first-child,td:first-child{padding-left:1.2rem}}"]))
@@ -192,7 +204,9 @@
                           (when (pos? waiting) (str " <span class=\"count\">" waiting "</span>"))
                           "</strong><span>"
                           (case waiting 0 "Nobody waiting" 1 "One person waiting" (str waiting " people waiting"))
-                          "</span></a>"))
+                          "</span></a>"
+                          "<a class=\"tile\" href=\"/auth/agents\"><strong>Server agents</strong>"
+                          "<span>The Overseer: settings, spending, notebook</span></a>"))
                    "</div></div>"]
 
                   (= :rejected (:status a))
@@ -242,6 +256,113 @@
                         (apply str rows) "</table></div>")
                    "<div class=\"card empty\">Nobody has signed in yet.</div>"))
            :session session)))
+
+;; ---------------------------------------------------------------------------
+;; The server's own agents (gensymbiosis.agents)
+
+(defn- money [x] (format "$%.2f" (double (or x 0))))
+(defn- money4 [x] (format "$%.4f" (double (or x 0))))
+
+(defn- when-text [ms]
+  (if ms (agents/clock ms) "never"))
+
+(defn- model-select [field chosen]
+  (str "<select name=\"" field "\">"
+       (apply str (for [[k {:keys [label]}] agents/models]
+                    (str "<option value=\"" (esc k) "\"" (when (= k chosen) " selected") ">" (esc label) "</option>")))
+       "</select>"))
+
+(defn- num-field [field v lo hi step]
+  (str "<input type=\"number\" name=\"" field "\" value=\"" (esc v) "\" min=\"" lo "\" max=\"" hi "\" step=\"" step "\">"))
+
+(defn- agent-card [ag session id {:keys [name]}]
+  (let [now   (System/currentTimeMillis)
+        st    (agents/settings ag id)
+        last  (agents/last-times ag id)
+        kind-row (fn [k label extra]
+                   (let [v (get st k)]
+                     (str "<span>" label "</span>"
+                          "<label><input type=\"checkbox\" name=\"" (clojure.core/name k) ".on\"" (when (:on? v) " checked") "> on</label>"
+                          (model-select (str (clojure.core/name k) ".model") (:model v))
+                          "<label>" (num-field (str (clojure.core/name k) ".turns") (:turns v) 1 20 1) " turns</label>"
+                          extra)))
+        rows  (for [{:keys [at kind model turns usd tools dispatch stopped notebook?]} (take 12 (agents/check-ins ag id))]
+                (str "<tr><td class=\"date\">" (esc (when-text at)) "</td><td>" (esc (clojure.core/name kind)) "<small class=\"dispatch\"> "
+                     (esc (get-in agents/models [model :label] model)) "</small></td>"
+                     "<td>" turns " turns, " (count tools) " tools" (when-not notebook? " <span class=\"pill pending\">no notes</span>")
+                     (when stopped (str "<div class=\"dispatch\">" (esc stopped) "</div>"))
+                     (when dispatch (str "<div class=\"dispatch\">" (esc dispatch) "</div>")) "</td>"
+                     "<td class=\"right\">" (money4 usd) "</td></tr>"))
+        decrees (reverse (get-in @(:state ag) [:decrees id]))]
+    (str "<div class=\"card\"><h2>" (esc name) "</h2>"
+         "<div class=\"stats\">"
+         "<div class=\"stat " (if (:enabled? st) "ok" "bad") "\"><b>" (if (:enabled? st) "On" "Off") "</b><span>"
+         (if (agents/running? ag id) "Checking in now" (str "Last check-in: " (esc (when-text (:any last))))) "</span></div>"
+         "<div class=\"stat\"><b>" (money (agents/spent-today ag id now)) "</b><span>Today, of " (money (:daily-cap st)) "</span></div>"
+         "<div class=\"stat\"><b>" (money (agents/spent-month ag id now)) "</b><span>This month</span></div></div>"
+         "<form method=\"post\" action=\"/auth/agents/settings\">" (csrf-field session)
+         "<input type=\"hidden\" name=\"id\" value=\"" (esc id) "\">"
+         "<p><label><input type=\"checkbox\" name=\"enabled\"" (when (:enabled? st) " checked") "> Enabled</label>"
+         " &nbsp; <label>Daily cap " (num-field "daily-cap" (:daily-cap st) 0 20 0.05) " dollars</label></p>"
+         "<div class=\"grid\"><span class=\"h\">Check-in</span><span class=\"h\"></span><span class=\"h\">Model</span>"
+         "<span class=\"h\">Length</span><span class=\"h\">When</span>"
+         (kind-row :daily "Daily" (str "<label>after " (num-field "daily.at-hour" (get-in st [:daily :at-hour]) 0 23 1) ":00 Pacific</label>"))
+         (kind-row :hourly "Broad" (str "<label>every " (num-field "hourly.every-min" (get-in st [:hourly :every-min]) 5 1440 5) " min</label>"))
+         (kind-row :quick "Quick" (str "<label>every " (num-field "quick.every-min" (get-in st [:quick :every-min]) 5 1440 5) " min while someone plays</label>"))
+         "</div><div class=\"actions\"><button type=\"submit\">Save</button></div></form>"
+         "<div class=\"actions\" style=\"margin-top:.8rem\"><form method=\"post\" action=\"/auth/agents/run\">" (csrf-field session)
+         "<input type=\"hidden\" name=\"id\" value=\"" (esc id) "\">"
+         "<button class=\"quiet small\" type=\"submit\">Check in now</button></form></div>"
+         (if (seq rows)
+           (str "<h2 style=\"margin-top:1.4rem\">Check-ins</h2><div class=\"flush\"><table>" (apply str rows) "</table></div>")
+           "<p class=\"dispatch\">No check-ins yet.</p>")
+         (when (seq decrees)
+           (str "<details><summary>Decrees (" (count decrees) ")</summary><ul>"
+                (apply str (for [{:keys [at text]} (take 15 decrees)]
+                             (str "<li><span class=\"date\">" (esc (when-text at)) "</span> " (esc text) "</li>")))
+                "</ul></details>"))
+         "<details><summary>Notebook (private)</summary><pre>" (esc (let [n (agents/notebook ag id)] (if (str/blank? n) "(empty)" n)))
+         "</pre></details>"
+         "<details><summary>Prompt" (if (agents/own-prompt? ag id) " (this server's own)" " (the default)") "</summary>"
+         "<form method=\"post\" action=\"/auth/agents/prompt\" style=\"display:block\">" (csrf-field session)
+         "<input type=\"hidden\" name=\"id\" value=\"" (esc id) "\">"
+         "<textarea name=\"text\" aria-label=\"Prompt\">" (esc (agents/prompt ag id)) "</textarea>"
+         "<div class=\"actions\" style=\"margin-top:.6rem\"><button type=\"submit\">Save prompt</button>"
+         "<button class=\"quiet\" type=\"submit\" name=\"reset\" value=\"1\">Back to the default</button></div></form>"
+         "</details></div>")))
+
+(defn- agents-page [accts ag request & [note]]
+  (let [session (with-csrf (:session request))
+        now     (System/currentTimeMillis)
+        g       (agents/global ag)]
+    (assoc (html {:title "gensymbiosis: server agents" :account (account-of accts request) :session session :width :wide}
+                 "<a class=\"crumb\" href=\"/auth\">&larr; Back</a><h1>Server agents</h1>"
+                 "<p class=\"lede\">Language models on Amazon Bedrock that check in on the game now and then."
+                 " Players never see what they cost.</p>"
+                 (when note (str "<div class=\"notice " (if (:ok? note) "ok" "bad") "\">" (esc (:text note)) "</div>"))
+                 (when-not (:on? ag)
+                   "<div class=\"notice wait\">Agents are off on this server (GENSYMBIOSIS_AGENTS isn't true): nothing calls a model, whatever is set here.</div>")
+                 "<div class=\"card\"><h2>All agents</h2>"
+                 "<form class=\"row\" method=\"post\" action=\"/auth/agents/global\">" (csrf-field session)
+                 "<span>" (money (agents/spent-month ag now)) " spent this month, of a cap of</span> "
+                 (num-field "monthly-cap" (:monthly-cap g) 0 200 1) " <span>dollars</span>"
+                 "<button class=\"small\" type=\"submit\">Save</button></form></div>"
+                 (apply str (for [[id a] (:agents ag)] (agent-card ag session id a))))
+           :session session)))
+
+(defn- agents-form->settings
+  "The settings form as changes to an agent's settings."
+  [params]
+  (let [num (fn [k] (some-> (get params k) str/trim not-empty parse-double))
+        kind (fn [k extra]
+               (let [n (clojure.core/name k)]
+                 (cond-> {:on? (some? (get params (str n ".on")))
+                          :model (get params (str n ".model"))}
+                   (num (str n ".turns")) (assoc :turns (long (num (str n ".turns"))))
+                   (and extra (num (str n "." extra))) (assoc (keyword extra) (long (num (str n "." extra)))))))]
+    (cond-> {:enabled? (some? (get params "enabled"))
+             :daily (kind :daily "at-hour") :hourly (kind :hourly "every-min") :quick (kind :quick "every-min")}
+      (num "daily-cap") (assoc :daily-cap (num "daily-cap")))))
 
 ;; ---------------------------------------------------------------------------
 ;; Access tokens, for agents
@@ -383,7 +504,40 @@
             (redirect "/auth/admin"))
         :else {:status 404 :body {:error "no such account"}}))))
 
-(defn routes [{:keys [config accounts]}]
+(defn- agents-action
+  "An admin's POST to the agents page: check the admin and the CSRF
+  token, do `f` (fn [request params] -> nil or {:ok? :text}), and show the
+  page again."
+  [accts ag f]
+  (fn [request]
+    (let [a (account-of accts request)]
+      (cond
+        (not (:admin? a))        {:status 403 :body {:error "admins only"}}
+        (not (csrf-ok? request)) {:status 403 :body {:error "bad or missing CSRF token"}}
+        :else (let [params (:form-params request)
+                    id     (get params "id")]
+                (if (and id (not ((:agents ag) id)))
+                  {:status 404 :body {:error "no such agent"}}
+                  (let [note (f request params)]
+                    (log/info (:email a) "changed the agents:" (:uri request) id)
+                    (if note
+                      (agents-page accts ag request note)
+                      (redirect "/auth/agents")))))))))
+
+(defn- agents-routes [accts ag system]
+  [["/agents" {:get {:handler (fn [request]
+                                (if (:admin? (account-of accts request))
+                                  (agents-page accts ag request)
+                                  (redirect "/auth")))}}]
+   ["/agents/settings" {:post {:handler (agents-action accts ag (fn [_ p] (agents/set-settings! ag (get p "id") (agents-form->settings p)) nil))}}]
+   ["/agents/global" {:post {:handler (agents-action accts ag (fn [_ p] (agents/set-global! ag {:monthly-cap (some-> (get p "monthly-cap") parse-double)}) nil))}}]
+   ["/agents/prompt" {:post {:handler (agents-action accts ag (fn [_ p] (agents/set-prompt! ag (get p "id") (when-not (get p "reset") (get p "text"))) nil))}}]
+   ["/agents/run" {:post {:handler (agents-action accts ag (fn [_ p]
+                                                             (if-let [why (agents/check-in-now! ag system (get p "id"))]
+                                                               {:ok? false :text (str "Not now: " why ".")}
+                                                               {:ok? true :text "Checking in. Reload in a minute to see how it went."})))}}]])
+
+(defn routes [{:keys [config accounts] ag :agents :as system}]
   (when accounts
     (let [auth-config (:auth config)]
       [["/auth" {:no-doc true}
@@ -398,7 +552,8 @@
         ["/admin/decide" {:post {:handler (decide accounts)}}]
         ["/tokens" {:get  {:handler (approved-only accounts (fn [request _] (tokens-page accounts auth-config request nil)))}
                     :post {:handler (make-token accounts auth-config)}}]
-        ["/tokens/revoke" {:post {:handler (revoke-token accounts)}}]]])))
+        ["/tokens/revoke" {:post {:handler (revoke-token accounts)}}]
+        (when ag (agents-routes accounts ag system))]])))
 
 ;; ---------------------------------------------------------------------------
 ;; The gate, around everything (the UI's files included)
