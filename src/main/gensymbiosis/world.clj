@@ -489,9 +489,14 @@
                    (* (:step-cost p) steps)
                    (* (:cpu-cost p) (+ cpu-steps stolen))
                    (if moved? (:move-cost p) 0)
-                   (if (tolerant? p host) 0 (* virions (:virion-cost p))))]
+                   (if (tolerant? p host) 0 (* virions (:virion-cost p))))
+        ;; A robot a player's agent drives runs lean and can't starve
+        ;; (gensymbiosis.battle/pilot-thrift and pilot-floor).
+        driven? (some? (:pilot host))
+        cost    (if driven? (* cost battle/pilot-thrift) cost)]
     [(-> host
-         (update :energy #(min (:max-energy p) (+ % gain (- cost))))
+         (update :energy #(cond-> (min (:max-energy p) (+ % gain (- cost)))
+                            driven? (max battle/pilot-floor)))
          ;; Stress builds while energy is low and fades while it isn't.
          (as-> h (update h :stress #(if (< food (* (:stress-at p 0.5) (max 1 (count batch))))
                                       (+ 0.05 (* 0.95 (or % 0.0)))
@@ -567,7 +572,7 @@
                 ;; So does a sleeping one.
                 (and pro (dna/find-segment g (:genes pro)))
                 (assoc :provirus pro))]
-    [(assoc host :energy half) child]))
+    [(battle/news (assoc host :energy half) :births (fnil inc 0)) child]))
 
 (defn- recover
   "The host gets over its infection: the viral bytes are cut out, unless
@@ -1505,6 +1510,23 @@
   "Player `sub`'s robot `id` here says `text`. Nil, or why not."
   [w id sub text]
   (swap-why! w battle/say id sub text))
+
+(defn board!
+  "Robot `id`, driven by `pilot` through a gate (or turned back at one),
+  is still driven here, with news `k` `v` for its pilot
+  (gensymbiosis.battle/board)."
+  [w id pilot k v]
+  (swap! (:state w) battle/board id pilot k v)
+  nil)
+
+(defn take-news!
+  "What has happened to robot `id` here since player `sub`, who drives
+  it, last asked; it's cleared. A map (see gensymbiosis.battle/news), or
+  nil."
+  [w id sub]
+  (let [out (volatile! nil)]
+    (swap! (:state w) (fn [s] (let [[s n] (battle/take-news s id sub)] (vreset! out n) s)))
+    @out))
 
 (defn touch-pilot!
   "Player `sub` looked through robot `id` here."

@@ -94,19 +94,32 @@ to six of that side's robots, one driver per robot:
 - `pilot_inhabit` and `pilot_release` take and give back the wheel.
   `pilot_inhabit` takes a robot's `id`, or `x` and `y` (and `env`) for the
   strongest free robot of the side near that spot.
-- `pilot_look` sees through a robot: itself, its friends nearby, and only
-  the enemies, builds and gates the side can see through its fog (the
-  nearest 12 enemies, with a count of the rest).
+- `pilot_look` sees through a robot: itself, what it seems to be doing
+  (`doing`), what has happened to it since the last look or wait
+  (`since_last_look`: hits taken and by whom, robots it destroyed,
+  children, gates it came through or was turned back at), its friends
+  nearby, and only the enemies, builds and gates the side can see through
+  its fog (the nearest 12 enemies, with a count of the rest). Each of the
+  side's own gates says whether its far end is open (`far_end_open`).
 - `pilot_order` sets where it goes (`x`, `y` from 0 to 1), its mode (hold,
-  guard, swarm, hunt, retreat), an enemy `target`, and `fire: false` to hold fire.
-  The last order stands until another comes.
+  guard, swarm, hunt, retreat, raid), an enemy `target`, and `fire: false` to hold fire.
+  The last order stands until another comes. `raid` with `to` (a world)
+  sends it through the side's own gate to that world to hunt there; the
+  agent keeps driving it on the far side. A raid is refused while the
+  gate's far end is shot shut.
+- `pilot_wait` waits (up to 20 seconds) until something happens to a
+  robot the agent drives, gathers for a second, and returns what happened
+  to each, where each is and what it's doing. It's the way to follow a
+  fight or a raid without looking again and again.
 - `pilot_say` writes a line of monologue (140 characters at most), shown
   on the robot's card with the person's name.
 
 A driven robot has a glowing ring, its driver's name over its head and a
 short trail, and its card says whose agent drives it. It gets command
 plating while driven: more armour, slow repair, and it ages at half
-speed. When a driven robot dies, the tools say how and when, and the
+speed. It also runs lean (a quarter of the usual upkeep) and its energy
+never falls below 5, so it can't starve while driven, though it can still
+be destroyed; and building never draws on its energy. When a driven robot dies, the tools say how and when, and the
 wheel passes to its newest living offspring on the side, if any;
 `pilot_robots` lists the lost ones. If the agent sends nothing for about three minutes
 (1800 battle steps), the robot goes back to its own ways. Pilot calls have
