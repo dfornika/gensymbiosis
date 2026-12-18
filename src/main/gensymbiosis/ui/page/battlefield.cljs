@@ -94,6 +94,7 @@
                       :builds builds
                       :gate-state (try (cljs.reader/read-string (get m "gate-state")) (catch :default _ {}))
                       :energy (get m "energy")
+                      :battery (get m "battery")
                       :fog (get m "fog") :cols (get m "cols") :rows (get m "rows")
                       :looks (select-keys ls (keys next))))))
     ;; Picked robots that are gone (or out of sight) are no longer picked.
@@ -524,11 +525,13 @@
            (str "b")))
 
 (defn energy-here
-  "What side `fi`'s robots here could spend on building, as the server
-  last said."
+  "What side `fi` could spend on building here, as the server last said:
+  its robots' energy, and its battery on its own world."
   [fi]
-  (let [e (:energy @!field)]
-    (when (and fi e) (get e (str fi)))))
+  (let [{e :energy b :battery env :env} @!field]
+    (when (and fi e)
+      (+ (get e (str fi) 0)
+         (if (= env (nth faction-names fi nil)) (or b 0) 0)))))
 
 (defn- draw-build!
   "A turret or a wall of faction `fi`, at x, y (0-1), worn down to

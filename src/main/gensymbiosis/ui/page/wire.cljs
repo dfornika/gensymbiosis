@@ -51,6 +51,9 @@
                          (sound/play! (cues/cues old new)))
         "view"    nil
         "ordered" (swap! engine/!squad assoc :took (get m "n"))
+        "spun"    (engine/spun! {:took (get m "took") :given (get m "given") :left (get m "left")
+                                 :cool-s (get m "cool-s") :battery (get m "battery") :cap (get m "cap")
+                                 :why (get m "why") :error (get m "error")})
         "built"   (swap! engine/!build assoc :ok (true? (get m "ok")) :error (get m "error") :at (js/Date.now))
         "side"    (reset! engine/!side {:side    (get m "side")
                                         :can     (true? (get m "can"))
@@ -137,6 +140,11 @@
   [to]
   (send-json! {:type "power" :to to}))
 
+(defn- spin!
+  "Offer `energy` from the flywheel to your side's battery (0 only asks)."
+  [energy]
+  (send-json! {:type "spin" :energy energy}))
+
 (defn- unbuild!
   "Take down your build `id`."
   [id]
@@ -154,4 +162,4 @@
   (reset! engine/!link {:carry carry!
                         :view look!
                         :card ask-card! :side pick-side! :order order!
-                        :build build! :unbuild unbuild! :power power!}))
+                        :build build! :unbuild unbuild! :power power! :spin spin!}))

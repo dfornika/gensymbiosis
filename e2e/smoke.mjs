@@ -147,6 +147,17 @@ try {
     await bar.getByTestId('build-done').click();
     await bar.getByTestId('squad-pick').waitFor({ timeout: 5000 });
     check(true, 'done building, back to the squad');
+
+    // The flywheel: spun with the mouse wheel, it fills your side's battery.
+    await bar.getByTestId('flywheel-open').click();
+    const wheel = page.getByTestId('flywheel-wheel');
+    await wheel.hover();
+    for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, 150); await page.waitForTimeout(40); }
+    const charged = await page.waitForFunction(
+      () => /🔋 [1-9]/.test(document.querySelector('[data-testid=flywheel-battery]')?.textContent || ''),
+      null, { timeout: 10000 }).then(() => true, () => false);
+    check(charged, `the flywheel charges your side's battery (${await page.getByTestId('flywheel-battery').textContent()})`);
+    await page.getByTestId('flywheel-close').click();
     await lookAt('home');
   }
 

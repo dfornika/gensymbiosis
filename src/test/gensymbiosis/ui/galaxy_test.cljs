@@ -48,3 +48,8 @@
   (let [{:keys [ids rows]} (galaxy/infection-rows g)]
     (is (= #{"home" "marsh"} ids))
     (is (= 0.25 (get (peek rows) "marsh")))))
+
+(deftest each-side-battery-over-time
+  (let [{:keys [sides rows]} (galaxy/battery-rows {:every-s 10 :points [{:battery {"marsh" 5}} {:battery {"marsh" 9 "dunes" 2}}]})]
+    (is (= #{"marsh" "dunes"} (set sides)))
+    (is (= [{"t" "-10s" "marsh" 5 "dunes" 0} {"t" "now" "marsh" 9 "dunes" 2}] rows))))

@@ -1,8 +1,8 @@
 (ns gensymbiosis.ui.galaxy
   "The Galaxy screen: the station and the planets in pixel art, with the
-  gates between them, and four EVA charts of how the war goes: robots per
-  side on a world, each side's energy, the gates' charge and how much of
-  each world is infected. Picking a world shows what the Environments panel
+  gates between them, and EVA charts of how the war goes: robots per
+  side on a world, each side's energy and battery, the gates' charge and
+  how much of each world is infected. Picking a world shows what the Environments panel
   used to (futures, sweeps, strains, dreams).
 
   Everything comes from the server's environments view (the page's socket,
@@ -287,6 +287,17 @@
   (vec (for [[f e] (:energy (peek (vec points)))]
          {"side" (places/name-of f) "energy" e})))
 
+(defn battery-rows
+  "Each side's battery, a row per sample: [{\"t\" ago side level ...}]
+  and the sides that have a battery."
+  [{:keys [every-s points]}]
+  (let [n (count points)
+        sides (into (sorted-set) (mapcat #(keys (:battery %))) points)]
+    {:sides sides
+     :rows  (vec (map-indexed (fn [i p] (into {"t" (ago i n every-s)}
+                                              (for [f sides] [f (get-in p [:battery f] 0)])))
+                              points))}))
+
 (defn gate-columns
   "Every gate a side charges, for the level bars: its charge out of 100."
   [envs]
@@ -304,6 +315,7 @@
         {:keys [sides rows]} (robots-rows g selected)
         inf    (infection-rows g)
         energy (energy-rows g)
+        battery (battery-rows g)
         gates  (gate-columns (:envs view))]
     ($ :div {:class "galaxy-charts"}
        ($ :div {:class "galaxy-chart" :data-testid "chart-robots"}
@@ -320,6 +332,13 @@
                (clj->js {:data energy :xKey "side" :series [{:key "energy" :label "Energy" :tone "amber"}]
                          :axes true :height 150 :title "ENERGY" :titleJp "エネルギー"
                          :description "what each side could spend on walls, turrets and gates"}))))
+       ($ :div {:class "galaxy-chart" :data-testid "chart-battery"}
+          (if (< (count (:rows battery)) 2)
+            ($ :p {:class "galaxy-wait"} "BATTERY · back soon")
+            ($ eva-ui/EvaBarChart
+               (clj->js {:data (vec (take-last 18 (:rows battery))) :xKey "t" :series (series (:sides battery))
+                         :axes true :legend true :height 150 :title "BATTERY" :titleJp "蓄電"
+                         :description "each side's battery, filled by its players' flywheels: the last three minutes"}))))
        ($ :div {:class "galaxy-chart" :data-testid "chart-gates"}
           (if (empty? gates)
             ($ :p {:class "galaxy-wait"} "GATES · none yet")

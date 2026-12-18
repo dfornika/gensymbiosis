@@ -60,6 +60,14 @@ Energy (the ⚡ number when building) is the food your robots on that
 world have eaten, plus 6 for each enemy they destroy. Building takes it
 from your best-fed robots first, leaving each 2.
 
+**Spin** opens the flywheel: swipe round it, flick it or scroll on it,
+and it fills your side's battery, which building and charging gates draw
+from before your robots. The faster it turns the more it makes, up to 2
+energy a second for one player; once you've given 40 (a turret's worth)
+your wheel cools for 5 minutes. The battery holds 200. The numbers are
+in `gensymbiosis.battle/flywheel`, and the Galaxy charts each side's
+battery.
+
 The canvas used to run an editable program (SCI over DataScript, with a
 code view); that's gone from the page, so the canvas runs much faster. A
 render error anywhere on the page lands in an error boundary with a way

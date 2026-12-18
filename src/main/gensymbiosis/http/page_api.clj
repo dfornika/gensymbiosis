@@ -39,6 +39,11 @@
         a turret or a wall on your side's own world, paid with your robots'
         energy there (gensymbiosis.battle/build). Answered
         {\"type\": \"built\", \"ok\", \"kind\"} or {\"type\": \"built\", \"ok\": false, \"why\", \"error\"}
+    {\"type\": \"spin\", \"energy\": 1.5}  the flywheel: offer energy to your
+        side's battery, which building draws from first
+        (gensymbiosis.battle/spin; energy 0 only asks). Answered {\"type\":
+        \"spun\", \"took\", \"given\", \"left\", \"cool-s\", \"battery\", \"cap\"}, with
+        \"why\" and \"error\" when nothing went in
     {\"type\": \"unbuild\", \"id\": \"b3\"}  take one of your side's builds down
     {\"type\": \"power\", \"to\": \"marsh\"}  fill your world's gate to the marsh with
         power, paid with your robots' energy (gensymbiosis.battle/power-gate);
@@ -119,7 +124,7 @@
               :shots (:shots msg) :sparks (:sparks msg) :wrecks (:wrecks msg)
               :looks (pr-str (:looks msg)) :gates (pr-str (:gates msg))
               :fog (:fog msg) :cols sight/cols :rows sight/rows
-              :builds (:builds msg) :energy (:energy msg) :pilots (:pilots msg)
+              :builds (:builds msg) :energy (:energy msg) :battery (:battery msg) :pilots (:pilots msg)
               :gate-state (pr-str (:gate-state msg))}
     nil))
 
@@ -155,6 +160,12 @@
    "gate"   "There's no gate there."
    "full"   "That gate is already fully charged."
    "energy" "Your robots here don't have enough energy for that yet."})
+
+(def ^:private spin-refusals
+  "What a page says when the battery takes nothing (gensymbiosis.battle/spin)."
+  {"world" "Your side has no world for a battery."
+   "cool"  "Your flywheel is cooling down."
+   "full"  "Your side's battery is full."})
 
 (defn ws-listener
   "A Ring WebSocket listener for one page. `sub` is the signed-in
@@ -346,6 +357,24 @@
                                                 :error (gate-refusals why why)})
                             (send-json! socket {:type "built" :ok true :kind "power"}))))))
 
+           "spin"
+           (limited (fn []
+                      (let [side (when (and sd @player) (sides/side-of sd @player))
+                            w    (and es side (envs/world-of es side))
+                            amount (:energy msg 0)]
+                        (cond
+                          (nil? side) (refuse "pick a side first")
+                          (nil? w) (refuse "your side has no world for a battery")
+                          (not (and (number? amount) (<= 0 amount 100))) (refuse "energy should be a number from 0 to 100")
+                          :else
+                          (let [{:keys [why took given left cool-ms battery]} (world/spin! w side (hash @player) amount)]
+                            (send-json! socket (cond-> {:type "spun" :took (/ (Math/round (* 10.0 took)) 10.0)
+                                                        :given (some-> given Math/round) :left (some-> left Math/round)
+                                                        :cool-s (some-> cool-ms (/ 1000.0) Math/ceil long)
+                                                        :battery (Math/round (double battery))
+                                                        :cap (long (:cap battle/flywheel))}
+                                                 why (assoc :why why :error (spin-refusals why why)))))))))
+
            "unbuild"
            (limited (fn []
                       (let [side (when (and sd @player) (sides/side-of sd @player))
@@ -359,7 +388,7 @@
                       (refuse "no environments on this server")
                       (answer (envs/set-canvas! es (:env msg))))))
 
-           (refuse "expected a JSON object with type auth, eval, program, report, reset, carry, view, card, hello, side, order, build, unbuild, power or canvas"))))
+           (refuse "expected a JSON object with type auth, eval, program, report, reset, carry, view, card, hello, side, order, build, unbuild, power, spin or canvas"))))
 
      :on-close
      (fn [socket _ _]

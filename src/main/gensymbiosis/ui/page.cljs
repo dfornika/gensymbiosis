@@ -7,6 +7,7 @@
             [gensymbiosis.ui.mode :as mode]
             [gensymbiosis.ui.page.battlefield :as battlefield]
             [gensymbiosis.ui.page.engine :as engine]
+            [gensymbiosis.ui.page.flywheel :as flywheel]
             [gensymbiosis.ui.page.hooks :as hooks]
             [gensymbiosis.ui.page.profile :as profile]
             [gensymbiosis.ui.page.environments :as environments]
@@ -238,6 +239,7 @@
         _ (hooks/use-atom engine/!looking)
         _ (hooks/use-atom engine/!environments)
         own? (engine/own-world?)
+        spin-open? (:open? (hooks/use-atom engine/!spin))
         n (count picked)]
     (when side
       ($ :div {:class "squad-bar" :data-testid "squad-bar"}
@@ -251,6 +253,11 @@
                           :title "Pick all your robots on screen"
                           :on-click #(stage/select-in-view!)}
                  "Squad")
+              ($ :button {:class "quiet" :data-testid "flywheel-open"
+                          :title "Spin the flywheel to charge your side's battery"
+                          :aria-pressed (boolean spin-open?)
+                          :on-click #(swap! engine/!spin update :open? not)}
+                 "Spin")
               (when own?
                 ($ :button {:class "quiet" :data-testid "build-open"
                             :title "Build turrets and walls here, paid with your robots' energy"
@@ -302,6 +309,7 @@
                          (.setItem js/localStorage envs-key (str v))
                          (set-envs! v))
         {:keys [side can]} (hooks/use-atom engine/!side)
+        spin-open? (:open? (hooks/use-atom engine/!spin))
         ;; Asked once a visit while there's no side: :open, :closed or nil.
         [sides-ui set-sides-ui!] (uix/use-state nil)
         picker? (or (= :open sides-ui) (and can (nil? side) (nil? sides-ui)))]
@@ -314,6 +322,8 @@
              ($ night-veil)
              ($ world-switch)
              ($ squad-bar)
+             (when (and side spin-open?)
+               ($ flywheel/panel {:on-close #(swap! engine/!spin assoc :open? false)}))
              ($ profile/profile)
              (when picker? ($ side-picker {:on-close #(set-sides-ui! :closed)}))
              (when envs-open? ($ environments/panel)))))))
