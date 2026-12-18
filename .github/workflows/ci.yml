@@ -125,7 +125,7 @@ jobs:
           mcp '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"strains","arguments":{"n":3}}}' \
             | jq -e '.result.structuredContent.distinct >= 0 and (.result.structuredContent.strains | length <= 3)'
           # Environments: home and the two starters, linked, each its own world
-          curl -fsS http://127.0.0.1:8080/api/environments | jq -e '[.environments[].id] == ["home","dunes","highlands","marsh"]'
+          curl -fsS http://127.0.0.1:8080/api/environments | jq -e '[.environments[].id] == ["home","canyon","dunes","highlands","marsh"]'
           mcp '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"define_environment","arguments":{"id":"reef","source":"(def params {:contact 0.2}) (defn food [t] (range 5 15))"}}}' \
             | jq -e '.result.isError == false and .result.structuredContent.food == true'
           mcp '{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"census","arguments":{"env":"reef"}}}' \
