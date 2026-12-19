@@ -22,7 +22,34 @@
 (defn- f64 [n] #?(:clj (double-array n) :cljs (js/Float64Array. n)))
 (defn- i32 [n] #?(:clj (int-array n) :cljs (js/Int32Array. n)))
 
-(defn- rand-unit [] (- (* 2.0 (rand)) 1.0))
+
+;; ---------------------------------------------------------------------------
+;; The dish's own random numbers
+;;
+;; Every random choice inside the dish comes from a Park-Miller generator
+;; whose state lives in the world, so a snapshot holds it too and a run
+;; restored from a snapshot repeats exactly. Its products stay below 2^53,
+;; so doubles compute it exactly on the JVM and in the browser alike.
+
+(def ^:private rng-m 2147483647.0)
+
+(defn rand!
+  "The world's next random number in [0, 1)."
+  [world]
+  (let [^doubles st (:rng world)
+        x (aget st 0)
+        p (* x 48271.0)
+        x' (- p (* rng-m (Math/floor (/ p rng-m))))]
+    (aset st 0 x')
+    (/ (- x' 1.0) (- rng-m 1.0))))
+
+(defn- rand-unit! [world] (- (* 2.0 (rand! world)) 1.0))
+
+(defn seed!
+  "Restart the world's random numbers from `seed` (any positive integer)."
+  [world seed]
+  (aset ^doubles (:rng world) 0 (double (inc (mod (long seed) 2147483646))))
+  world)
 (defn- clamp-unit [v] (-> v (max -1.0) (min 1.0)))
 
 ;; ---------------------------------------------------------------------------
@@ -83,12 +110,13 @@
 (defn drift-genome
   "A genome wandered for `secs` seconds at `rate` per second: each number
   moves by up to rate·secs either way."
-  [g rate secs]
+  ([g rate secs] (drift-genome g rate secs rand))
+  ([g rate secs rnd]
   (let [d     (* rate secs)
-        shake (fn [v] (+ v (* d (rand-unit))))]
+        shake (fn [v] (+ v (* d (- (* 2.0 (rnd)) 1.0))))]
     (clamp-genome (-> g
                       (update :within (fn [w] (mapv #(mapv shake %) w)))
-                      (update :rival #(mapv shake %))))))
+                      (update :rival #(mapv shake %)))))))
 
 (defn drift-rate
   "How fast a genome drifts after `untended` seconds without a nudge."
@@ -120,9 +148,9 @@
 
 (defn- in-dish
   "A random point within `r` of (cx, cy), pulled inside the dish."
-  [cfg cx cy r]
-  (let [a  (* 2.0 Math/PI (rand))
-        d  (* r (Math/sqrt (rand)))
+  [world cfg cx cy r]
+  (let [a  (* 2.0 Math/PI (rand! world))
+        d  (* r (Math/sqrt (rand! world)))
         x  (+ cx (* d (Math/cos a)))
         y  (+ cy (* d (Math/sin a)))
         dx (- x 0.5) dy (- y 0.5)
@@ -134,8 +162,10 @@
 
 (defn make-world
   "A dish with each side's cells gathered in its own half, every cell's
-  genes set from its side's genome, and food sources scattered about."
-  [cfg sides]
+  genes set from its side's genome, and food sources scattered about.
+  The same `seed` (default: a random one) gives the same dish."
+  ([cfg sides] (make-world cfg sides (inc (rand-int 2000000000))))
+  ([cfg sides seed]
   (let [k      (type-count cfg)
         per    (:per-side cfg)
         cap    (* (:sides cfg) (:side-cap cfg))
@@ -151,35 +181,39 @@
                        :stock (f64 m) :phase (f64 m)}
                 ;; seconds of dish time so far
                 :clock (f64 1)
+                ;; the random number generator's state
+                :rng (f64 1)
                 ;; per side: born, starved, died alone, eaten
                 :tally {:born (f64 (:sides cfg)) :starved (f64 (:sides cfg))
                         :lonely (f64 (:sides cfg)) :eaten (f64 (:sides cfg))}}
         target (target-matrix cfg sides)
         {:keys [xs ys types energy genes]} world
         n      (* (:sides cfg) (:start-per-side cfg))]
+    (seed! world seed)
     (aset ^ints (:n world) 0 (int n))
     (dotimes [s (:sides cfg)]
       (let [a  (+ (* Math/PI 0.5) (* 2.0 Math/PI (/ s (:sides cfg))))
-            cx (+ 0.5 (* 0.22 (Math/cos a)))
-            cy (+ 0.5 (* 0.22 (Math/sin a)))]
+            off (if (= 1 (:sides cfg)) 0.0 0.22)
+            cx (+ 0.5 (* off (Math/cos a)))
+            cy (+ 0.5 (* off (Math/sin a)))]
         (dotimes [q (:start-per-side cfg)]
           (let [i     (+ (* s (:start-per-side cfg)) q)
                 t     (+ (* s per) (mod q per))
-                [x y] (in-dish cfg cx cy 0.2)]
+                [x y] (in-dish world cfg cx cy (:start-spread cfg 0.2))]
             (aset ^doubles xs i (double x))
             (aset ^doubles ys i (double y))
             (aset ^ints types i (int t))
-            (aset ^doubles energy i (* (:start-energy cfg) (+ 0.5 (rand))))
+            (aset ^doubles energy i (* (:start-energy cfg) (+ 0.5 (rand! world))))
             (dotimes [c k]
               (aset ^doubles genes (+ (* k i) c) (aget ^doubles target (+ (* k t) c))))))))
     (let [{:keys [xs ys stock phase]} (:food world)]
       (dotimes [f m]
-        (let [[x y] (in-dish cfg 0.5 0.5 0.35)]
+        (let [[x y] (in-dish world cfg 0.5 0.5 0.35)]
           (aset ^doubles xs f (double x))
           (aset ^doubles ys f (double y))
           (aset ^doubles stock f (* 0.5 (:food-stock cfg)))
           (aset ^doubles phase f (* 2.0 Math/PI (/ f m))))))
-    world))
+    world)))
 
 ;; ---------------------------------------------------------------------------
 ;; Forces
@@ -278,8 +312,8 @@
         sp (:food-speed cfg)
         R  (- (:dish-radius cfg) 0.08)]
     (dotimes [f (:food-sources cfg)]
-      (let [vx (+ (* 0.98 (aget ^doubles vxs f)) (* 0.2 sp (rand-unit)))
-            vy (+ (* 0.98 (aget ^doubles vys f)) (* 0.2 sp (rand-unit)))
+      (let [vx (+ (* 0.98 (aget ^doubles vxs f)) (* 0.2 sp (rand-unit! world)))
+            vy (+ (* 0.98 (aget ^doubles vys f)) (* 0.2 sp (rand-unit! world)))
             l  (Math/sqrt (+ (* vx vx) (* vy vy)))
             [vx vy] (if (> l sp) [(* sp (/ vx l)) (* sp (/ vy l))] [vx vy])
             x  (+ (aget ^doubles xs f) (* dt vx))
@@ -364,15 +398,15 @@
           (let [half (* 0.5 (aget ^doubles energy i))]
             (aset ^doubles energy i half)
             (aset ^doubles energy j half)
-            (aset ^doubles xs j (wrap-pos (+ (aget ^doubles xs i) (* spread (rand-unit)))))
-            (aset ^doubles ys j (wrap-pos (+ (aget ^doubles ys i) (* spread (rand-unit)))))
+            (aset ^doubles xs j (wrap-pos (+ (aget ^doubles xs i) (* spread (rand-unit! world)))))
+            (aset ^doubles ys j (wrap-pos (+ (aget ^doubles ys i) (* spread (rand-unit! world)))))
             (aset ^doubles vxs j (aget ^doubles vxs i))
             (aset ^doubles vys j (aget ^doubles vys i))
             (aset ^ints types j (int t))
             (dotimes [c k]
               (aset ^doubles genes (+ (* k j) c)
                     (clamp-unit (+ (aget ^doubles genes (+ (* k i) c))
-                                   (* (:mutation cfg) (rand-unit))))))
+                                   (* (:mutation cfg) (rand-unit! world))))))
             (aset ^ints counts s (int (inc (aget ^ints counts s))))
             (aset ^ints n 0 (int (inc j)))
             (tally! world cfg :born t)))))
@@ -383,8 +417,10 @@
 
 (defn step!
   "Advance the dish by one step of (:dt cfg) seconds, in place, with the
-  sides' genomes as they stand now."
-  [world cfg sides]
+  sides' genomes as they stand now. `scents` are [x y strength] points that
+  draw every cell within (:scent-sense cfg), whatever its drive."
+  ([world cfg sides] (step! world cfg sides nil))
+  ([world cfg sides scents]
   (let [{:keys [dt r-max friction-half-life force-factor dish-radius wall-width wall-force
                 metabolism lonely-below lonely-cost crowd-above crowd-cost uptake food-radius food-sense
                 food-pull bite cohesion per-side]} cfg
@@ -429,6 +465,16 @@
                     (aset ^doubles stock f (- (aget ^doubles stock f) got)))
                   (recur (inc f) px py (+ ate got)))
                 [px py ate]))
+            ;; scents the player dropped
+            [px py] (reduce (fn [[px py] [sx sy ss]]
+                              (let [dx (- sx x) dy (- sy y)
+                                    d  (Math/sqrt (+ (* dx dx) (* dy dy)))
+                                    r  (:scent-sense cfg 0.3)]
+                                (if (and (> d 1e-6) (< d r))
+                                  (let [p (* (:scent-pull cfg 1.0) ss (- 1.0 (/ d r)))]
+                                    [(+ px (* p (/ dx d))) (+ py (* p (/ dy d)))])
+                                  [px py])))
+                            [px py] scents)
             ;; the dish wall pushes back toward the middle
             dx (- x 0.5) dy (- y 0.5)
             d  (Math/sqrt (+ (* dx dx) (* dy dy)))
@@ -470,7 +516,7 @@
     (cull! world cfg)
     (divide! world cfg)
     (aset ^doubles (:clock world) 0 (+ (aget ^doubles (:clock world) 0) dt))
-    world))
+    world)))
 
 (defn clock [world] (aget ^doubles (:clock world) 0))
 
@@ -501,3 +547,118 @@
    (let [w (make-world cfg sides)]
      (dotimes [_ (int (/ secs (:dt cfg)))] (step! w cfg sides))
      {:counts (side-counts w cfg) :together (togetherness w cfg) :tally (tally w)})))
+
+;; ---------------------------------------------------------------------------
+;; Snapshots
+
+(defn- copy-array [a]
+  #?(:clj  (if (instance? (Class/forName "[I") a) (aclone ^ints a) (aclone ^doubles a))
+     :cljs (.slice a)))
+
+(def ^:private array-keys
+  [:n :xs :ys :vxs :vys :fxs :fys :energy :types :nbrs :kins :genes :clock :rng])
+
+(defn snapshot
+  "A copy of everything that changes as the dish runs. Restoring it with
+  `restore!` and running the same steps repeats the run exactly."
+  [world]
+  (-> (reduce (fn [m k] (assoc m k (copy-array (get world k)))) world array-keys)
+      (update :food #(update-vals % copy-array))
+      (update :tally #(update-vals % copy-array))))
+
+(defn restore!
+  "Put `snap` (from `snapshot`) back into `world`, in place."
+  [world snap]
+  (let [put! (fn [to from]
+               #?(:clj  (System/arraycopy from 0 to 0 (java.lang.reflect.Array/getLength from))
+                  :cljs (.set to from)))]
+    (doseq [k array-keys] (put! (get world k) (get snap k)))
+    (doseq [k (keys (:food world))] (put! (get-in world [:food k]) (get-in snap [:food k])))
+    (doseq [k (keys (:tally world))] (put! (get-in world [:tally k]) (get-in snap [:tally k])))
+    world))
+
+(defn same-state?
+  "Whether two worlds (or snapshots) hold exactly the same cells and food."
+  [a b]
+  (let [n (live-count a)
+        eq (fn [k len] (every? #(== (aget ^doubles (get a k) %) (aget ^doubles (get b k) %)) (range len)))]
+    (and (= n (live-count b))
+         (every? #(eq % n) [:xs :ys :vxs :vys :energy])
+         (every? #(== (aget ^ints (:types a) %) (aget ^ints (:types b) %)) (range n))
+         (== (aget ^doubles (:rng a) 0) (aget ^doubles (:rng b) 0)))))
+
+;; ---------------------------------------------------------------------------
+;; Colonies
+
+(defn colonies
+  "Groups of cells linked by chains of neighbours closer than (:link cfg)
+  times r-max, biggest first, each {:n :cx :cy :spin :types}. Colonies
+  smaller than (:colony-min cfg) are left out. :spin is the colony's
+  turning, -1..1: how much of its cells' motion goes round its middle;
+  :turn is how fast that is."
+  [world cfg]
+  (let [n      (live-count world)
+        {:keys [xs ys vxs vys types]} world
+        link   (* (:link cfg 0.5) (:r-max cfg))
+        g      (grid-size (:r-max cfg))
+        _      (build-grid! world g)
+        cell-of (:cell-of world)
+        order  (:order world)
+        starts (let [st (i32 (inc (* g g)))]
+                 (dotimes [i n]
+                   (let [c (aget ^ints cell-of i)]
+                     (aset ^ints st (inc c) (int (inc (aget ^ints st (inc c)))))))
+                 (dotimes [c (* g g)]
+                   (aset ^ints st (inc c) (int (+ (aget ^ints st (inc c)) (aget ^ints st c)))))
+                 st)
+        parent (i32 n)
+        root   (fn [i]
+                 ;; path halving, so long chains stay short
+                 (loop [i i]
+                   (let [p (aget ^ints parent i)]
+                     (if (== p i) i
+                         (let [gp (aget ^ints parent p)]
+                           (aset ^ints parent i (int gp))
+                           (recur gp))))))]
+    (dotimes [i n] (aset ^ints parent i (int i)))
+    (dotimes [i n]
+      (let [c  (aget ^ints cell-of i)
+            cx (mod c g) cy (quot c g)
+            xi (aget ^doubles xs i) yi (aget ^doubles ys i)]
+        (dotimes [o 9]
+          (let [nc (+ (* g (mod (+ cy (quot o 3) -1) g)) (mod (+ cx (mod o 3) -1) g))]
+            (loop [s (aget ^ints starts nc)]
+              (when (< s (aget ^ints starts (inc nc)))
+                (let [j (aget ^ints order s)]
+                  (when (< i j)
+                    (let [rx (wrap-delta (- (aget ^doubles xs j) xi))
+                          ry (wrap-delta (- (aget ^doubles ys j) yi))]
+                      (when (< (+ (* rx rx) (* ry ry)) (* link link))
+                        (let [a (root i) b (root j)]
+                          (when-not (== a b) (aset ^ints parent a (int b))))))))
+                (recur (inc s))))))))
+    (let [groups (vals (group-by root (range n)))]
+      (->> groups
+           (filter #(>= (count %) (:colony-min cfg 5)))
+           (map (fn [ids]
+                  (let [m   (count ids)
+                        cx  (/ (reduce + (map #(aget ^doubles xs %) ids)) m)
+                        cy  (/ (reduce + (map #(aget ^doubles ys %) ids)) m)
+                        vx  (/ (reduce + (map #(aget ^doubles vxs %) ids)) m)
+                        vy  (/ (reduce + (map #(aget ^doubles vys %) ids)) m)
+                        [l a t] (reduce (fn [[l a t] i]
+                                          (let [rx (- (aget ^doubles xs i) cx) ry (- (aget ^doubles ys i) cy)
+                                                ux (- (aget ^doubles vxs i) vx) uy (- (aget ^doubles vys i) vy)
+                                                cr (- (* rx uy) (* ry ux))
+                                                rr (Math/sqrt (+ (* rx rx) (* ry ry)))]
+                                            [(+ l cr)
+                                             (+ a (* rr (Math/sqrt (+ (* ux ux) (* uy uy)))))
+                                             (+ t (if (pos? rr) (/ cr rr) 0.0))]))
+                                        [0.0 0.0 0.0] ids)]
+                    {:n m :cx cx :cy cy :vx vx :vy vy
+                     :spin (if (pos? a) (/ l a) 0.0)
+                     ;; mean speed round the middle, in dish widths per second
+                     :turn (/ t m)
+                     :types (frequencies (map #(aget ^ints types %) ids))})))
+           (sort-by (comp - :n))
+           vec))))
