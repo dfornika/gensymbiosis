@@ -588,7 +588,7 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
 @media (orientation: portrait), (max-width: 760px) {
   main.bench-view { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "dish" "strip"; padding: .3rem .4rem; gap: .35rem; }
   /* leave the strip room for a head line, the tabs, a switch and three sliders */
-  .bench-dish { width: min(100%, calc(var(--bench-h) - 18.6rem)); max-width: calc(100vw - .8rem); min-width: 12rem; }
+  .bench-dish { width: min(100%, calc(var(--bench-h) - 19.8rem)); max-width: calc(100vw - .8rem); min-width: 12rem; }
   .bench-side { display: none; }
 }
 /* sideways: the goal and gauges have their own column, so not as tabs */
@@ -627,3 +627,5 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
 .bench-done-count { background: #121828; color: #8b95a8; border: 1px solid #263048; border-radius: 1rem; padding: 0 .5rem; min-height: 1.6rem; font-size: .8rem; flex-shrink: 0; }
 .bench-done-count.some { color: #6fe09a; border-color: #2f6a46; }
 .bench-goals-pop { background: #0c111d; border: 1px solid #263048; border-radius: .5rem; padding: .4rem .6rem; }
+.bench-goal-short { margin: -.2rem 0 0; font-size: .76rem; color: #aab4c8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bench-done { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

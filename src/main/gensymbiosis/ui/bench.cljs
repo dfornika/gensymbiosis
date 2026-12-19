@@ -721,9 +721,10 @@
             (when (<= (- (clock) t) (:refund-window (cfg)))
               ($ :button {:class "quiet bench-undo" :data-testid "bench-undo" :on-click undo!}
                  "Undo +" (fmt cost 1)))))
-       (when-let [[d t] (:just-done b)]
-         (when (< (- (clock) t) 8)
-           ($ :p {:class "bench-done" :data-testid "bench-done"} "✓ " d " done. New controls unlocked.")))
+       (if-let [[d t] (and (:just-done b) (< (- (clock) (second (:just-done b))) 8) (:just-done b))]
+         ($ :p {:class "bench-done" :data-testid "bench-done"} "✓ " d " done. New controls unlocked.")
+         ($ :p {:class "bench-goal-short" :data-testid "bench-goal-short"}
+            (if-let [gl (get gauges/goals (:goal b))] (:short gl) "Next round: more ways to steer.")))
        (when goals?
          ($ :div {:class "bench-goals-pop" :data-testid "bench-goals-pop"}
             ($ goal-panel {:b b})))
