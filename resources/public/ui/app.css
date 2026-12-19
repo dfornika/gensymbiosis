@@ -590,8 +590,9 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
   /* the strip has a fixed height (head, goal line, tabs, a switch and three
      one-line sliders); the dish takes whatever is left above it */
   .bench-strip { height: min(17.5rem, calc(var(--bench-h) * .6)); }
-  .bench-center { container-type: size; min-height: 0; }
-  .bench-dish { width: min(100cqw, calc(100cqh - 1.7rem)); }
+  .bench-center { min-height: 0; overflow: hidden; }
+  /* --dish is measured from the space .bench-center has (see use-fit) */
+  .bench-dish { width: var(--dish, min(100%, 18rem)); }
   .bench-pad { width: min(100%, 7.5rem); }
   .bench-side { display: none; }
 }

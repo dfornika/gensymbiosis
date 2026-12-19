@@ -822,12 +822,25 @@
                     (when el
                       (let [top (.-top (.getBoundingClientRect el))
                             h   (- (if vv (.-height vv) js/window.innerHeight) (max 0 top))]
-                        (.setProperty (.-style el) "--bench-h" (str (js/Math.floor h) "px")))))]
+                        (.setProperty (.-style el) "--bench-h" (str (js/Math.floor h) "px")))))
+           ;; upright, the dish fills what the fixed-height strip leaves:
+           ;; the largest square that fits .bench-center above the gauge row
+           size!  (fn []
+                    (when-let [^js c (and el (.querySelector el ".bench-center"))]
+                      (let [^js mini (.querySelector c ".bench-mini")
+                            room     (- (.-clientHeight c) (if mini (+ (.-offsetHeight mini) 6) 0))
+                            d        (js/Math.floor (max 120 (min (.-clientWidth c) room)))]
+                        (.setProperty (.-style el) "--dish" (str d "px")))))
+           ro     (when (and el (exists? js/ResizeObserver))
+                    (js/ResizeObserver. (fn [_] (size!))))]
        (fit)
+       (size!)
+       (when-let [^js c (and ro (.querySelector el ".bench-center"))] (.observe ro c))
        (.addEventListener js/window "resize" fit)
        (when vv (.addEventListener vv "resize" fit))
        #(do (.removeEventListener js/window "resize" fit)
-            (when vv (.removeEventListener vv "resize" fit)))))
+            (when vv (.removeEventListener vv "resize" fit))
+            (when ro (.disconnect ro)))))
    [ref]))
 
 (defui bench-view []
