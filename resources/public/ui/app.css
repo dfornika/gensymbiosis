@@ -482,7 +482,7 @@ main.monitor { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
 main.cells-view { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1rem; padding: 1rem; background: #05050a; color: #dfe6f0; min-height: calc(100vh - 3.2rem); box-sizing: border-box; }
 .cells-stage { display: flex; justify-content: center; align-items: flex-start; }
 .cells-dish { width: min(100%, calc(100vh - 5.5rem)); aspect-ratio: 1; display: block; background: #05050a; touch-action: none; }
-.cells-panel { display: flex; flex-direction: column; gap: .8rem; font-size: .95rem; }
+.cells-panel { display: flex; flex-direction: column; gap: .8rem; font-size: .95rem; background: #0c111d; border-color: #1f2738; color: #dfe6f0; }
 .cells-panel .muted { color: #8b95a8; }
 .cells-dot { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; margin-right: .15rem; vertical-align: -1px; box-shadow: 0 0 6px currentColor; }
 .cells-counts { display: flex; justify-content: space-between; gap: .5rem; }

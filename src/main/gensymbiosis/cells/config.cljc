@@ -9,7 +9,7 @@
 (def config
   {;; physics, as in async-life (see gensymbiosis.cells.sim)
    :r-max              0.075 ;; interaction radius, in world units
-   :beta               0.3   ;; inner fraction of r-max where everything repels
+   :beta               0.45  ;; inner fraction of r-max where everything repels
    :friction-half-life 0.04  ;; seconds for velocity to halve
    :force-factor       5.0
    :dt                 0.02  ;; seconds of dish time per step
@@ -37,7 +37,7 @@
    ;; about 1/uptake seconds for a new setting to take hold
    :uptake             0.25
    ;; a same-side pull added when the drive dial is at "stay together"
-   :cohesion           0.35
+   :cohesion           0.2 
 
    ;; food: a few sources that wander, rise and fall
    :food-sources       4

@@ -15,6 +15,11 @@
 
 (def cfg config/config)
 
+(def look
+  "How the dish is drawn: a cell's glow as a fraction of the dish's width,
+  and how opaque it is (cells add up, so a crowd glows brighter)."
+  {:cell-size 0.02 :cell-alpha 0.6})
+
 (defn- fresh []
   (let [sides [config/your-start config/rival-ideal]]
     {:world     (sim/make-world cfg sides)
@@ -94,9 +99,9 @@
         _    (set! (.-height c) size)
         ctx  (.getContext c "2d")
         g    (.createRadialGradient ctx half half 0 half half half)]
-    (.addColorStop g 0.0 "rgba(255,255,255,1)")
-    (.addColorStop g 0.15 color)
-    (.addColorStop g 0.45 (str color "55"))
+    (.addColorStop g 0.0 color)
+    (.addColorStop g 0.18 (str color "cc"))
+    (.addColorStop g 0.45 (str color "33"))
     (.addColorStop g 1.0 (str color "00"))
     (set! (.-fillStyle ctx) g)
     (.fillRect ctx 0 0 size size)
@@ -114,7 +119,7 @@
         dpr  (or js/window.devicePixelRatio 1)
         r    (* px (:dish-radius cfg))
         {:keys [cells food]} @sprites
-        cell (* px 0.03)
+        cell (* px (:cell-size look))
         {:keys [xs ys types]} w
         {fx :xs fy :ys stock :stock} (:food w)]
     ;; trails: fade the last frame instead of clearing it
@@ -133,7 +138,7 @@
             s    (* px (+ 0.05 (* 0.11 full)))]
         (set! (.-globalAlpha ctx) (+ 0.25 (* 0.5 full)))
         (.drawImage ctx food (- (* px (aget fx f)) (/ s 2)) (- (* px (aget fy f)) (/ s 2)) s s)))
-    (set! (.-globalAlpha ctx) 0.9)
+    (set! (.-globalAlpha ctx) (:cell-alpha look))
     (dotimes [i (sim/live-count w)]
       (.drawImage ctx (nth cells (aget types i))
                   (- (* px (aget xs i)) (/ cell 2)) (- (* px (aget ys i)) (/ cell 2)) cell cell))
