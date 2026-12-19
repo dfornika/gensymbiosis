@@ -989,7 +989,8 @@ try {
     console.log(`cells shots failed: ${e.message.split('\n')[0]}`);
   }
 
-  // The learning bench: on a phone, then on a PC.
+  // The learning bench on a phone: upright (nothing should scroll), then
+  // sideways, then on a PC.
   try {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     const phone = await ctx.newPage();
@@ -998,65 +999,68 @@ try {
       console.log(`shot - ${name}: ${what}`);
     };
     const state = () => phone.evaluate(() => JSON.stringify(gensymbiosis.ui.bench.debug()));
+    const scrolls = () => phone.evaluate(() => `page ${document.documentElement.scrollHeight} tall in a ${innerHeight} window`);
     const release = (testid, value) => phone.getByTestId(testid).evaluate((el, v) => {
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       set.call(el, String(v));
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
     }, value);
+    const scrubTo = (frac) => phone.getByTestId('bench-scrub').evaluate((el, f) => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(el, String(Math.floor(Number(el.max) * f)));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, frac);
     await phone.goto(`${base}/ui/?view=cells&mode=bench`);
     await phone.getByTestId('bench-view').waitFor({ timeout: 20000 });
-    await phone.waitForTimeout(12000);
-    console.log(`bench at start: ${await state()}`);
-    await snap('22-bench-phone', 'a phone, 390 by 844: the learning bench, one consortium alone, the goal ladder under the dish');
-    // Raise every row (they stick), turn up the drive, and tap a scent.
-    for (const i of [0, 1, 2]) await release(`lever-row-${i}`, 0.4);
+    await phone.waitForTimeout(10000);
+    console.log(`bench upright: ${await scrolls()}; ${await state()}`);
+    await snap('23-bench-phone', 'a phone upright, 390 by 844: the dish on top with counts and the little matrix in its corners, one group of controls below');
+    for (const i of [0, 1, 2]) await release(`lever-row-${i}`, 0.45);
+    await phone.getByTestId('tab-drive').tap();
     await release('lever-drive', 0.6);
     const dish = await phone.getByTestId('cells-dish').boundingBox();
     await phone.touchscreen.tap(dish.x + dish.width * 0.3, dish.y + dish.height * 0.35);
     await phone.waitForTimeout(1500);
-    await snap('22a-bench-phone-changed', 'a phone: just after raising the rows and the drive and tapping a scent (gauges flash, undo offered)');
-    await phone.waitForTimeout(20000);
-    console.log(`bench after 20s of changes: ${await state()}`);
-    await snap('22b-bench-phone-later', 'a phone: 20 seconds later');
-    await phone.getByTestId('bench-gauges').scrollIntoViewIfNeeded();
-    await snap('22c-bench-phone-panel', 'a phone: the goals, gauges and levers under the dish');
-    await phone.evaluate(() => window.scrollTo(0, 0));
-    // Rewind, scrub to the middle, and resume with a nudge to the past.
-    await phone.getByTestId('bench-rewind-button').click();
-    const max = await phone.getByTestId('bench-scrub').getAttribute('max');
-    await phone.getByTestId('bench-scrub').evaluate((el, v) => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      set.call(el, String(v));
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-    }, Math.floor(Number(max) / 3));
-    await phone.waitForTimeout(800);
-    await snap('22d-bench-phone-scrub', 'a phone: rewound and paused, scrubbing back through the last ten seconds');
-    await phone.getByTestId('bench-noise').check();
-    await phone.getByTestId('bench-resume').click();
-    await phone.waitForTimeout(5000);
-    console.log(`bench 5s after resuming with a nudge: ${await state()}`);
-    await snap('22e-bench-phone-ghost', 'a phone: 5 s after resuming with the past changed a little; pale dots are the ghost of the old run');
-    // Resume again without the nudge: the rerun should match its ghost.
-    await phone.getByTestId('bench-rewind-button').click();
-    const max2 = await phone.getByTestId('bench-scrub').getAttribute('max');
-    await phone.getByTestId('bench-scrub').evaluate((el, v) => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      set.call(el, String(v));
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-    }, Math.floor(Number(max2) / 3));
-    await phone.getByTestId('bench-noise').uncheck();
-    await phone.getByTestId('bench-resume').click();
-    await phone.waitForTimeout(5000);
-    console.log(`bench 5s after resuming exactly: ${await state()}`);
-    await phone.waitForTimeout(40000);
+    await snap('23a-bench-phone-drive', 'a phone: the Drive group, just after raising the rows and drive and tapping a scent');
+    await phone.waitForTimeout(25000);
+    await phone.getByTestId('tab-gauges').tap();
+    await phone.waitForTimeout(500);
+    console.log(`bench after 25s: ${await state()}`);
+    await snap('23b-bench-phone-gauges', 'a phone: the Gauges group 25 s later');
+    // Rewind to near now and resume exactly: the rerun should match its ghost.
+    await phone.getByTestId('bench-rewind-button').tap();
+    await scrubTo(0.8);
+    await phone.waitForTimeout(600);
+    await snap('23c-bench-phone-scrub', 'a phone: rewound and paused, the scrubber over the dish');
+    await phone.getByTestId('bench-resume').tap();
+    await phone.waitForTimeout(1800);
+    console.log(`bench 1.8s after resuming exactly: ${await state()}`);
+    // Rewind again and resume with the past changed a little.
+    await phone.getByTestId('bench-rewind-button').tap();
+    await scrubTo(0.5);
+    await phone.getByTestId('bench-noise').tap();
+    await phone.getByTestId('bench-resume').tap();
+    await phone.waitForTimeout(4500);
+    console.log(`bench 4.5s after resuming with a nudge: ${await state()}`);
+    await snap('23d-bench-phone-ghost', 'a phone: 4.5 s after resuming with the past changed a little; white rings are the old run');
+    // The pad, once it's open (unlocked by the second goal), else its note.
+    await phone.getByTestId('tab-pad').tap();
+    await phone.waitForTimeout(400);
+    await snap('23e-bench-phone-pad', 'a phone: the Pad group (cohesion up and down, chase left and right), or its unlock note');
+    // Sideways.
+    await phone.setViewportSize({ width: 844, height: 390 });
+    await phone.waitForTimeout(2500);
+    console.log(`bench sideways: ${await scrolls()}`);
+    await snap('23f-bench-phone-landscape', 'a phone sideways, 844 by 390: controls left, dish in the middle, goal and gauges right');
+    await phone.waitForTimeout(30000);
     console.log(`bench a minute in: ${await state()}`);
     await ctx.close();
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${base}/ui/?view=cells&mode=bench`);
     await page.getByTestId('bench-view').waitFor({ timeout: 20000 });
-    await page.waitForTimeout(15000);
-    await shot('22f-bench-desktop', 'the learning bench on a PC');
+    await page.waitForTimeout(12000);
+    await shot('23g-bench-desktop', 'the learning bench on a PC');
   } catch (e) {
     console.log(`bench shots failed: ${e.message.split('\n')[0]}`);
   }

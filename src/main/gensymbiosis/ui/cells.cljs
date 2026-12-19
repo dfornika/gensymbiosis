@@ -151,12 +151,18 @@
       (.drawImage ctx (nth cells (aget types i))
                   (- (* px (aget xs i)) (/ cell 2)) (- (* px (aget ys i)) (/ cell 2)) cell cell))
     (when ghost
+      ;; the old run as small white rings, which show over the glow
       (set! (.-globalCompositeOperation ctx) "source-over")
-      (set! (.-globalAlpha ctx) 0.55)
-      (set! (.-fillStyle ctx) "#e8eef8")
-      (let [gx (:xs ghost) gy (:ys ghost) d (* 0.25 cell)]
+      (set! (.-globalAlpha ctx) 0.85)
+      (set! (.-strokeStyle ctx) "#ffffff")
+      (set! (.-lineWidth ctx) (* 1.2 dpr))
+      (let [gx (:xs ghost) gy (:ys ghost) r (* 0.22 cell)]
+        (.beginPath ctx)
         (dotimes [i (sim/live-count ghost)]
-          (.fillRect ctx (- (* px (aget gx i)) (/ d 2)) (- (* px (aget gy i)) (/ d 2)) d d))))
+          (let [x (* px (aget gx i)) y (* px (aget gy i))]
+            (.moveTo ctx (+ x r) y)
+            (.arc ctx x y r 0 (* 2 js/Math.PI))))
+        (.stroke ctx)))
     (set! (.-globalAlpha ctx) 1.0)))
 
 (defn- draw! [canvas]

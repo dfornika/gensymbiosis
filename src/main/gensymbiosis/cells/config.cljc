@@ -110,7 +110,15 @@
           :divergence-bins 24
           ;; gauges
           :link 0.5 :colony-min 5 :bins 12
-          :settle-band 0.02 :settle-hold 2.0
+          ;; settling: order must move by more than the band after a
+          ;; change, then hold within it for settle-hold seconds; if it
+          ;; hasn't moved after settle-give-up seconds, the change made no
+          ;; visible difference
+          :settle-band 0.02 :settle-hold 2.0 :settle-give-up 12.0
+          ;; a type with this few cells or fewer is about to die out
+          :extinct-warn 12
+          ;; how many seconds of per-type counts the dish's little graph shows
+          :count-history 40
           ;; goals
           :stick-share 0.45 :food-share 0.85 :split-share 0.3
           :spin-cells 15 :spin-min 0.35 :turn-speed 0.004
