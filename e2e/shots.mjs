@@ -958,7 +958,7 @@ try {
       console.log(`shot - ${name}: ${what}`);
     };
     const counts = () => phone.evaluate(() => JSON.stringify(gensymbiosis.ui.cells.debug()));
-    await phone.goto(`${base}/ui/?view=cells`);
+    await phone.goto(`${base}/ui/?view=cells&mode=versus`);
     await phone.getByTestId('cells-dish').waitFor({ timeout: 20000 });
     await phone.waitForTimeout(15000);
     console.log(`cells after 15s: ${await counts()}`);
@@ -981,12 +981,84 @@ try {
     console.log(`cells after 90s: ${await counts()}`);
     await ctx.close();
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`${base}/ui/?view=cells`);
+    await page.goto(`${base}/ui/?view=cells&mode=versus`);
     await page.getByTestId('cells-dish').waitFor({ timeout: 20000 });
     await page.waitForTimeout(20000);
     await shot('21c-cells-desktop', 'the cell dish on a PC, with the panel beside it');
   } catch (e) {
     console.log(`cells shots failed: ${e.message.split('\n')[0]}`);
+  }
+
+  // The learning bench: on a phone, then on a PC.
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    const phone = await ctx.newPage();
+    const snap = async (name, what) => {
+      await phone.screenshot({ path: `${dir}/${name}.png` });
+      console.log(`shot - ${name}: ${what}`);
+    };
+    const state = () => phone.evaluate(() => JSON.stringify(gensymbiosis.ui.bench.debug()));
+    const release = (testid, value) => phone.getByTestId(testid).evaluate((el, v) => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(el, String(v));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+    await phone.goto(`${base}/ui/?view=cells&mode=bench`);
+    await phone.getByTestId('bench-view').waitFor({ timeout: 20000 });
+    await phone.waitForTimeout(12000);
+    console.log(`bench at start: ${await state()}`);
+    await snap('22-bench-phone', 'a phone, 390 by 844: the learning bench, one consortium alone, the goal ladder under the dish');
+    // Raise every row (they stick), turn up the drive, and tap a scent.
+    for (const i of [0, 1, 2]) await release(`lever-row-${i}`, 0.4);
+    await release('lever-drive', 0.6);
+    const dish = await phone.getByTestId('cells-dish').boundingBox();
+    await phone.touchscreen.tap(dish.x + dish.width * 0.3, dish.y + dish.height * 0.35);
+    await phone.waitForTimeout(1500);
+    await snap('22a-bench-phone-changed', 'a phone: just after raising the rows and the drive and tapping a scent (gauges flash, undo offered)');
+    await phone.waitForTimeout(20000);
+    console.log(`bench after 20s of changes: ${await state()}`);
+    await snap('22b-bench-phone-later', 'a phone: 20 seconds later');
+    await phone.getByTestId('bench-gauges').scrollIntoViewIfNeeded();
+    await snap('22c-bench-phone-panel', 'a phone: the goals, gauges and levers under the dish');
+    await phone.evaluate(() => window.scrollTo(0, 0));
+    // Rewind, scrub to the middle, and resume with a nudge to the past.
+    await phone.getByTestId('bench-rewind-button').click();
+    const max = await phone.getByTestId('bench-scrub').getAttribute('max');
+    await phone.getByTestId('bench-scrub').evaluate((el, v) => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(el, String(v));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, Math.floor(Number(max) / 3));
+    await phone.waitForTimeout(800);
+    await snap('22d-bench-phone-scrub', 'a phone: rewound and paused, scrubbing back through the last ten seconds');
+    await phone.getByTestId('bench-noise').check();
+    await phone.getByTestId('bench-resume').click();
+    await phone.waitForTimeout(5000);
+    console.log(`bench 5s after resuming with a nudge: ${await state()}`);
+    await snap('22e-bench-phone-ghost', 'a phone: 5 s after resuming with the past changed a little; pale dots are the ghost of the old run');
+    // Resume again without the nudge: the rerun should match its ghost.
+    await phone.getByTestId('bench-rewind-button').click();
+    const max2 = await phone.getByTestId('bench-scrub').getAttribute('max');
+    await phone.getByTestId('bench-scrub').evaluate((el, v) => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(el, String(v));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, Math.floor(Number(max2) / 3));
+    await phone.getByTestId('bench-noise').uncheck();
+    await phone.getByTestId('bench-resume').click();
+    await phone.waitForTimeout(5000);
+    console.log(`bench 5s after resuming exactly: ${await state()}`);
+    await phone.waitForTimeout(40000);
+    console.log(`bench a minute in: ${await state()}`);
+    await ctx.close();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${base}/ui/?view=cells&mode=bench`);
+    await page.getByTestId('bench-view').waitFor({ timeout: 20000 });
+    await page.waitForTimeout(15000);
+    await shot('22f-bench-desktop', 'the learning bench on a PC');
+  } catch (e) {
+    console.log(`bench shots failed: ${e.message.split('\n')[0]}`);
   }
 
 } finally {

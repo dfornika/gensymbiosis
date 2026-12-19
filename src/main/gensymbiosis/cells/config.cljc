@@ -88,3 +88,38 @@
             [0.5 -0.2 0.3]]
    :rival  [-0.3 -0.3 -0.3]
    :drive  0.45})
+
+(def bench
+  "The learning bench: one consortium alone in the dish, a ladder of goals,
+  coarse levers, scents, rewind and gauges (gensymbiosis.ui.bench)."
+  (merge config
+         {:sides 1 :start-per-side 140 :side-cap 280 :start-spread 0.32
+          ;; gentler than a contest, so there's time to learn
+          :metabolism 0.15
+          :food-sources 3
+          ;; scents: tap the dish to drop one; cells within reach drift to it
+          :scent-sense 0.35 :scent-pull 1.6 :scent-life 8.0 :scents-max 3
+          ;; energy: small changes nearly free, big jumps cost more
+          :store-max 100.0 :store-regen 1.0
+          :cost-per-unit 6.0 :cost-power 1.5
+          :refund-window 5.0 ;; undo within this many seconds for a refund
+          ;; rewind: how far back, how often a frame is kept (in steps), and
+          ;; how big a nudge "change the past" gives the resumed run
+          :history-seconds 10.0 :snapshot-every 5 :replay-noise 0.005
+          ;; the divergence gauge compares runs on a finer grid than the rest
+          :divergence-bins 24
+          ;; gauges
+          :link 0.5 :colony-min 5 :bins 12
+          :settle-band 0.02 :settle-hold 2.0
+          ;; goals
+          :stick-share 0.45 :food-share 0.85 :split-share 0.3
+          :spin-cells 15 :spin-min 0.35 :turn-speed 0.004
+          :travel-share 0.25 :travel-speed 0.008}))
+
+(def bench-start
+  "The bench's starting genome: barely sticky, so the cells start as a mist."
+  {:within [[-0.1 -0.3 -0.35]
+            [-0.35 -0.1 -0.3]
+            [-0.3 -0.35 -0.1]]
+   :rival  [0.0 0.0 0.0]
+   :drive  0.0})

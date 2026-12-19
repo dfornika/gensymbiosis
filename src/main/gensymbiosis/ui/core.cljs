@@ -3,7 +3,7 @@
   token box."
   (:require [clojure.string :as str]
             [gensymbiosis.ui.api :as api]
-            [gensymbiosis.ui.cells :as cells]
+            [gensymbiosis.ui.bench :as bench]
             [gensymbiosis.ui.eva :as eva]
             [gensymbiosis.ui.galaxy :as galaxy]
             [gensymbiosis.ui.lab :as lab]
@@ -161,7 +161,7 @@
          "galaxy"    ($ eva/frame-always ($ galaxy/galaxy-view {:go-canvas! #(set-view! "canvas")}))
          "lab"       ($ eva/frame ($ lab/lab-view {:token token}))
          "monitor"   ($ eva/frame ($ monitor/monitor-view {:token token}))
-         "cells"     ($ cells/cells-view)
+         "cells"     ($ bench/cells-page)
          ($ page/page {:token token})))))
 
 ;; ---------------------------------------------------------------------------
