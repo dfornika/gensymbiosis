@@ -28,6 +28,7 @@
             [gensymbiosis.http.router :as router]
             [gensymbiosis.store :as store]
             [gensymbiosis.telemetry :as telemetry]
+            [gensymbiosis.vitals :as vitals]
             [ring.adapter.jetty :as jetty]))
 
 (defn rebuild-handler!
@@ -192,6 +193,7 @@
       (log/warn "Listening on" host "so other machines that can reach this one can reach the server."
                 "Reads are open to them; writes and /mcp still need the token."))
     (telemetry/watch! #(into {} (map (juxt :id :census)) (environments/describe (:environments system))))
+    (telemetry/watch-vitals! #(deref vitals/latest))
     (cond-> (assoc system :server server)
       (nrepl/port-of config) (assoc :nrepl (nrepl/start! (nrepl/port-of config))))))
 

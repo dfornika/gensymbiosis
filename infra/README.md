@@ -31,7 +31,12 @@ page for the same domain while the app is down (see below).
 - **Secrets Manager**: two secrets, passed in as `GOOGLE_CLIENT_SECRET` and
   `GENSYMBIOSIS_SESSION_SECRET`. Their names are generated (the stack's
   outputs show them) and they are deleted with the stack.
-- **CloudWatch log group**, kept for one week.
+- **CloudWatch log group**, kept for one week, and a **dashboard**
+  (`Gensymbiosis-keeping-up`) of the service's CPU and memory and the
+  server's once-a-minute vitals, read from the logs with Logs Insights. See
+  "Vitals" in docs/observability.md.
+- **ECS Exec** on the service, for a shell or a thread dump in the running
+  task (see "Looking inside the running server" in docs/observability.md).
 
 The image is built locally by `cdk deploy` (Docker must be running) and pushed
 to the CDK bootstrap ECR repository.
@@ -59,7 +64,8 @@ the app is up.
 
 The app is roughly $50 a month while it runs (ca-central-1 prices, light traffic): about
 $20 Fargate, $20 load balancer, $11 for three public IPv4 addresses, $1 for
-the rest.
+the rest. The dashboard is free within CloudWatch's free tier (three
+dashboards an account), $3 a month beyond it.
 
 ## Before the first deploy
 

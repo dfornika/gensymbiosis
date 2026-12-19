@@ -1496,7 +1496,29 @@
   {:state       (atom (seeded))
    :stop        (atom nil)
    :on-tick     (atom nil)
-   :on-move     (atom nil)})
+   :on-move     (atom nil)
+   :stats       (atom {})})
+
+;; How the world's own thread is keeping up, for the logs (see take-stats!).
+;; Each kind of work (:tick, :move, :send) counts how often it ran, its time
+;; in ms (total and longest) and, for the steps, how many times the step was
+;; thrown away and run again because another thread changed the world
+;; meanwhile (swap! retries). :behind is the longest a tick started late.
+
+(defn- note!
+  ([w k ms] (note! w k ms 1))
+  ([w k ms tries]
+   (when-let [a (:stats w)]
+     (swap! a update k (fn [{:keys [n total longest retries] :or {n 0 total 0.0 longest 0.0 retries 0}}]
+                         {:n (inc n) :total (+ total ms) :longest (max longest ms)
+                          :retries (+ retries (dec tries))})))))
+
+(defn- since-ms [^long t0] (/ (- (System/nanoTime) t0) 1e6))
+
+(defn take-stats!
+  "What the world's thread has noted since last time (see note!), cleared."
+  [w]
+  (when-let [a (:stats w)] (first (reset-vals! a {}))))
 
 (defn state [w] @(:state w))
 
@@ -1504,8 +1526,10 @@
 
 (defn tick!
   "Advance the world one tick, now. Returns the census."
-  [{:keys [state on-tick]}]
-  (swap! state step)
+  [{:keys [state on-tick] :as w}]
+  (let [t0 (System/nanoTime) tries (volatile! 0)]
+    (swap! state (fn [s] (vswap! tries inc) (step s)))
+    (note! w :tick (since-ms t0) @tries))
   (when-let [f @on-tick] (f @state))
   (census-of @state))
 
@@ -1519,9 +1543,13 @@
   fight, die, and walk out through gates (kept in :departures for whoever
   runs the gates). Calls on-move with the new state; every `events-every`
   steps, after that, clears its events."
-  [{:keys [state on-move]}]
-  (let [s (swap! state battle/step bury)]
-    (when-let [f @on-move] (f s))
+  [{:keys [state on-move] :as w}]
+  (let [t0    (System/nanoTime)
+        tries (volatile! 0)
+        s     (swap! state (fn [s] (vswap! tries inc) (battle/step s bury)))]
+    (note! w :move (since-ms t0) @tries)
+    (when-let [f @on-move]
+      (let [t1 (System/nanoTime)] (f s) (note! w :send (since-ms t1))))
     (when (zero? (mod (:frame s) events-every))
       (swap! state battle/clear-events))
     nil))
@@ -1839,7 +1867,9 @@
               (try (move! w)
                    (catch Throwable t (log/warn t "the battle step failed"))))
             (if (>= (System/currentTimeMillis) next-tick)
-              (do (try (tick! w)
+              (do (when-let [a (:stats w)]
+                    (swap! a update :behind (fnil max 0) (- (System/currentTimeMillis) next-tick)))
+                  (try (tick! w)
                        (catch Throwable t (log/warn t "the world's tick failed")))
                   (recur (+ (max next-tick (- (System/currentTimeMillis) tick-ms)) tick-ms)))
               (recur next-tick))))))

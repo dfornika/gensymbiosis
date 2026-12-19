@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as efs from 'aws-cdk-lib/aws-efs';
@@ -214,7 +215,9 @@ export class GensymbiosisStack extends cdk.Stack {
       platformVersion: ecs.FargatePlatformVersion.LATEST,
       circuitBreaker: { enable: true, rollback: true },
       healthCheckGracePeriod: cdk.Duration.minutes(3),
-      enableExecuteCommand: false,
+      // ECS Exec: a shell in the running task, for thread dumps and the like
+      // (see "Looking inside the running server" in docs/running.md).
+      enableExecuteCommand: true,
     });
     fileSystem.connections.allowDefaultPortFrom(service);
     // The task can only mount the kept file system once its mount targets exist.
@@ -262,6 +265,88 @@ export class GensymbiosisStack extends cdk.Stack {
       setIdentifier: 'app',
     });
 
+    // A dashboard of how the server is keeping up: the service's CPU and
+    // memory, and the once-a-minute vitals lines (gensymbiosis.vitals) read
+    // with Logs Insights, so no custom metrics to pay for.
+    const vitals = (q: string) => [`filter id = "gensymbiosis.vitals/world"`, q];
+    const jvm = (q: string) => [`filter id = "gensymbiosis.vitals/jvm"`, q];
+    const logGroupNames = [logGroup.logGroupName];
+    const dashboard = new cloudwatch.Dashboard(this, 'Dashboard', {
+      dashboardName: `${this.stackName}-keeping-up`,
+      defaultInterval: cdk.Duration.hours(6),
+    });
+    dashboard.addWidgets(
+      new cloudwatch.GraphWidget({
+        title: 'Service CPU and memory (% of the task)',
+        width: 12,
+        left: [
+          service.metricCpuUtilization({ period: cdk.Duration.minutes(1), statistic: 'Average' }),
+          service.metricMemoryUtilization({ period: cdk.Duration.minutes(1), statistic: 'Average' }),
+        ],
+        leftYAxis: { min: 0, max: 110 },
+      }),
+      new cloudwatch.LogQueryWidget({
+        title: 'JVM: CPU (% of one core) and GC (% of the minute)',
+        width: 12,
+        logGroupNames,
+        view: cloudwatch.LogQueryVisualizationType.LINE,
+        queryLines: jvm('stats max(data.cpu_pct) as cpu, max(data.gc_ms) / 600 as gc by bin(1m)'),
+      }),
+    );
+    dashboard.addWidgets(
+      new cloudwatch.LogQueryWidget({
+        title: 'Each world over the dashboard\'s time range (120 ticks a minute is full speed)',
+        width: 24,
+        height: 6,
+        logGroupNames,
+        view: cloudwatch.LogQueryVisualizationType.TABLE,
+        queryLines: vitals([
+          'stats avg(data.ticks) as ticks_a_minute, min(data.ticks) as worst_minute,',
+          '  max(data.tick_max) as longest_tick_ms, max(data.move_max) as longest_battle_ms,',
+          '  sum(data.tick_retries) as tick_retries, sum(data.move_retries) as battle_retries,',
+          '  max(data.behind_max) as latest_tick_ms, max(data.hosts) as most_robots',
+          '  by data.env',
+        ].join(' ')),
+      }),
+    );
+    dashboard.addWidgets(
+      new cloudwatch.LogQueryWidget({
+        title: 'Home: ticks and battle steps a minute',
+        width: 8,
+        logGroupNames,
+        view: cloudwatch.LogQueryVisualizationType.LINE,
+        queryLines: vitals('filter data.env = "home" | stats max(data.ticks) as ticks, max(data.moves) / 5 as battle_steps_over_5 by bin(1m)'),
+      }),
+      new cloudwatch.LogQueryWidget({
+        title: 'Home: longest tick and battle step (ms)',
+        width: 8,
+        logGroupNames,
+        view: cloudwatch.LogQueryVisualizationType.LINE,
+        queryLines: vitals('filter data.env = "home" | stats max(data.tick_max) as tick, max(data.move_max) as battle, max(data.send_max) as send by bin(1m)'),
+      }),
+      new cloudwatch.LogQueryWidget({
+        title: 'Home: steps run again (swap! retries) and robots',
+        width: 8,
+        logGroupNames,
+        view: cloudwatch.LogQueryVisualizationType.LINE,
+        queryLines: vitals('filter data.env = "home" | stats max(data.tick_retries) as tick_retries, max(data.move_retries) as battle_retries, max(data.hosts) as robots by bin(1m)'),
+      }),
+    );
+    dashboard.addWidgets(
+      new cloudwatch.LogQueryWidget({
+        title: 'Warnings and errors',
+        width: 24,
+        logGroupNames,
+        view: cloudwatch.LogQueryVisualizationType.TABLE,
+        queryLines: [
+          'fields @timestamp, level, ns, msg',
+          'filter level = "warn" or level = "error"',
+          'sort @timestamp desc',
+          'limit 50',
+        ],
+      }),
+    );
+
     new cdk.CfnOutput(this, 'Url', { value: `https://${props.domainName}` });
     new cdk.CfnOutput(this, 'GoogleClientSecretName', { value: googleClientSecret.secretName });
     new cdk.CfnOutput(this, 'SessionSecretName', { value: sessionSecret.secretName });
@@ -271,5 +356,9 @@ export class GensymbiosisStack extends cdk.Stack {
     });
     new cdk.CfnOutput(this, 'ClusterName', { value: cluster.clusterName });
     new cdk.CfnOutput(this, 'ServiceName', { value: service.serviceName });
+    new cdk.CfnOutput(this, 'LogGroupName', { value: logGroup.logGroupName });
+    new cdk.CfnOutput(this, 'DashboardUrl', {
+      value: `https://${this.region}.console.aws.amazon.com/cloudwatch/home?region=${this.region}#dashboards/dashboard/${dashboard.dashboardName}`,
+    });
   }
 }

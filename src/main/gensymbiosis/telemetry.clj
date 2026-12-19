@@ -213,6 +213,49 @@
                 (.record ^ObservableDoubleMeasurement o (double v)
                          (Attributes/of world-key (str id)))))))))))
 
+(def vitals-gauges
+  "The numbers of gensymbiosis.vitals, as gauges: metric name, key in a
+  vitals line, description. They change once a minute, when the lines are
+  written; the world ones carry the world's id."
+  {:world [["gensymbiosis.world.ticks"        :ticks        "Ticks done in the last minute (120 is full speed)"]
+           ["gensymbiosis.world.tick_avg"     :tick_avg     "Mean time of a tick, ms"]
+           ["gensymbiosis.world.tick_max"     :tick_max     "Longest tick, ms"]
+           ["gensymbiosis.world.tick_retries" :tick_retries "Ticks run again because the world changed under them"]
+           ["gensymbiosis.world.moves"        :moves        "Battle steps done in the last minute"]
+           ["gensymbiosis.world.move_avg"     :move_avg     "Mean time of a battle step, ms"]
+           ["gensymbiosis.world.move_max"     :move_max     "Longest battle step, ms"]
+           ["gensymbiosis.world.move_retries" :move_retries "Battle steps run again because the world changed under them"]
+           ["gensymbiosis.world.send_avg"     :send_avg     "Mean time to send the battlefield to the pages, ms"]
+           ["gensymbiosis.world.behind_max"   :behind_max   "Latest a tick started, ms"]]
+   :jvm   [["gensymbiosis.jvm.cpu_pct"     :cpu_pct     "CPU used, percent of one core"]
+           ["gensymbiosis.jvm.cpus"        :cpus        "Processors the JVM sees"]
+           ["gensymbiosis.jvm.gc_ms"       :gc_ms       "Garbage collection in the last minute, ms"]
+           ["gensymbiosis.jvm.heap_mb"     :heap_mb     "Heap in use, MB"]
+           ["gensymbiosis.jvm.heap_max_mb" :heap_max_mb "Largest heap allowed, MB"]
+           ["gensymbiosis.jvm.threads"     :threads     "Live threads"]]})
+
+(defn- gauge [^Meter m metric doc f]
+  (-> (.gaugeBuilder m metric)
+      (.setDescription doc)
+      (.buildWithCallback
+       (reify Consumer
+         (accept [_ o] (try (f o) (catch Exception _ nil)))))))
+
+(defn- watch-vitals-on!
+  "Gauges read from `latest-fn` (no args, returns {:worlds {id line} :jvm line})."
+  [^Meter m latest-fn]
+  (doall
+   (concat
+    (for [[metric k doc] (:world vitals-gauges)]
+      (gauge m metric doc
+             (fn [o] (doseq [[id line] (:worlds (latest-fn))
+                             :let [v (get line k)] :when (number? v)]
+                       (.record ^ObservableDoubleMeasurement o (double v) (Attributes/of world-key (str id)))))))
+    (for [[metric k doc] (:jvm vitals-gauges)]
+      (gauge m metric doc
+             (fn [o] (let [v (get (:jvm (latest-fn)) k)]
+                       (when (number? v) (.record ^ObservableDoubleMeasurement o (double v))))))))))
+
 (defn- http-instruments [^Meter m]
   {:requests (-> (.counterBuilder m "gensymbiosis.http.requests")
                  (.setDescription "API requests, by route and status")
@@ -263,6 +306,13 @@
   [census-fn]
   (when-let [m (:meter @state)]
     (swap! state assoc :gauges (watch-worlds! m census-fn))))
+
+(defn watch-vitals!
+  "With OpenTelemetry on: report the vitals (gensymbiosis.vitals) as gauges,
+  read with `latest-fn` ({:worlds {id line} :jvm line})."
+  [latest-fn]
+  (when-let [m (:meter @state)]
+    (swap! state update :gauges concat (watch-vitals-on! m latest-fn))))
 
 (defn stop!
   "Flush and close OpenTelemetry, if it was on."
