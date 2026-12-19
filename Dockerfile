@@ -4,12 +4,20 @@
 # the same images as on Docker Hub, so builds don't depend on Docker Hub's
 # sign-in service, which has turned CI's pulls away with 401s.
 
+# Node for the UI build: the current LTS from the official image, since
+# Debian bookworm's own nodejs package is Node 18, which reached end of life
+# in April 2025. Only node and npm are copied over.
+FROM public.ecr.aws/docker/library/node:26-bookworm-slim AS node
+
 FROM public.ecr.aws/docker/library/clojure:temurin-21-tools-deps-bookworm AS build
-RUN apt-get update \
- && apt-get install -y --no-install-recommends nodejs npm \
- && rm -rf /var/lib/apt/lists/*
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+ && node --version && npm --version
 WORKDIR /src
-# Dependencies first, so they cache between code changes.
+# Dependencies first, so they cache between code changes (and, in CI, in
+# GitHub's build cache, so Maven Central isn't asked for them on every run).
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY deps.edn ./

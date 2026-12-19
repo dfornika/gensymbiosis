@@ -45,15 +45,21 @@ jobs:
         run: |
           curl -fsSL -o /tmp/linux-install.sh https://github.com/clojure/brew-install/releases/latest/download/linux-install.sh
           sudo bash /tmp/linux-install.sh
+      # Maven and git deps. A change to deps.edn starts from the last cache
+      # (restore-keys), so only what's new is downloaded: Maven Central
+      # answers a burst of downloads with 429 Too Many Requests.
       - uses: actions/cache@v6
         with:
           path: |
             ~/.m2/repository
             ~/.gitlibs
+            .cpcache
           key: clj-${{ hashFiles('deps.edn', 'shadow-cljs.edn') }}
+          restore-keys: clj-
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          # The current LTS line
+          node-version: "26"
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Build the UI (ClojureScript, shadow-cljs)
@@ -318,11 +324,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: docker compose up (XTDB and the app, built from the Dockerfile)
+      # Build the image with GitHub's build cache, so the dependency layers
+      # (npm ci, and clojure -P, which asks Maven Central for every jar) are
+      # reused until package-lock.json or deps.edn change.
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the app image (cached layers)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: gensymbiosis-app:latest
+          cache-from: type=gha,scope=app-image
+          cache-to: type=gha,scope=app-image,mode=max
+      - name: docker compose up (XTDB and the app image built above)
         env:
           GENSYMBIOSIS_TOKEN: ci-token
         run: |
-          docker compose --profile app up -d --build
+          docker compose --profile app up -d --no-build
           for i in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:8080/health && break; sleep 2; done
           docker compose logs app | tail -20
           curl -fsS http://127.0.0.1:8080/ui/ | grep -q '/ui/js/main.js'

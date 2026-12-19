@@ -28,6 +28,9 @@ services:
   app:
     profiles: [app]
     build: .
+    # The name the built image gets, so CI can build it with its own cache
+    # first and compose then uses it as is.
+    image: gensymbiosis-app:latest
     depends_on: [xtdb]
     environment:
       # Inside a container 0.0.0.0 is the only way in; the port mapping below
