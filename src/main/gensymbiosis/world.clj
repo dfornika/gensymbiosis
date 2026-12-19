@@ -217,7 +217,9 @@
   (let [s (assoc-in s [:lineage id] (cond-> {:parent parent :kind kind :born (:tick s) :hue hue}
                                       name (assoc :name name)))]
     (if (> (count (:lineage s)) (+ lineage-size 200))
-      (update s :lineage #(into {} (take-last lineage-size (sort-by (comp id-number key) %))))
+      ;; Oldest first, by id number, each worked out once (sort-by calls
+      ;; its key on every comparison, and these are regexes).
+      (update s :lineage #(into {} (map peek) (take-last lineage-size (sort-by first (map (fn [e] [(id-number (key e)) e]) %)))))
       s)))
 
 (defn macros [s] (or (:macros s) dna/default-macros))
