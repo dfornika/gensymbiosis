@@ -93,12 +93,12 @@
   "The learning bench: one consortium alone in the dish, a ladder of goals,
   coarse levers, scents, rewind and gauges (gensymbiosis.ui.bench)."
   (merge config
-         {:sides 1 :start-per-side 140 :side-cap 280 :start-spread 0.32
+         {:sides 1 :start-per-side 300 :side-cap 420 :start-spread 0.36
           ;; gentler than a contest, so there's time to learn
           :metabolism 0.15
           :food-sources 3
           ;; scents: tap the dish to drop one; cells within reach drift to it
-          :scent-sense 0.35 :scent-pull 1.6 :scent-life 8.0 :scents-max 3
+          :scent-sense 0.25 :scent-pull 0.8 :scent-life 8.0 :scents-max 3
           ;; energy: small changes nearly free, big jumps cost more
           :store-max 100.0 :store-regen 1.0
           :cost-per-unit 6.0 :cost-power 1.5
@@ -119,6 +119,10 @@
           :extinct-warn 12
           ;; how many seconds of per-type counts the dish's little graph shows
           :count-history 40
+          ;; goals hold for their own :hold seconds times this
+          :goal-hold-scale 1.0
+          ;; the pad's two levers (the dev panel can change them)
+          :pad-x [:chase] :pad-y [:cohesion]
           ;; goals
           :stick-share 0.45 :food-share 0.85 :split-share 0.3
           :spin-cells 15 :spin-min 0.35 :turn-speed 0.004

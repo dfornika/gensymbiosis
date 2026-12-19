@@ -542,7 +542,7 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
 .bench-g-label { font-size: .72rem; color: #8b95a8; grid-column: 1 / -1; }
 .bench-g-means { font-size: .66rem; color: #6c768b; grid-column: 1 / -1; line-height: 1.15; }
 .bench-lever { display: flex; flex-direction: column; gap: .05rem; font-size: .85rem; }
-.bench-lever input { width: 100%; height: 1.9rem; accent-color: #ffd23f; margin: 0; }
+.bench-lever input { width: 100%; height: 1.8rem; accent-color: #ffd23f; margin: 0; }
 .bench-lever .bad, .bench-pad-note .bad { color: #ff7a85; }
 .bench-cells { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 .4rem; }
 .bench-row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
@@ -586,7 +586,8 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
 /* phones held upright, and narrow windows: dish on top, strip below */
 @media (orientation: portrait), (max-width: 760px) {
   main.bench-view { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "dish" "strip"; padding: .3rem .4rem; gap: .35rem; }
-  .bench-dish { width: min(100%, 62dvh); max-width: calc(100vw - .8rem); }
+  /* leave the strip room for a head line, the tabs, a switch and three sliders */
+  .bench-dish { width: min(100%, calc(var(--bench-h) - 17rem)); max-width: calc(100vw - .8rem); min-width: 12rem; }
   .bench-side { display: none; }
 }
 /* sideways: the goal and gauges have their own column, so not as tabs */
@@ -601,3 +602,16 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
   .bench-gauges { grid-template-columns: repeat(2, 1fr); }
   .bench-g-means { display: none; }
 }
+/* round 4: the matrix switch, losing, and the dev panel */
+.bench-switch { display: flex; gap: 0; border: 1px solid #263048; border-radius: .5rem; overflow: hidden; flex-shrink: 0; }
+.bench-switch-opt { flex: 1; background: transparent; color: #aab4c8; border: 0; border-right: 1px solid #263048; border-radius: 0; min-height: 2rem; padding: .1rem .3rem; font-size: .82rem; }
+.bench-switch-opt:last-child { border-right: 0; }
+.bench-switch-opt.on { background: #263048; color: #fff; }
+.ov-lost { left: 8%; right: 8%; top: 30%; background: rgba(30,10,14,.94); border: 1px solid #ff7a85; border-radius: .6rem; padding: .6rem .8rem; text-align: center; font-size: .9rem; }
+.ov-lost p { margin: .2rem 0; }
+.ov-lost .ov-scrub-row { justify-content: center; margin-top: .4rem; }
+.ov-lost button { min-height: 2.4rem; padding: .2rem .9rem; }
+.bench-dev { display: flex; flex-direction: column; gap: .25rem; }
+.bench-dev p { margin: 0; font-size: .8rem; }
+.bench-dev-pick { font-size: .85rem; display: flex; gap: .4rem; align-items: center; }
+.bench-dev-pick select { background: #121828; color: #dfe6f0; border: 1px solid #263048; border-radius: .3rem; min-height: 1.9rem; }

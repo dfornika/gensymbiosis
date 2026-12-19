@@ -5,6 +5,8 @@
   little else as it can:
   - row i: how much type i is drawn to everyone (the row's mean);
   - column j: how much everyone is drawn to type j (the column's mean);
+  - self i: how much type i likes its own kind (one square of the
+    diagonal);
   - cohesion: how much more each type likes its own kind than the others
     (diagonal minus the rest), with the overall pull unchanged;
   - spread: how much everyone keeps apart (minus the mean of everything);
@@ -19,13 +21,14 @@
 (defn- nxt [i] (mod (inc i) size))
 
 (defn read-lever
-  "The value of `lever` ([:row i], [:col j], [:cohesion], [:spread], [:chase]
-  or [:cell i j]) in genome `g`."
+  "The value of `lever` ([:row i], [:col j], [:self i], [:cohesion],
+  [:spread], [:chase] or [:cell i j]) in genome `g`."
   [g [kind a b]]
   (let [m (:within g)]
     (case kind
       :row      (mean (nth m a))
       :col      (mean (map #(nth % a) m))
+      :self     (get-in m [a a])
       :cohesion (- (mean (map #(get-in m [% %]) (range size)))
                    (mean (for [[i j] (cells) :when (not= i j)] (get-in m [i j]))))
       :spread   (- (mean (for [[i j] (cells)] (get-in m [i j]))))
@@ -43,6 +46,7 @@
      (case kind
        :row      (each g (fn [[i _]] (= i a)) d)
        :col      (each g (fn [[_ j]] (= j a)) d)
+       :self     (add g [a a] d)
        ;; diagonal up by 2d/3 and the rest down by d/3: the gap grows by d
        ;; and the mean of all nine stays put
        :cohesion (-> g
