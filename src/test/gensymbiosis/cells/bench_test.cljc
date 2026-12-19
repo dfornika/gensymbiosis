@@ -45,7 +45,7 @@
 
 (deftest levers-read-and-set
   (let [g0 config/bench-start]
-    (doseq [lever [[:row 0] [:row 2] [:col 1] [:cohesion] [:spread] [:chase] [:cell 1 2]]]
+    (doseq [lever [[:row 0] [:row 2] [:col 1] [:self 1] [:cohesion] [:spread] [:chase] [:cell 1 2]]]
       (let [g1 (levers/set-lever g0 lever 0.3)]
         (is (close? 0.3 (levers/read-lever g1 lever)) (str lever))))
     (testing "cohesion keeps the overall pull"
@@ -54,6 +54,10 @@
     (testing "a row lever leaves the other rows alone"
       (let [g1 (levers/set-lever g0 [:row 0] 0.5)]
         (is (= (rest (:within g0)) (rest (:within g1))))))
+    (testing "self moves only its own square of the diagonal"
+      (let [g1 (levers/set-lever g0 [:self 1] 0.9)]
+        (is (= 0.9 (get-in g1 [:within 1 1])))
+        (is (= (assoc-in (:within g0) [1 1] 0.9) (:within g1)))))
     (testing "chase makes the matrix lopsided"
       (let [m (:within (levers/set-lever g0 [:chase] 0.4))]
         (is (> (get-in m [0 1]) (get-in m [1 0])))))

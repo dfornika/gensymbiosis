@@ -122,22 +122,27 @@
   "The bench's ladder: each goal is a reading held for :hold seconds, and
   reaching it unlocks :unlocks."
   [{:id :stick  :name "Stick together"
+    :short "half your cells in one clump"
     :hint "Get at least half your cells into one colony."
     :test (fn [r cfg] (>= (:biggest r) (:stick-share cfg)))
     :hold 3 :unlocks [:cohesion :spread]}
    {:id :food   :name "Reach the food"
+    :short "nearly all your cells on the green food"
     :hint "Get almost all your cells onto the green food. Try the drive, or tap the dish to leave a scent."
     :test (fn [r cfg] (>= (:at-food r) (:food-share cfg)))
     :hold 3 :unlocks [:chase]}
    {:id :split  :name "Split in two"
+    :short "two big colonies at once"
     :hint "Make two colonies that each hold almost a third of your cells."
     :test (fn [r _] (>= (:split r) 2))
     :hold 5 :unlocks [:cells]}
    {:id :spin   :name "Spin a colony"
+    :short "a colony turning round its middle"
     :hint "Get a colony of 15 or more cells turning round its middle."
     :test (fn [r _] (boolean (:spinning r)))
     :hold 4 :unlocks []}
    {:id :travel :name "Travel as a group"
+    :short "a big colony on the move"
     :hint "Move a colony holding a quarter of your cells across the dish."
     :test (fn [r _] (boolean (:travelling r)))
     :hold 5 :unlocks []}])
