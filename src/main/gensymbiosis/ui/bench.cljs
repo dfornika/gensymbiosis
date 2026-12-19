@@ -15,7 +15,8 @@
   exactly, unless you tick \"change the past a little\", which nudges every
   cell a hair's breadth. A ghost of the old run is drawn beside the new one,
   and the divergence gauge shows how far they drift apart."
-  (:require [gensymbiosis.cells.config :as config]
+  (:require [clojure.string :as string]
+            [gensymbiosis.cells.config :as config]
             [gensymbiosis.cells.gauges :as gauges]
             [gensymbiosis.cells.levers :as levers]
             [gensymbiosis.cells.sim :as sim]
@@ -71,7 +72,7 @@
 (defn- frame
   "A moment of the timeline: the dish and everything that steers it."
   [b]
-  (assoc (select-keys b [:genome :tuned-at :next-tick :scents])
+  (assoc (select-keys b [:genome :tuned-at :next-tick :scents :goal :held :unlocked :history])
          :t (sim/clock (:world b))
          :snap (sim/snapshot (:world b))))
 
@@ -128,20 +129,31 @@
         ok? (and g ((:test g) r cfg))
         held (if ok? (+ held dt) 0.0)
         done? (and g (>= held (:hold g)))
-        ;; settling: after a change, wait for order to hold steady
+        ;; settling: after a change, wait for order to move away from where
+        ;; it was, then to hold steady again
         st  (:settle b)
         st  (when st
-              (if (:done st)
+              (if (or (:done st) (:none st))
                 st
-                (let [samples (conj (filterv #(>= (first %) (- t (:settle-hold cfg))) (:samples st))
-                                    [t (:order r)])
+                (let [o       (:order r)
+                      base    (or (:base st) o)
+                      moved?  (or (:moved st) (> (js/Math.abs (- o base)) (:settle-band cfg)))
+                      samples (if moved?
+                                (conj (filterv #(>= (first %) (- t (:settle-hold cfg))) (:samples st)) [t o])
+                                [])
                       os      (map second samples)
-                      steady? (and (>= (- t (:since st)) (:settle-hold cfg))
+                      steady? (and moved? (seq samples)
+                                   (>= (- t (ffirst samples)) (* 0.9 (:settle-hold cfg)))
                                    (<= (- (apply max os) (apply min os)) (* 2 (:settle-band cfg))))]
-                  (cond-> (assoc st :samples samples)
-                    steady? (assoc :done (max 0.0 (- t (:settle-hold cfg) (:since st))))))))
-        ]
-    (cond-> (assoc b :reading r :readings-at t :held (if done? 0.0 held) :settle st)
+                  (cond-> (assoc st :base base :moved moved? :samples samples)
+                    steady? (assoc :done (max 0.0 (- t (:settle-hold cfg) (:since st))))
+                    (and (not moved?) (> (- t (:since st)) (:settle-give-up cfg))) (assoc :none true)))))
+        ;; per-type counts, one sample a second, for the little graph
+        hist (if (>= (- t (:history-at b 0.0)) 1.0)
+               (vec (take-last (:count-history cfg) (conj (:history b []) (:per-type r))))
+               (:history b []))]
+    (cond-> (assoc b :reading r :readings-at t :held (if done? 0.0 held) :settle st
+                   :history hist :history-at (if (identical? hist (:history b)) (:history-at b 0.0) t))
       done? (-> (update :goal inc)
                 (assoc :unlocked (into unlocked (:unlocks g)))
                 (assoc :just-done [(:name g) t])))))
@@ -181,22 +193,40 @@
         (assoc :mark {:t t :reading (:reading b)})
         (assoc :settle {:since t :samples []}))))
 
-(defn pull-lever!
-  "Move `lever` to `v`, paying for the size of the change. True if paid."
-  [lever v]
-  (let [b     (bench)
-        g     (:genome b)
-        delta (- v (if (= lever [:drive]) (:drive g) (levers/read-lever g lever)))
-        cost  (levers/cost cfg delta)
-        g'    (if (= lever [:drive])
-                (sim/clamp-genome (assoc g :drive v))
-                (levers/set-lever g lever v))]
+(defn read-any
+  "A lever's value in genome `g`, the drive dial included."
+  [g lever]
+  (if (= lever [:drive]) (:drive g) (levers/read-lever g lever)))
+
+(defn moved
+  "Genome `g` with each lever in `moves` ({lever value}) set, and what that
+  costs: each lever's change priced on its own."
+  [g moves]
+  (reduce (fn [[g cost] [lever v]]
+            [(if (= lever [:drive])
+               (sim/clamp-genome (assoc g :drive v))
+               (levers/set-lever g lever v))
+             (+ cost (levers/cost cfg (- v (read-any g lever))))])
+          [g 0.0] moves))
+
+(defn pull-levers!
+  "Move several levers at once ({lever value}), paying for each change.
+  True if paid."
+  [moves]
+  (let [b       (bench)
+        g       (:genome b)
+        [g' cost] (moved g moves)]
     (when (and (= :live (:mode b)) (>= (:store b) cost))
       (reset! !bench (-> b
                          (note-change {:genome g'})
                          (update :store - cost)
                          (assoc :undo {:t (clock) :prev g :cost cost})))
       true)))
+
+(defn pull-lever!
+  "Move `lever` to `v`, paying for the size of the change. True if paid."
+  [lever v]
+  (pull-levers! {lever v}))
 
 (defn undo! []
   (let [b (bench) {:keys [prev cost t]} (:undo b)]
@@ -239,7 +269,8 @@
           (aset xs c (+ (aget xs c) (* e (- (* 2 (js/Math.random)) 1))))
           (aset ys c (+ (aget ys c) (* e (- (* 2 (js/Math.random)) 1)))))))
     (reset! !bench (-> b
-                       (merge (select-keys f [:genome :tuned-at :next-tick :scents]))
+                       ;; goals and the count graph go back in time too
+                       (merge (select-keys f [:genome :tuned-at :next-tick :scents :goal :held :unlocked :history]))
                        (assoc :mode :live
                               :frames (subvec fs 0 (inc i))
                               :ghost (vec (subvec fs (inc i)))
@@ -247,6 +278,10 @@
                               :pending (vec (filter #(>= (:t %) (:t f)) (sort-by :t (:log b))))
                               :log (filterv #(< (:t %) (:t f)) (:log b))
                               :divergence 0.0
+                              :settle nil
+                              :history-at (:t f)
+                              :mark nil
+                              :just-done nil
                               :readings-at (:t f)
                               :steps (* (:snapshot-every cfg) (js/Math.round (/ (:t f) (* (:dt cfg) (:snapshot-every cfg))))))))))
 
@@ -259,6 +294,17 @@
 
 ;; ---------------------------------------------------------------------------
 ;; View
+
+;;
+;; Laid out so nothing scrolls on a phone: the dish on top with its
+;; readouts in the corners, and under it one group of controls at a time.
+;; Turned sideways, the dish sits in the middle with controls on the left
+;; and the goal and gauges on the right (room for a game-pad later).
+
+(defonce !preview
+  ;; the genome a control would make while it's being dragged, for the
+  ;; little matrix on the dish
+  (atom nil))
 
 (defn- on-frame [canvas]
   (advance!)
@@ -289,57 +335,95 @@
      [])
     b))
 
+(defn use-preview []
+  (let [[p set-p!] (uix/use-state nil)]
+    (uix/use-effect
+     (fn []
+       (add-watch !preview ::matrix (fn [_ _ _ n] (set-p! n)))
+       #(remove-watch !preview ::matrix))
+     [])
+    p))
+
 (defn- fmt [v d] (.toFixed (js/Number (or v 0)) d))
 (defn- pct [v] (str (js/Math.round (* 100 (or v 0))) "%"))
 (defn- dot [t] ($ :span {:class "cells-dot" :style {:background (nth config/colors t)}}))
 
-(defui goal-ladder [{:keys [b]}]
-  (let [i (:goal b)
-        g (get gauges/goals i)]
-    ($ :section {:class "bench-goals" :data-testid "bench-goals"}
-       ($ :ol {:class "bench-ladder"}
-          (for [[k {:keys [id name]}] (map-indexed vector gauges/goals)]
-            ($ :li {:key (str id) :class (cond (< k i) "done" (= k i) "now" :else "later")}
-               (cond (< k i) "✓ " (= k i) "▸ " :else "") name)))
-       (if g
-         ($ :<>
-            ($ :p {:class "bench-hint"} (:hint g))
-            ($ :div {:class "cells-bar bench-hold"}
-               ($ :span {:style {:width (str (* 100 (min 1 (/ (:held b) (:hold g)))) "%")}})))
-         ($ :p {:class "bench-hint"} "All five done. Next round: write your own matrix function.")))))
+(defn- value-color [v]
+  (let [a (min 1 (js/Math.abs v))]
+    (if (neg? v)
+      (str "rgba(255,80,90," (+ 0.15 (* 0.8 a)) ")")
+      (str "rgba(90,230,140," (+ 0.15 (* 0.8 a)) ")"))))
 
-(def gauge-defs
-  [[:clumping "Clumping" pct "share of cells in a colony"]
-   [:colonies "Colonies" str "groups of 5 or more"]
-   [:speed "Speed" #(fmt (* 100 %) 1) "dish widths per 100 s"]
-   [:order "Order" #(fmt % 2) "0 even mist, 1 all in one spot"]
-   [:variety "Variety" str "kinds of colony right now"]])
+;; --- readouts on the dish ----------------------------------------------------
 
-(defui gauges-panel [{:keys [b]}]
-  (let [r     (:reading b)
-        mark  (:mark b)
-        fresh? (and mark (< (- (clock) (:t mark)) 2.5))
-        st    (:settle b)]
-    ($ :section {:class "bench-gauges" :data-testid "bench-gauges"}
-       (for [[k label f meaning] gauge-defs]
-         (let [v  (get r k)
-               m  (get-in mark [:reading k])
-               d  (when (and (number? v) (number? m)) (- v m))]
-           ($ :div {:key (name k) :class (str "bench-gauge" (when fresh? " flash"))}
-              ($ :span {:class "bench-g-label"} label)
-              ($ :b (if (some? v) (f v) "…"))
-              (when (and d (> (js/Math.abs d) 1e-3))
-                ($ :span {:class (if (pos? d) "up" "down")} (if (pos? d) "▲" "▼")))
-              ($ :span {:class "bench-g-means"} meaning))))
-       ($ :div {:class "bench-gauge"}
-          ($ :span {:class "bench-g-label"} "Settling")
-          ($ :b (cond (nil? st) "–" (:done st) (str (fmt (:done st) 1) " s") :else "…"))
-          ($ :span {:class "bench-g-means"} "time to hold steady after a change"))
-       (when (:divergence b)
-         ($ :div {:class "bench-gauge ghosted" :data-testid "bench-divergence"}
-            ($ :span {:class "bench-g-label"} "Divergence")
-            ($ :b (pct (:divergence b)))
-            ($ :span {:class "bench-g-means"} "how far this run has left the ghost"))))))
+(defui sparkline [{:keys [values hi color]}]
+  (let [w 56 h 16
+        n (count values)
+        pts (map-indexed (fn [i v] (str (if (> n 1) (* w (/ i (dec n))) 0) ","
+                                        (- h (* h (/ v (max 1 hi))))))
+                         values)]
+    ($ :svg {:width w :height h :class "ov-spark" :aria-hidden true}
+       ($ :polyline {:points (string/join " " pts) :fill "none" :stroke color :stroke-width 1.5}))))
+
+(defui count-overlay [{:keys [b]}]
+  (let [per  (get-in b [:reading :per-type] [0 0 0])
+        hist (:history b)
+        hi   (reduce max 1 (mapcat identity hist))]
+    ($ :div {:class "ov ov-counts" :data-testid "bench-counts"}
+       (for [t (range 3)]
+         (let [c (nth per t 0)]
+           ($ :div {:key t :class (str "ov-count" (cond (zero? c) " gone" (<= c (:extinct-warn cfg)) " low"))}
+              (dot t) ($ :b c)
+              ($ sparkline {:values (map #(nth % t 0) hist) :hi hi :color (nth config/colors t)})))))))
+
+(defui matrix-overlay [{:keys [b]}]
+  (let [preview (use-preview)
+        g       (:genome b)
+        shown   (or preview g)]
+    ($ :div {:class (str "ov ov-matrix" (when preview " live")) :data-testid "bench-mini-matrix"
+             :aria-label "Your matrix: rows pull toward columns, green pull, red push"}
+       (for [i (range 3) j (range 3)]
+         (let [v  (get-in shown [:within i j])
+               d? (and preview (> (js/Math.abs (- v (get-in g [:within i j]))) 0.005))]
+           ($ :span {:key (str i j) :class (str "ov-m" (when d? " changed"))
+                     :style {:background (value-color v)}}))))))
+
+(defui warn-overlay [{:keys [b]}]
+  (let [per (get-in b [:reading :per-type])
+        low (keep-indexed (fn [t c] (when (and c (<= c (:extinct-warn cfg))) [t c])) per)]
+    (when (seq low)
+      ($ :div {:class "ov ov-warn" :role "status" :data-testid "bench-extinction"}
+         (for [[t c] low]
+           ($ :span {:key t} (dot t) (if (zero? c) " died out" (str " down to " c " cells"))))))))
+
+(defui rewind-overlay [{:keys [b]}]
+  (let [fs (:frames b)]
+    (if (= :scrub (:mode b))
+      (let [i (:scrub b)
+            f (nth fs i nil)
+            back (- (:t (peek fs)) (:t f))]
+        ($ :div {:class "ov ov-scrub" :data-testid "bench-rewind"}
+           ($ :label {:class "ov-scrub-row"}
+              ($ :span "−" (fmt back 1) " s")
+              ($ :input {:type "range" :min 0 :max (dec (count fs)) :step 1 :value i
+                         :data-testid "bench-scrub"
+                         :on-change #(scrub! (js/parseInt (.. % -target -value)))}))
+           ($ :div {:class "ov-scrub-row"}
+              ($ :label {:class "bench-check"}
+                 ($ :input {:type "checkbox" :checked (:noise? b) :data-testid "bench-noise"
+                            :on-change #(swap! !bench update :noise? not)})
+                 " change the past a little")
+              ($ :button {:data-testid "bench-resume" :on-click resume!} "Resume")
+              ($ :button {:class "quiet" :on-click back-to-now!} "Now"))))
+      ($ :<>
+         ($ :button {:class "ov ov-rewind" :data-testid "bench-rewind-button" :on-click rewind! :disabled (empty? fs)
+                     :aria-label "Rewind the last ten seconds"}
+            "⟲ " (fmt (if (seq fs) (- (:t (peek fs)) (:t (first fs))) 0) 0) " s")
+         (when (:ghost b)
+           ($ :div {:class "ov ov-ghost" :data-testid "bench-divergence"}
+              "ghost · " (pct (:divergence b)) " apart"))))))
+
+;; --- controls ----------------------------------------------------------------
 
 (defn use-release
   "Calls `on-release` with a range input's value when it's let go."
@@ -357,7 +441,7 @@
         ref                (uix/use-ref nil)
         cost               (levers/cost cfg (- (or draft value) value))
         on-release         (uix/use-callback
-                            (fn [v] (pull-lever! lever v) (set-draft! nil))
+                            (fn [v] (pull-lever! lever v) (set-draft! nil) (reset! !preview nil))
                             [lever])]
     (use-release ref on-release)
     ($ :label {:class "bench-lever"}
@@ -366,99 +450,211 @@
           (when draft ($ :span {:class (if (> cost store) "bad" "muted")} " costs " (fmt cost 1))))
        ($ :input {:ref ref :type "range" :min lo :max hi :step 0.01 :data-testid testid
                   :value (or draft value)
-                  :on-change #(set-draft! (js/parseFloat (.. % -target -value)))}))))
+                  :on-change (fn [e]
+                               (let [v (js/parseFloat (.. e -target -value))]
+                                 (set-draft! v)
+                                 (reset! !preview (first (moved (:genome (bench)) {lever v})))))}))))
 
-(def tabs
-  [[:rows "Rows" nil] [:cols "Columns" nil] [:shape "Shape" :stick] [:cells "Cells" :split]])
+(def pad-axes
+  "The XY pad's two levers. Cohesion (how much each type prefers its own
+  kind) is the symmetric part of the matrix and Chase (each type chasing
+  the next) is the lopsided part, so moving one leaves the other alone:
+  up and down is sticking together, left and right is moving."
+  {:x [:chase] :y [:cohesion] :lo -1.0 :hi 1.0})
 
-(defui levers-panel [{:keys [b]}]
+(defui xy-pad [{:keys [b]}]
+  (let [g        (:genome b)
+        {:keys [x y lo hi]} pad-axes
+        [draft set-draft!] (uix/use-state nil)
+        ref      (uix/use-ref nil)
+        cur      [(read-any g x) (read-any g y)]
+        [px py]  (or draft cur)
+        clampv   #(-> % (max lo) (min hi))
+        to-pt    (fn [^js e]
+                   (let [r (.getBoundingClientRect @ref)]
+                     [(clampv (+ lo (* (- hi lo) (/ (- (.-clientX e) (.-left r)) (.-width r)))))
+                      (clampv (- hi (* (- hi lo) (/ (- (.-clientY e) (.-top r)) (.-height r)))))]))
+        frac     (fn [v] (str (* 100 (/ (- v lo) (- hi lo))) "%"))
+        [_ cost] (moved g {x px y py})]
+    ($ :div {:class "bench-pad-box"}
+       ($ :div {:ref ref :class "bench-pad" :data-testid "bench-pad"
+                :on-pointer-down (fn [^js e]
+                                   (.setPointerCapture (.-currentTarget e) (.-pointerId e))
+                                   (let [p (to-pt e)]
+                                     (set-draft! p)
+                                     (reset! !preview (first (moved (:genome (bench)) {x (first p) y (second p)})))))
+                :on-pointer-move (fn [^js e]
+                                   (when draft
+                                     (let [p (to-pt e)]
+                                       (set-draft! p)
+                                       (reset! !preview (first (moved (:genome (bench)) {x (first p) y (second p)}))))))
+                :on-pointer-up (fn [^js e]
+                                 (let [[nx ny] (to-pt e)]
+                                   (pull-levers! {x nx y ny})
+                                   (set-draft! nil)
+                                   (reset! !preview nil)))}
+          ($ :span {:class "bench-pad-axis h"})
+          ($ :span {:class "bench-pad-axis v"})
+          ($ :span {:class "bench-pad-label top"} "stick")
+          ($ :span {:class "bench-pad-label bottom"} "mingle")
+          ($ :span {:class "bench-pad-label left"} "chase back")
+          ($ :span {:class "bench-pad-label right"} "chase")
+          ($ :span {:class "bench-pad-now" :style {:left (frac (first cur)) :top (frac (- (second cur)))}})
+          ($ :span {:class (str "bench-pad-dot" (when draft " dragging"))
+                    :style {:left (frac px) :top (frac (- py))}}))
+       ($ :p {:class "muted bench-pad-note"}
+          "Up: cohesion " ($ :b (fmt py 2)) " · Right: chase " ($ :b (fmt px 2))
+          (when draft ($ :span {:class (if (> cost (:store b)) "bad" "")} " · costs " (fmt cost 1)))))))
+
+(def gauge-defs
+  [[:clumping "Clumping" pct "share of cells in a colony"]
+   [:colonies "Colonies" str "groups of 5 or more"]
+   [:speed "Speed" #(fmt (* 100 %) 1) "dish widths per 100 s"]
+   [:order "Order" #(fmt % 2) "0 even mist, 1 all in one spot"]
+   [:variety "Variety" str "kinds of colony right now"]])
+
+(defui gauges-panel [{:keys [b]}]
+  (let [r     (:reading b)
+        mark  (:mark b)
+        fresh? (and mark (< (- (clock) (:t mark)) 2.5))
+        st    (:settle b)]
+    ($ :div {:class "bench-gauges" :data-testid "bench-gauges"}
+       (for [[k label f meaning] gauge-defs]
+         (let [v  (get r k)
+               m  (get-in mark [:reading k])
+               d  (when (and (number? v) (number? m)) (- v m))]
+           ($ :div {:key (name k) :class (str "bench-gauge" (when fresh? " flash"))}
+              ($ :span {:class "bench-g-label"} label)
+              ($ :b (if (some? v) (f v) "…"))
+              (when (and d (> (js/Math.abs d) 1e-3))
+                ($ :span {:class (if (pos? d) "up" "down")} (if (pos? d) "▲" "▼")))
+              ($ :span {:class "bench-g-means"} meaning))))
+       ($ :div {:class "bench-gauge"}
+          ($ :span {:class "bench-g-label"} "Settling")
+          ($ :b (cond (nil? st) "–" (:done st) (str (fmt (:done st) 1) " s") (:none st) "no change" :else "…"))
+          ($ :span {:class "bench-g-means"} "time to hold steady after a change"))
+       (when (:divergence b)
+         ($ :div {:class "bench-gauge ghosted"}
+            ($ :span {:class "bench-g-label"} "Divergence")
+            ($ :b (pct (:divergence b)))
+            ($ :span {:class "bench-g-means"} "how far this run has left the ghost"))))))
+
+(defui goal-panel [{:keys [b]}]
+  (let [i (:goal b)
+        g (get gauges/goals i)]
+    ($ :div {:class "bench-goals" :data-testid "bench-goals"}
+       ($ :ol {:class "bench-ladder"}
+          (for [[k {:keys [id name]}] (map-indexed vector gauges/goals)]
+            ($ :li {:key (str id) :class (cond (< k i) "done" (= k i) "now" :else "later")}
+               (cond (< k i) "✓ " (= k i) "▸ " :else "") name)))
+       ($ :p {:class "bench-hint"} (if g (:hint g) "All five done. Next round: more ways to steer."))
+       ($ :p {:class "muted bench-hint"} "Tap the dish to leave a scent.")
+       ($ :div {:class "bench-row"}
+          ($ :button {:class "quiet" :on-click #(reset! !bench (fresh))} "New dish")))))
+
+(def tab-defs
+  ;; [id label open?-fn where]: :both shows in portrait and landscape,
+  ;; :portrait only in portrait (landscape has them on the right)
+  [[:goal "Goal" (constantly true) :portrait]
+   [:rows "Rows" (constantly true) :both]
+   [:cols "Columns" (constantly true) :both]
+   [:drive "Drive" (constantly true) :both]
+   [:shape "Shape" #(contains? % :cohesion) :both]
+   [:pad "Pad" #(contains? % :chase) :both]
+   [:cells "Squares" #(contains? % :cells) :both]
+   [:gauges "Gauges" (constantly true) :portrait]])
+
+(defn- unlock-note [t]
+  (case t
+    :shape "Shape unlocks with Stick together."
+    :pad   "The pad unlocks with Reach the food."
+    :cells "Single squares unlock with Split in two."
+    nil))
+
+(defui control-strip [{:keys [b]}]
   (let [[tab set-tab!] (uix/use-state :rows)
-        g        (:genome b)
         unlocked (:unlocked b)
         store    (:store b)
-        open?    (fn [t] (case t :rows true :cols true
-                               :shape (contains? unlocked :cohesion)
-                               :cells (contains? unlocked :cells)))
+        g        (:genome b)
+        open?    (fn [t] ((nth (first (filter #(= t (first %)) tab-defs)) 2) unlocked))
+        order    (mapv first tab-defs)
+        swipe    (uix/use-ref nil)
+        go       (fn [d] (let [i (.indexOf order tab)
+                               j (-> (+ i d) (max 0) (min (dec (count order))))]
+                           (set-tab! (nth order j))))
         slider   (fn [lever label & [lo hi]]
                    ($ lever-slider {:key (pr-str lever) :lever lever :label label
                                     :lo (or lo -1) :hi (or hi 1)
-                                    :value (if (= lever [:drive]) (:drive g) (levers/read-lever g lever))
-                                    :store store
+                                    :value (read-any g lever) :store store
                                     :testid (str "lever-" (name (first lever)) (when (second lever) (str "-" (second lever))))}))]
-    ($ :section {:class "bench-levers" :data-testid "bench-levers"}
+    ($ :section {:class "bench-strip" :data-testid "bench-levers"}
+       ($ :div {:class "bench-strip-head"}
+          (let [i (:goal b) gl (get gauges/goals i)]
+            ($ :span {:class "bench-goal-line"}
+               (if gl ($ :<> "▸ " ($ :b (:name gl))) "✓ all goals")
+               (when gl ($ :span {:class "cells-bar bench-hold"}
+                            ($ :span {:style {:width (str (* 100 (min 1 (/ (:held b) (:hold gl)))) "%")}})))))
+          ($ :span {:class "bench-energy" :data-testid "bench-energy" :title "Energy for changes; refills over time"}
+             "⚡" ($ :b (js/Math.floor store)))
+          (when-let [{:keys [t cost]} (:undo b)]
+            (when (<= (- (clock) t) (:refund-window cfg))
+              ($ :button {:class "quiet bench-undo" :data-testid "bench-undo" :on-click undo!}
+                 "Undo +" (fmt cost 1)))))
+       (when-let [[d t] (:just-done b)]
+         (when (< (- (clock) t) 8)
+           ($ :p {:class "bench-done" :data-testid "bench-done"} "✓ " d " done. New controls unlocked.")))
        ($ :div {:class "bench-tabs" :role "tablist"}
-          (for [[t label need] tabs]
+          (for [[t label _ where] tab-defs]
             ($ :button {:key (name t) :role "tab" :aria-selected (= t tab)
-                        :class (str "bench-tab" (when (= t tab) " selected"))
-                        :disabled (not (open? t))
-                        :title (when-not (open? t) (str "Unlocks with " (:name (first (filter #(= need (:id %)) gauges/goals)))))
+                        :class (str "bench-tab" (when (= t tab) " selected") (when (= where :portrait) " portrait-only")
+                                    (when-not (open? t) " locked"))
+                        :data-testid (str "tab-" (name t))
                         :on-click #(set-tab! t)}
-               label (when-not (open? t) " (locked)"))))
-       (case (if (open? tab) tab :rows)
-         :rows  ($ :<> (for [i (range 3)] (slider [:row i] ($ :span {:key (str "row" i)} (dot i) " likes everyone"))))
-         :cols  ($ :<> (for [j (range 3)] (slider [:col j] ($ :span {:key (str "col" j)} "everyone likes " (dot j)))))
-         :shape ($ :<>
-                   (slider [:cohesion] "Cohesion: own kind over others" -2 2)
-                   (slider [:spread] "Spread: everyone keeps apart")
-                   (if (contains? unlocked :chase)
-                     (slider [:chase] "Chase: each type chases the next")
-                     ($ :p {:class "muted"} "Chase unlocks with Reach the food.")))
-         :cells ($ :div {:class "bench-cells"}
-                   (for [i (range 3) j (range 3)]
-                     (slider [:cell i j] ($ :span {:key (str "cell" i j)} (dot i) "→" (dot j)))))
-         nil)
-       (slider [:drive] "Drive: stay together ↔ chase food" 0 1)
-       ($ :div {:class "cells-energy" :data-testid "bench-energy"}
-          ($ :span "Energy " ($ :b (js/Math.floor store)) " / " (:store-max cfg))
-          ($ :span {:class "cells-bar"} ($ :span {:style {:width (str (* 100 (/ store (:store-max cfg))) "%")}})))
-       (when-let [{:keys [t cost]} (:undo b)]
-         (when (<= (- (clock) t) (:refund-window cfg))
-           ($ :button {:class "quiet" :data-testid "bench-undo" :on-click undo!}
-              "Undo last change (refund " (fmt cost 1) ")"))))))
-
-(defui rewind-bar [{:keys [b]}]
-  (let [fs (:frames b)]
-    (if (= :scrub (:mode b))
-      (let [i (:scrub b)
-            f (nth fs i nil)
-            back (- (:t (peek fs)) (:t f))]
-        ($ :section {:class "bench-rewind" :data-testid "bench-rewind"}
-           ($ :label {:class "bench-lever"}
-              ($ :span "Rewound " ($ :b (fmt back 1) " s") ": drag to scrub")
-              ($ :input {:type "range" :min 0 :max (dec (count fs)) :step 1 :value i
-                         :data-testid "bench-scrub"
-                         :on-change #(scrub! (js/parseInt (.. % -target -value)))}))
-           ($ :label {:class "bench-check"}
-              ($ :input {:type "checkbox" :checked (:noise? b) :data-testid "bench-noise"
-                         :on-change #(swap! !bench update :noise? not)})
-              " change the past a little (nudge every cell by "
-              (:replay-noise cfg) " of the dish)")
-           ($ :div {:class "bench-row"}
-              ($ :button {:data-testid "bench-resume" :on-click resume!} "Resume from here")
-              ($ :button {:class "quiet" :on-click back-to-now!} "Back to now"))))
-      ($ :div {:class "bench-row"}
-         ($ :button {:data-testid "bench-rewind-button" :on-click rewind! :disabled (empty? fs)}
-            "⟲ Rewind " (fmt (if (seq fs) (- (:t (peek fs)) (:t (first fs))) 0) 0) " s")
-         (when (:ghost b) ($ :span {:class "muted"} "Ghost: the run you rewound"))
-         ($ :span {:class "spacer"})
-         ($ :button {:class "quiet" :on-click #(reset! !bench (fresh))} "New dish")))))
+               label)))
+       ($ :div {:class "bench-tab-body"
+                :on-pointer-down (fn [^js e] (reset! swipe [(.-clientX e) (.-clientY e)]))
+                :on-pointer-up (fn [^js e]
+                                 (when-let [[x0 y0] @swipe]
+                                   (let [dx (- (.-clientX e) x0) dy (- (.-clientY e) y0)]
+                                     ;; a sideways swipe that didn't start on a slider
+                                     (when (and (> (js/Math.abs dx) 60) (< (js/Math.abs dy) 40)
+                                                (not= "INPUT" (.. e -target -tagName))
+                                                (not (.closest (.-target e) ".bench-pad")))
+                                       (go (if (neg? dx) 1 -1)))))
+                                 (reset! swipe nil))}
+          (if-not (open? tab)
+            ($ :p {:class "muted"} (unlock-note tab))
+            (case tab
+              :goal   ($ goal-panel {:b b})
+              :rows   ($ :<> (for [i (range 3)] (slider [:row i] ($ :span {:key (str "row" i)} (dot i) " likes everyone"))))
+              :cols   ($ :<> (for [j (range 3)] (slider [:col j] ($ :span {:key (str "col" j)} "everyone likes " (dot j)))))
+              :drive  ($ :<> (slider [:drive] "Drive: stay together ↔ chase food" 0 1)
+                         ($ :p {:class "muted"} "Or tap the dish to leave a scent where you want them."))
+              :shape  ($ :<>
+                         (slider [:cohesion] "Cohesion: own kind over others" -2 2)
+                         (slider [:spread] "Spread: everyone keeps apart")
+                         (when (contains? unlocked :chase)
+                           (slider [:chase] "Chase: each type chases the next")))
+              :pad    ($ xy-pad {:b b})
+              :cells  ($ :div {:class "bench-cells"}
+                         (for [i (range 3) j (range 3)]
+                           (slider [:cell i j] ($ :span {:key (str "cell" i j)} (dot i) "→" (dot j)))))
+              :gauges ($ gauges-panel {:b b})
+              nil))))))
 
 (defui bench-view []
   (let [b (use-bench)]
-    ($ :main {:class "cells-view bench-view" :data-testid "bench-view"}
-       ($ :div {:class "cells-stage bench-stage"}
+    ($ :main {:class "bench-view" :data-testid "bench-view"}
+       ($ :div {:class "bench-dish"}
           ($ cells/dish-canvas {:on-frame on-frame :on-tap scent!})
-          ($ rewind-bar {:b b}))
-       ($ :div {:class "cells-panel bench-panel" :data-testid "bench-panel"}
-          ($ :div {:class "cells-counts"}
-             ($ :span (dot 0) (dot 1) (dot 2) " cells " ($ :b (sim/live-count (:world b))))
-             ($ :span {:class "muted"} "tap the dish to leave a scent"))
-          (when-let [[d t] (:just-done b)]
-            (when (< (- (sim/clock (:world b)) t) 8)
-              ($ :p {:class "bench-done" :data-testid "bench-done"} "✓ " d " done. New controls unlocked.")))
-          ($ goal-ladder {:b b})
-          ($ gauges-panel {:b b})
-          ($ levers-panel {:b b})))))
+          ($ count-overlay {:b b})
+          ($ matrix-overlay {:b b})
+          ($ warn-overlay {:b b})
+          ($ rewind-overlay {:b b}))
+       ($ control-strip {:b b})
+       ($ :aside {:class "bench-side" :data-testid "bench-side"}
+          ($ goal-panel {:b b})
+          ($ gauges-panel {:b b})))))
 
 (def mode-key "gensymbiosis-cells-mode")
 
@@ -470,11 +666,11 @@
                                               (#{"bench" "versus"} (.getItem js/localStorage mode-key))
                                               "bench"))
         pick (fn [m] (.setItem js/localStorage mode-key m) (set-mode! m))]
-    ($ :<>
+    ($ :div {:class "cells-page"}
        ($ :div {:class "cells-modes" :role "tablist"}
           (for [[m label] [["bench" "Bench"] ["versus" "Versus"]]]
             ($ :button {:key m :role "tab" :aria-selected (= m mode)
-                        :class (str "bench-tab" (when (= m mode) " selected"))
+                        :class (str "cells-mode" (when (= m mode) " selected"))
                         :on-click #(pick m)}
                label)))
        (if (= mode "versus") ($ cells/cells-view) ($ bench-view)))))

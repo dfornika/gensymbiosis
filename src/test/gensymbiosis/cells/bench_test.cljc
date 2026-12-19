@@ -78,6 +78,12 @@
     (is (close? 0.0 (gauges/divergence [1 2 3] [2 4 6])))
     (is (close? 1.0 (gauges/divergence [4 0] [0 4])))))
 
+(deftest counts-per-type
+  (let [w (sim/make-world cfg g 4)
+        r (gauges/read-dish w cfg)]
+    (is (= 3 (count (:per-type r))))
+    (is (= (sim/live-count w) (reduce + (:per-type r))))))
+
 (deftest colonies-find-groups
   (let [w (sim/make-world (assoc cfg :start-per-side 12) g 1)]
     ;; two tight groups of six far apart

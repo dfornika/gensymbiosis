@@ -81,6 +81,14 @@
    (> (Math/sqrt (+ (* vx vx) (* vy vy))) (:travel-speed cfg))
    (> (Math/abs (double spin)) (:spin-min cfg))])
 
+(defn type-counts
+  "How many live cells of each type, as a vector."
+  [world cfg]
+  (let [types (:types world)]
+    (reduce (fn [acc i] (update acc (aget ^ints types i) inc))
+            (vec (repeat (sim/type-count cfg) 0))
+            (range (sim/live-count world)))))
+
 (defn read-dish
   "Every gauge at once, plus what the goals need."
   [world cfg]
@@ -88,6 +96,7 @@
         cols (sim/colonies world cfg)
         occ  (occupancy world (:bins cfg))]
     {:n         n
+     :per-type  (type-counts world cfg)
      :occ       occ
      :colonies  (count cols)
      :clumping  (if (pos? n) (/ (reduce + (map :n cols)) n) 0.0)
