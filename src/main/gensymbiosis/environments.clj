@@ -335,10 +335,10 @@
         top  (reduce max 1 (map #(:next (world/state %) 1) ws))
         base (* id-stride (quot (+ top id-stride -1) id-stride))]
     (doseq [[i w] (map-indexed vector ws)]
-      (swap! (:state w) assoc :next (+ base i) :id-stride id-stride))))
+      (world/alter! w assoc :next (+ base i) :id-stride id-stride))))
 
 (defn- apply-definition! [w {:keys [params food macros]}]
-  (swap! (:state w)
+  (world/alter! w
          (fn [s]
            (let [s' (cond-> (assoc s :params (merge world/default-params params)
                                    :macros (merge dna/default-macros (world/clean-macros macros 16)))
@@ -387,7 +387,7 @@
                           ;; migrants never meet their namesakes: past
                           ;; everyone's for now, and separate-ids! gives it
                           ;; its own share below.
-                          (as-> w (swap! (:state w) assoc
+                          (as-> w (world/alter! w assoc
                                          :params (merge world/default-params (:params r))
                                          :next (reduce max 1 (for [[_ {w :world}] (:envs @(:state es))]
                                                                (:next (world/state w) 1)))
@@ -395,7 +395,7 @@
                           (world/reset-world!)))]
               (apply-definition! w r)
               ;; Robots born here are of this place's faction.
-              (swap! (:state w) assoc :faction id)
+              (world/alter! w assoc :faction id)
               (swap! (:state es) assoc-in [:envs id]
                      {:id id :world w :source source :about (:about r) :params (or (:params r) {})})
               (when (nil? old) (separate-ids! es))
@@ -615,7 +615,7 @@
   ;; Gates shot down or run out of power since last time take their links
   ;; with them (gensymbiosis.battle/lose-gate).
   (doseq [[_ {w :world}] (:envs @(:state es))
-          :let [[old] (swap-vals! (:state w) dissoc :gates-lost)]
+          :let [[old] (world/alter-vals! w dissoc :gates-lost)]
           [owner to] (:gates-lost old)]
     (link! es owner to 0))
   (let [{:keys [envs links]} @(:state es)
@@ -626,7 +626,7 @@
                       :when (and src dst (< (rand) rate))
                       :let [virus? (< (rand) 0.35)
                             o      (volatile! nil)
-                            _      (swap! (:state src)
+                            _      (world/alter! src
                                           (fn [s]
                                             (cond
                                               virus?
@@ -668,13 +668,13 @@
                                            (if (= t id) f t)))
                   gs  (into out in)]
             :when (not= [gs out in] [(:gates s) (:gates-out s) (:gates-in s)])]
-      (swap! (:state w) assoc :gates gs :gates-out out :gates-in in))
+      (world/alter! w assoc :gates gs :gates-out out :gates-in in))
     ;; Every world hears who holds the station's Command Deck
     ;; (gensymbiosis.contest): its robots resist viruses.
     (let [holder (get-in (some-> (get-in envs [home :world]) world/state) [:deck :holder])]
       (doseq [[id {w :world}] envs
               :when (and (not= id home) (not= holder (:deck-holder (world/state w))))]
-        (swap! (:state w) assoc :deck-holder holder)))
+        (world/alter! w assoc :deck-holder holder)))
     (doseq [[from to] (concat rolled walked)]
       (swap! (:state es) update-in [:moved [from to]] (fnil inc 0)))
     (into rolled walked)))
@@ -766,7 +766,7 @@
                           :let [r (define! es id source)]
                           :when (:error r)]
                       (do (log/warn "saved environment" id "didn't load:" (:error r)) id)))]
-    (swap! (:state (world-of es home)) assoc :params home-params)
+    (world/alter! (world-of es home) assoc :params home-params)
     (doseq [[id saved] worlds]
       (when-let [w (world-of es id)]
         (world/restore! w saved)))

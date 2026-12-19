@@ -80,10 +80,14 @@ one log line a minute for each world and one for the JVM
   send_max**: how long a tick, a battle step and sending the battlefield to
   the pages took, in ms.
 - **tick_retries / move_retries**: steps thrown away and run again. A step
-  runs inside `swap!` on the world's state; if another thread (migration,
-  gates, a pilot's order) changes the world meanwhile, `swap!` runs the
-  whole step again. A few are normal. Many, together with long steps, mean
-  the world is spending its time redoing work.
+  runs inside `swap!` on the world's state; if another thread changed the
+  world meanwhile, `swap!` would run the whole step again. Other threads
+  (migration, gates, a pilot's order) change a world with `world/alter!`,
+  which waits for the world's lock while a step is running, so this should
+  stay at 0. Anything else means some code changes a world without
+  `alter!`.
+- **waits, wait_avg / wait_max**: those changes from other threads, and how
+  long they waited for the world's lock (at most about one step).
 - **behind_max**: the latest a tick started, in ms.
 - The JVM's line: **cpu_pct** (100 is one whole core), **cpus**, **gc_ms**,
   **heap_mb**, **threads**.

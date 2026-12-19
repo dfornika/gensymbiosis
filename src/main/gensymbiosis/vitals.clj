@@ -14,6 +14,8 @@
                    the world while it ran: swap! retries)
     moves move_avg move_max move_retries   the same for battle steps
     send_avg send_max   sending the battlefield to the pages
+    waits wait_avg wait_max   changes from other threads (migration, pilots,
+                   gates) and how long they waited for the world's lock
     behind_max     the latest a tick started
 
   The JVM's line:
@@ -39,16 +41,18 @@
                      n (or n 0)]
                  (cond-> {(keyword (str prefix "_avg")) (r1 (if (pos? n) (/ total n) 0.0))
                           (keyword (str prefix "_max")) (r1 (or longest 0.0))}
-                   (not= k :send) (assoc (keyword (str prefix "_retries")) (or retries 0)))))]
+                   (not (#{:send :wait} k)) (assoc (keyword (str prefix "_retries")) (or retries 0)))))]
     (merge {:env    env
             :hosts  (count (:hosts s))
             :viruses (count (:viruses s))
             :ticks  (get-in stats [:tick :n] 0)
             :moves  (get-in stats [:move :n] 0)
+            :waits  (get-in stats [:wait :n] 0)
             :behind_max (get stats :behind 0)}
            (kind :tick "tick")
            (kind :move "move")
-           (kind :send "send"))))
+           (kind :send "send")
+           (kind :wait "wait"))))
 
 (defn- jvm-now []
   (let [os  (ManagementFactory/getOperatingSystemMXBean)

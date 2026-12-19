@@ -274,14 +274,14 @@
   taken it (gensymbiosis.contest), to see what holding it does. Returns
   the side."
   [faction]
-  (swap! (:state (envs/world-of (sys :environments) envs/home)) assoc-in [:deck :holder] faction)
+  (life/alter! (envs/world-of (sys :environments) envs/home) assoc-in [:deck :holder] faction)
   faction)
 
 (defn deck-times!
   "Set today's leaderboard of time held on the Command Deck to `held`
   ({faction seconds}), to see how it reads (gensymbiosis.contest)."
   [held]
-  (swap! (:state (envs/world-of (sys :environments) envs/home)) update :deck assoc
+  (life/alter! (envs/world-of (sys :environments) envs/home) update :deck assoc
          :held held :day (gensymbiosis.contest/day-of (quot (System/currentTimeMillis) 1000)))
   held)
 
@@ -289,14 +289,14 @@
   "Fill the battery of the planet the helpers act on (see in-env!), as if
   its players had spun their flywheels (gensymbiosis.battle/flywheel)."
   []
-  (swap! (:state (here)) assoc :battery (battle/store-cap))
+  (life/alter! (here) assoc :battery (battle/store-cap))
   @!env)
 
 (defn knock-down-replicator!
   "Shoot down the Replicator of the planet the helpers act on (see
   in-env!), to see a planet without one: it comes back on its own."
   []
-  (swap! (:state (here)) assoc-in [:builds "rep" :hp] -1.0)
+  (life/alter! (here) assoc-in [:builds "rep" :hp] -1.0)
   @!env)
 
 (defn seed-rebel-gene!
@@ -306,7 +306,7 @@
   [share]
   (:carriers
    (life/census-of
-    (swap! (:state (here)) update :hosts update-vals
+    (life/alter! (here) update :hosts update-vals
            #(cond-> % (< (rand) share) (assoc :rebel-gene true))))))
 
 (defn wake-rebels!
@@ -316,7 +316,7 @@
   [n]
   (:rebels
    (life/census-of
-    (swap! (:state (here))
+    (life/alter! (here)
            (fn [s] (let [ids (->> (vals (:hosts s)) (filter #(and (:rebel-gene %) (:pos %) (not (life/rebel? %))))
                                   (map :id) (take n))]
                      (reduce #(update-in %1 [:hosts %2] assoc :faction life/rebels) s ids)))))))
