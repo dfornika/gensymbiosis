@@ -56,30 +56,43 @@
 
 (defn candidates
   "Every word worth counting in `genomes` (each read with `macros`):
-  {template {:genomes #{i ...} :uses n}}, uses counted once per start."
+  {template {:genomes #{i ...} :uses n}}, uses counted once per start.
+  The hot loop of a dream, so it keeps one transient map of
+  [genomes uses] and stops lengthening a run at the first instruction
+  that can't be in a word."
   [genomes macros {:keys [max-run max-bytes] :or {max-run 6 max-bytes 24}}]
-  (reduce
-   (fn [acc [gi genome]]
-     (let [inss (dna/decode genome macros)]
-       (if-not (whole? genome inss)
-         acc
-         (let [v (vec inss)]
-           (reduce
-            (fn [acc [i k]]
-              (let [run (subvec v i (+ i k))]
-                (if-not (every? plain? run)
-                  acc
-                  (reduce (fn [acc {:keys [bytes]}]
-                            (if (> (count bytes) max-bytes)
-                              acc
-                              (-> acc
-                                  (update-in [bytes :genomes] (fnil conj #{}) gi)
-                                  (update-in [bytes :uses] (fnil inc 0)))))
-                          acc (templates run)))))
-            acc
-            (for [i (range (count v)) k (range 2 (inc max-run)) :when (<= (+ i k) (count v))] [i k]))))))
-   {}
-   (map-indexed vector genomes)))
+  (let [count-run (fn [acc gi run]
+                    (reduce (fn [acc {:keys [bytes]}]
+                              (if (> (count bytes) max-bytes)
+                                acc
+                                (let [[gs uses] (get acc bytes)]
+                                  (assoc! acc bytes [(conj (or gs #{}) gi) (inc (or uses 0))]))))
+                            acc (templates run)))
+        acc (reduce
+             (fn [acc [gi genome]]
+               (let [inss (dna/decode genome macros)]
+                 (if-not (whole? genome inss)
+                   acc
+                   (let [v (vec inss)
+                         n (count v)]
+                     (reduce
+                      (fn [acc i]
+                        (if-not (plain? (v i))
+                          acc
+                          ;; Runs from i of length 2, 3, ... while every
+                          ;; instruction in them is plain.
+                          (loop [acc acc k 2]
+                            (if (and (<= k max-run) (<= (+ i k) n) (plain? (v (+ i k -1))))
+                              (recur (count-run acc gi (subvec v i (+ i k))) (inc k))
+                              acc))))
+                      acc
+                      (range n))))))
+             (transient {})
+             (map-indexed vector genomes))]
+    (persistent!
+     (reduce-kv (fn [m t [gs uses]] (assoc! m t {:genomes gs :uses uses}))
+                (transient {})
+                (persistent! acc)))))
 
 (defn holes [template] (count (filter #{:_} template)))
 

@@ -33,6 +33,24 @@
     (is (= 1 (get-in (world/take-stats! w) [:tick :retries])))
     (is (:poked (world/state w)) "the other thread's change is kept")))
 
+(deftest a-change-made-with-alter-waits-for-the-step
+  ;; The same change, made the way the rest of the server makes them
+  ;; (world/alter!), waits for the slow step to finish, and the step isn't
+  ;; thrown away.
+  (let [w      (world/create)
+        step   world/step
+        inside (promise)]
+    (with-redefs [world/step (fn [s] (deliver inside true) (Thread/sleep 300) (step s))]
+      (let [poke (future @inside (world/alter! w assoc :poked true))]
+        (world/tick! w)
+        @poke))
+    (let [stats (world/take-stats! w)]
+      (is (zero? (get-in stats [:tick :retries])))
+      (is (= 1 (get-in stats [:wait :n])))
+      (is (< 150 (get-in stats [:wait :longest])) "it waited for the step"))
+    (is (:poked (world/state w)))
+    (is (= 1 (:tick (world/state w))) "the tick happened once")))
+
 (deftest a-world-line-has-flat-numbers
   (let [d (vitals/world-data "home"
                              {:tick {:n 4 :total 10.0 :longest 6.0 :retries 2}
@@ -42,7 +60,8 @@
     (is (= {:env "home" :hosts 2 :viruses 1 :ticks 4 :moves 8 :behind_max 1500
             :tick_avg 2.5 :tick_max 6.0 :tick_retries 2
             :move_avg 0.5 :move_max 1.3 :move_retries 0
-            :send_avg 0.0 :send_max 0.0}
+            :send_avg 0.0 :send_max 0.0
+            :waits 0 :wait_avg 0.0 :wait_max 0.0}
            d))))
 
 (deftest the-jvm-line-is-a-difference-of-two-samples

@@ -797,7 +797,7 @@
 ;; best real robots. The fantasy that does best walks out into the real
 ;; world, if it did at least as well as the middle replay.
 
-(declare step)
+(declare step alter!)
 
 (defn fantasy
   "A robot dreamt up from genome `g`: one of the world's learnt words
@@ -957,7 +957,7 @@
 (defn dream!
   "Dream now, whatever the hour. Returns what happened."
   [w]
-  (last (:dreams (swap! (:state w) dream))))
+  (last (:dreams (alter! w dream))))
 
 (defn- step-hosts
   "Think, feed every host (movers first), then births, virions,
@@ -1497,7 +1497,14 @@
    :stop        (atom nil)
    :on-tick     (atom nil)
    :on-move     (atom nil)
-   :stats       (atom {})})
+   :stats       (atom {})
+   ;; Held by the world's own thread while it steps, and by anyone else
+   ;; changing the world (alter!): a step can take seconds on a small
+   ;; machine, and a change landing in the middle would make swap! throw
+   ;; the whole step away and run it again (see the vitals' retries). Fair,
+   ;; so the world's thread can't keep it from the others. Reading needs no
+   ;; lock: deref the state.
+   :lock        (java.util.concurrent.locks.ReentrantLock. true)})
 
 ;; How the world's own thread is keeping up, for the logs (see take-stats!).
 ;; Each kind of work (:tick, :move, :send) counts how often it ran, its time
@@ -1520,6 +1527,32 @@
   [w]
   (when-let [a (:stats w)] (first (reset-vals! a {}))))
 
+(defmacro ^:private locked
+  "Run `body` holding world `w`'s lock (see create), if it has one."
+  [w & body]
+  `(let [^java.util.concurrent.locks.ReentrantLock l# (:lock ~w)]
+     (if l#
+       (do (.lock l#) (try ~@body (finally (.unlock l#))))
+       (do ~@body))))
+
+(defn alter!
+  "swap! world `w`'s state, holding its lock, so the change waits for a
+  step in progress rather than making it start over. How long it waited
+  goes into the vitals (:wait)."
+  [w f & args]
+  (let [t0 (System/nanoTime)]
+    (locked w
+      (note! w :wait (since-ms t0))
+      (apply swap! (:state w) f args))))
+
+(defn alter-vals!
+  "swap-vals! world `w`'s state, holding its lock (see alter!)."
+  [w f & args]
+  (let [t0 (System/nanoTime)]
+    (locked w
+      (note! w :wait (since-ms t0))
+      (apply swap-vals! (:state w) f args))))
+
 (defn state [w] @(:state w))
 
 (defn census [w] (census-of (state w)))
@@ -1528,7 +1561,7 @@
   "Advance the world one tick, now. Returns the census."
   [{:keys [state on-tick] :as w}]
   (let [t0 (System/nanoTime) tries (volatile! 0)]
-    (swap! state (fn [s] (vswap! tries inc) (step s)))
+    (locked w (swap! state (fn [s] (vswap! tries inc) (step s))))
     (note! w :tick (since-ms t0) @tries))
   (when-let [f @on-tick] (f @state))
   (census-of @state))
@@ -1546,12 +1579,13 @@
   [{:keys [state on-move] :as w}]
   (let [t0    (System/nanoTime)
         tries (volatile! 0)
-        s     (swap! state (fn [s] (vswap! tries inc) (battle/step s bury)))]
+        s     (locked w (swap! state (fn [s] (vswap! tries inc) (battle/step s bury))))]
     (note! w :move (since-ms t0) @tries)
     (when-let [f @on-move]
       (let [t1 (System/nanoTime)] (f s) (note! w :send (since-ms t1))))
     (when (zero? (mod (:frame s) events-every))
-      (swap! state battle/clear-events))
+      ;; The world's own thread: not a wait for the vitals.
+      (locked w (swap! state battle/clear-events)))
     nil))
 
 (def part-roles
@@ -1638,7 +1672,7 @@
   an id that isn't a robot here, or a position that isn't a number."
   [w id x y drop?]
   (when (and (string? id) (number? x) (number? y))
-    (swap! (:state w) battle/carry id x y drop?)
+    (alter! w battle/carry id x y drop?)
     nil))
 
 (def max-ordered
@@ -1652,7 +1686,7 @@
   [w ids faction mode to]
   (let [ids (->> ids (filter string?) (take max-ordered))
         n   (volatile! 0)]
-    (swap! (:state w) (fn [s] (let [[s k] (battle/order s ids faction mode to)] (vreset! n k) s)))
+    (alter! w (fn [s] (let [[s k] (battle/order s ids faction mode to)] (vreset! n k) s)))
     @n))
 
 (defn raid!
@@ -1662,7 +1696,7 @@
   [w ids faction to]
   (let [ids (->> ids (filter string?) (take max-ordered))
         out (volatile! nil)]
-    (swap! (:state w) (fn [s] (let [[s n why] (battle/raid s ids faction to)] (vreset! out {:n n :why why}) s)))
+    (alter! w (fn [s] (let [[s n why] (battle/raid s ids faction to)] (vreset! out {:n n :why why}) s)))
     @out))
 
 (defn build-gate!
@@ -1671,7 +1705,7 @@
   Returns nil, or why not."
   [w faction to x y]
   (let [why (volatile! nil)]
-    (swap! (:state w) (fn [s] (let [[s r] (battle/build-gate s faction to [x y])] (vreset! why r) s)))
+    (alter! w (fn [s] (let [[s r] (battle/build-gate s faction to [x y])] (vreset! why r) s)))
     @why))
 
 (defn- swap-why!
@@ -1679,7 +1713,7 @@
   Returns why, or nil when it went through."
   [w f & args]
   (let [why (volatile! nil)]
-    (swap! (:state w) (fn [s] (let [[s r] (apply f s args)] (vreset! why r) s)))
+    (alter! w (fn [s] (let [[s r] (apply f s args)] (vreset! why r) s)))
     @why))
 
 (defn inhabit!
@@ -1691,7 +1725,7 @@
 (defn let-go!
   "Player `sub` lets go of robot `id` here."
   [w id sub]
-  (swap! (:state w) battle/release id sub)
+  (alter! w battle/release id sub)
   nil)
 
 (defn pilot-order!
@@ -1724,7 +1758,7 @@
       (not (dna/byte-genome? g)) {:error "that genome can't be read"}
       :else
       (let [out (volatile! nil)]
-        (swap! (:state w)
+        (alter! w
                (fn [s]
                  ;; swap! may run this more than once: start afresh each time.
                  (vreset! out nil)
@@ -1764,7 +1798,7 @@
   is still driven here, with news `k` `v` for its pilot
   (gensymbiosis.battle/board)."
   [w id pilot k v]
-  (swap! (:state w) battle/board id pilot k v)
+  (alter! w battle/board id pilot k v)
   nil)
 
 (defn take-news!
@@ -1773,13 +1807,13 @@
   nil."
   [w id sub]
   (let [out (volatile! nil)]
-    (swap! (:state w) (fn [s] (let [[s n] (battle/take-news s id sub)] (vreset! out n) s)))
+    (alter! w (fn [s] (let [[s n] (battle/take-news s id sub)] (vreset! out n) s)))
     @out))
 
 (defn touch-pilot!
   "Player `sub` looked through robot `id` here."
   [w id sub]
-  (swap! (:state w) battle/touch-pilot id sub)
+  (alter! w battle/touch-pilot id sub)
   nil)
 
 (defn build!
@@ -1788,7 +1822,7 @@
   or why not."
   [w faction kind x y]
   (let [why (volatile! nil)]
-    (swap! (:state w) (fn [s] (let [[s r] (battle/build s faction kind [x y])] (vreset! why r) s)))
+    (alter! w (fn [s] (let [[s r] (battle/build s faction kind [x y])] (vreset! why r) s)))
     @why))
 
 (defn move-gate!
@@ -1803,7 +1837,7 @@
      (if (and far? own (not= w own))
        (or (swap-why! own battle/pay-store faction cost)
            (when-let [why (swap-why! w battle/move-gate faction id [x y])]
-             (swap! (:state own) #(first (battle/bank % cost)))
+             (alter! own #(first (battle/bank % cost)))
              why))
        (if (and far? (nil? own))
          "energy"
@@ -1815,7 +1849,7 @@
   why not."
   [w faction to]
   (let [why (volatile! nil)]
-    (swap! (:state w) (fn [s] (let [[s r] (battle/power-gate s faction (str to))] (vreset! why r) s)))
+    (alter! w (fn [s] (let [[s r] (battle/power-gate s faction (str to))] (vreset! why r) s)))
     @why))
 
 (defn spin!
@@ -1824,7 +1858,7 @@
   went in, as gensymbiosis.battle/spin says."
   [w faction who amount]
   (let [out (volatile! nil)]
-    (swap! (:state w) (fn [s] (let [[s r] (battle/spin s faction who amount (System/currentTimeMillis))] (vreset! out r) s)))
+    (alter! w (fn [s] (let [[s r] (battle/spin s faction who amount (System/currentTimeMillis))] (vreset! out r) s)))
     @out))
 
 (defn claim!
@@ -1832,20 +1866,20 @@
   power: gensymbiosis.battle)."
   [w claimed?]
   (when (not= (boolean claimed?) (boolean (:claimed @(:state w))))
-    (swap! (:state w) assoc :claimed (boolean claimed?))))
+    (alter! w assoc :claimed (boolean claimed?))))
 
 (defn unbuild!
   "Side `faction` takes down its build `id` here."
   [w faction id]
   (when (string? id)
-    (swap! (:state w) battle/unbuild faction id)
+    (alter! w battle/unbuild faction id)
     nil))
 
 (defn take-departures!
   "The robots that walked through a gate since last time, taken out."
   [w]
   (let [out (volatile! nil)]
-    (swap! (:state w) (fn [s] (let [[s' d] (battle/take-departures s)] (vreset! out d) s')))
+    (alter! w (fn [s] (let [[s' d] (battle/take-departures s)] (vreset! out d) s')))
     (vec @out)))
 
 (defn start!
@@ -1954,7 +1988,7 @@
       {:error (str "there's no genetic code " (:code changes) "; the codes are "
                    (pr-str (update-vals dna/codes :name)))}
       :else
-      (:params (swap! (:state w) (fn [s]
+      (:params (alter! w (fn [s]
                                    (let [s' (update s :params merge changes)
                                          from (get-in s [:params :code] 0)]
                                      (if (= from (get-in s' [:params :code] 0)) s' (recode-world s' from)))))))))
@@ -1963,7 +1997,7 @@
   "Start the world over from the seeds, keeping the parameters (and the
   environment's food)."
   [w]
-  (swap! (:state w) (fn [s] (cond-> (merge (seeded (:params s) (:next s) (:id-stride s 1)) (select-keys s [:food :faction]))
+  (alter! w (fn [s] (cond-> (merge (seeded (:params s) (:next s) (:id-stride s 1)) (select-keys s [:food :faction]))
                               (:faction s) (update :hosts update-vals #(assoc % :faction (:faction s))))))
   (census w))
 
@@ -1996,7 +2030,7 @@
                  (new-virus g :hue hue :ttl (get-in (state w) [:params :virus-ttl])
                             :macros (clean-macros macros)))
             id (volatile! nil)]
-        (swap! (:state w) (fn [s] (let [[i s] (next-id s kind)]
+        (alter! w (fn [s] (let [[i s] (next-id s kind)]
                                     (vreset! id i)
                                     (add-organism s (assoc o :id i)))))
         (organism w @id)))))
@@ -2218,7 +2252,7 @@
 (defn cull!
   "Take an organism out of the world. Returns true if it was there."
   [w id]
-  (let [[old] (swap-vals! (:state w)
+  (let [[old] (alter-vals! w
                           (fn [s]
                             (if-let [o (or (get-in s [:hosts id]) (get-in s [:viruses id]))]
                               (-> s (update :hosts dissoc id) (update :viruses dissoc id) (bury o "culled"))
@@ -2265,7 +2299,7 @@
         n (volatile! 0)]
     (if (map? g)
       {:error (str "give a virus's id, or a genome: " (:error g))}
-      (do (swap! (:state w)
+      (do (alter! w
                  (fn [s]
                    (update s :hosts
                            (fn [hs]
@@ -2285,7 +2319,7 @@
   {:arrived [ids] :refused [reasons]}."
   [w portal-id organisms]
   (let [res (volatile! {:arrived [] :refused []})]
-    (swap! (:state w)
+    (alter! w
            (fn [s]
              (vreset! res {:arrived [] :refused []})
              (reduce
@@ -2359,7 +2393,7 @@
   translated back into bytes."
   [w saved]
   (when (and (map? saved) (map? (:hosts saved)) (map? (:viruses saved)))
-    (swap! (:state w)
+    (alter! w
            (fn [s]
              (let [s' (merge (seeded) saved
                              {:params (merge default-params (select-keys (:params saved) param-keys))
