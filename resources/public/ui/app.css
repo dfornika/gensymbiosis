@@ -624,3 +624,6 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
 .bench-mini-g .down { color: #ff7a85; margin-left: .15rem; }
 .bench-mini-g.goal { border-color: #ffd23f; color: #ffe9a0; }
 .bench-mini-g.goal.met { border-color: #6fe09a; color: #c8ffd9; }
+.bench-done-count { background: #121828; color: #8b95a8; border: 1px solid #263048; border-radius: 1rem; padding: 0 .5rem; min-height: 1.6rem; font-size: .8rem; flex-shrink: 0; }
+.bench-done-count.some { color: #6fe09a; border-color: #2f6a46; }
+.bench-goals-pop { background: #0c111d; border: 1px solid #263048; border-radius: .5rem; padding: .4rem .6rem; }

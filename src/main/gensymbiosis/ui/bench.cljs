@@ -632,8 +632,7 @@
 (def tab-defs
   ;; [id label open?-fn where]: :both shows in portrait and landscape,
   ;; :portrait only upright (sideways has the goal and gauges on the right)
-  [[:goal "Goal" (constantly true) :portrait]
-   [:matrix "Matrix" (constantly true) :both]
+  [[:matrix "Matrix" (constantly true) :both]
    [:drive "Drive" (constantly true) :both]
    [:shape "Shape" #(contains? % :cohesion) :both]
    [:gauges "Gauges" (constantly true) :portrait]
@@ -686,6 +685,7 @@
 (defui control-strip [{:keys [b]}]
   (let [[tab set-tab!] (uix/use-state :matrix)
         [part set-part!] (uix/use-state :row)
+        [goals? set-goals!] (uix/use-state false)
         unlocked (:unlocked b)
         store    (:store b)
         g        (:genome b)
@@ -707,7 +707,12 @@
        ($ :div {:class "bench-strip-head"}
           (let [i (:goal b) gl (get gauges/goals i)]
             ($ :span {:class "bench-goal-line"}
-               (if gl ($ :<> "▸ " ($ :b (:name gl))) "✓ all goals")
+               ($ :button {:class (str "bench-done-count" (when (pos? i) " some"))
+                           :data-testid "bench-goals-done" :aria-expanded goals?
+                           :title "Goals done; tap for the list"
+                           :on-click #(set-goals! not)}
+                  "✓ " i)
+               (if gl ($ :b {:title (:hint gl)} (:name gl)) "all goals done")
                (when gl ($ :span {:class "cells-bar bench-hold"}
                             ($ :span {:style {:width (str (* 100 (min 1 (/ (:held b) (* (:hold gl) (:goal-hold-scale (cfg)))))) "%")}})))))
           ($ :span {:class "bench-energy" :data-testid "bench-energy" :title "Energy for changes; refills over time"}
@@ -719,6 +724,9 @@
        (when-let [[d t] (:just-done b)]
          (when (< (- (clock) t) 8)
            ($ :p {:class "bench-done" :data-testid "bench-done"} "✓ " d " done. New controls unlocked.")))
+       (when goals?
+         ($ :div {:class "bench-goals-pop" :data-testid "bench-goals-pop"}
+            ($ goal-panel {:b b})))
        ($ :div {:class "bench-tabs" :role "tablist"}
           (for [[t label _ where] shown]
             ($ :button {:key (name t) :role "tab" :aria-selected (= t tab)
@@ -741,7 +749,6 @@
           (if-not (open? tab)
             ($ :p {:class "muted"} (unlock-note tab))
             (case tab
-              :goal   ($ goal-panel {:b b})
               :matrix ($ :<>
                          ($ :div {:class "bench-switch" :role "radiogroup" :aria-label "Which part of the matrix"}
                             (for [[k label] parts]

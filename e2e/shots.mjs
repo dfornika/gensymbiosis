@@ -1015,6 +1015,10 @@ try {
     await phone.waitForTimeout(10000);
     console.log(`bench4 upright: ${await fit()}; ${await state()}`);
     await snap('24-bench-phone', 'a phone upright, 390 by 780 (a browser bar showing): the Matrix tab on Rows, all three sliders in view');
+    await phone.getByTestId('bench-goals-done').tap();
+    await phone.waitForTimeout(400);
+    await snap('24-bench-phone-goals', 'a phone: the goals list, opened from the goals-done count on the goal line');
+    await phone.getByTestId('bench-goals-done').tap();
     await phone.getByTestId('part-self').tap();
     await release('lever-self-0', 0.8);
     await phone.waitForTimeout(6000);
