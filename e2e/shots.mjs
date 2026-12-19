@@ -1014,7 +1014,8 @@ try {
     await phone.goto(`${base}/ui/?view=cells&mode=bench`);
     await phone.getByTestId('bench-view').waitFor({ timeout: 20000 });
     await phone.waitForTimeout(10000);
-    console.log(`bench upright: ${await scrolls()}; ${await state()}`);
+    const wide = () => phone.evaluate(() => `page ${document.documentElement.scrollWidth} wide in a ${innerWidth} window`);
+    console.log(`bench upright: ${await scrolls()}, ${await wide()}; ${await state()}`);
     await snap('23-bench-phone', 'a phone upright, 390 by 844: the dish on top with counts and the little matrix in its corners, one group of controls below');
     for (const i of [0, 1, 2]) await release(`lever-row-${i}`, 0.45);
     await phone.getByTestId('tab-drive').tap();
@@ -1041,9 +1042,9 @@ try {
     await scrubTo(0.5);
     await phone.getByTestId('bench-noise').tap();
     await phone.getByTestId('bench-resume').tap();
-    await phone.waitForTimeout(4500);
-    console.log(`bench 4.5s after resuming with a nudge: ${await state()}`);
-    await snap('23d-bench-phone-ghost', 'a phone: 4.5 s after resuming with the past changed a little; white rings are the old run');
+    await phone.waitForTimeout(2500);
+    console.log(`bench 2.5s after resuming with a nudge: ${await state()}`);
+    await snap('23d-bench-phone-ghost', 'a phone: 2.5 s after resuming with the past changed a little; white rings are the old run');
     // The pad, once it's open (unlocked by the second goal), else its note.
     await phone.getByTestId('tab-pad').tap();
     await phone.waitForTimeout(400);
@@ -1051,7 +1052,7 @@ try {
     // Sideways.
     await phone.setViewportSize({ width: 844, height: 390 });
     await phone.waitForTimeout(2500);
-    console.log(`bench sideways: ${await scrolls()}`);
+    console.log(`bench sideways: ${await scrolls()}, ${await wide()}`);
     await snap('23f-bench-phone-landscape', 'a phone sideways, 844 by 390: controls left, dish in the middle, goal and gauges right');
     await phone.waitForTimeout(30000);
     console.log(`bench a minute in: ${await state()}`);

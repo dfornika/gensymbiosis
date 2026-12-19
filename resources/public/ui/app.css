@@ -511,11 +511,11 @@ main.cells-view { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; ga
 .cells-modes { display: flex; gap: .3rem; padding: .3rem .6rem 0; }
 .cells-mode { background: transparent; color: #8b95a8; border: 1px solid #263048; border-radius: 1rem; padding: .1rem .7rem; font-size: .8rem; min-height: 1.6rem; }
 .cells-mode.selected { background: #263048; color: #fff; }
-main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); display: grid; grid-template-columns: minmax(16rem, 22rem) auto minmax(16rem, 24rem); grid-template-areas: "strip dish side"; gap: .8rem; padding: .5rem .8rem; box-sizing: border-box; overflow: hidden; color: #dfe6f0; }
-.bench-dish { grid-area: dish; position: relative; align-self: start; justify-self: center; width: min(calc(var(--bench-h) - 1rem), 100%); aspect-ratio: 1; }
+main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "strip dish side"; gap: .8rem; padding: .5rem .8rem; box-sizing: border-box; overflow: hidden; color: #dfe6f0; }
+.bench-dish { grid-area: dish; position: relative; align-self: start; justify-self: center; width: min(calc(var(--bench-h) - 1rem), 50vw); aspect-ratio: 1; }
 .bench-dish .cells-dish { width: 100%; height: 100%; cursor: crosshair; }
-.bench-strip { grid-area: strip; display: flex; flex-direction: column; gap: .35rem; min-height: 0; background: transparent; border: 0; padding: 0; margin: 0; }
-.bench-side { grid-area: side; display: flex; flex-direction: column; gap: .6rem; overflow-y: auto; min-height: 0; }
+.bench-strip { grid-area: strip; display: flex; flex-direction: column; gap: .35rem; min-height: 0; min-width: 0; background: transparent; border: 0; padding: 0; margin: 0; }
+.bench-side { grid-area: side; display: flex; flex-direction: column; gap: .6rem; overflow-y: auto; min-height: 0; min-width: 0; }
 .bench-strip-head { display: flex; align-items: center; gap: .6rem; font-size: .88rem; }
 .bench-goal-line { flex: 1; display: flex; align-items: center; gap: .4rem; min-width: 0; white-space: nowrap; }
 .bench-goal-line .bench-hold { flex: 1; min-width: 2rem; height: .35rem; }
@@ -585,11 +585,19 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
 .ov-scrub button { min-height: 2rem; padding: .1rem .7rem; }
 /* phones held upright, and narrow windows: dish on top, strip below */
 @media (orientation: portrait), (max-width: 760px) {
-  main.bench-view { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "dish" "strip"; padding: .3rem .4rem; gap: .35rem; }
-  .bench-dish { width: min(100%, 62dvh); }
+  main.bench-view { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "dish" "strip"; padding: .3rem .4rem; gap: .35rem; }
+  .bench-dish { width: min(100%, 62dvh); max-width: calc(100vw - .8rem); }
   .bench-side { display: none; }
 }
 /* sideways: the goal and gauges have their own column, so not as tabs */
 @media not ((orientation: portrait) or (max-width: 760px)) {
   .bench-tab.portrait-only { display: none; }
+}
+/* small screens sideways: tighter readouts so the dish stays clear */
+@media (max-height: 500px) {
+  .ov-counts .ov-spark { display: none; }
+  .ov-m { width: .6rem; height: .6rem; }
+  .ov-matrix { grid-template-columns: repeat(3, .6rem); }
+  .bench-gauges { grid-template-columns: repeat(2, 1fr); }
+  .bench-g-means { display: none; }
 }
