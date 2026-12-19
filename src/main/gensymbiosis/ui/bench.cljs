@@ -770,6 +770,38 @@
               :dev    ($ dev-panel {})
               nil))))))
 
+(def goal-gauges
+  "For each goal, the reading it's judged on: [label value-fn target-fn
+  format]. Shown first, highlighted, in the row under the dish."
+  {:stick  ["biggest" :biggest #(:stick-share %) pct]
+   :food   ["on food" :at-food #(:food-share %) pct]
+   :split  ["big colonies" :split (constantly 2) str]
+   :spin   ["turning" :turn #(:turn-speed %) #(fmt (* 100 %) 1)]
+   :travel ["colony speed" :drift #(:travel-speed %) #(fmt (* 100 %) 1)]})
+
+(defui mini-gauges
+  "A thin row of readings that's always in view: the current goal's own
+  reading against its target, then colonies, speed and order, each with
+  which way it moved since your last change."
+  [{:keys [b]}]
+  (let [r     (:reading b)
+        mark  (:mark b)
+        g     (get gauges/goals (:goal b))
+        [gl gk gt gf] (when g (goal-gauges (:id g)))
+        arrow (fn [k]
+                (let [v (get r k) m (get-in mark [:reading k])]
+                  (when (and (number? v) (number? m) (> (js/Math.abs (- v m)) 1e-3))
+                    ($ :span {:class (if (> v m) "up" "down")} (if (> v m) "▲" "▼")))))]
+    ($ :div {:class "bench-mini" :data-testid "bench-mini-gauges"}
+       (when gk
+         (let [v (get r gk) t (gt (cfg))]
+           ($ :span {:class (str "bench-mini-g goal" (when (and (number? v) (>= v t)) " met"))
+                     :title (str (:name g) ": needs " (gf t))}
+              gl " " ($ :b (if (number? v) (gf v) "…")) ($ :span {:class "muted"} "/" (gf t)) (arrow gk))))
+       (for [[k label f] [[:colonies "colonies" str] [:speed "speed" #(fmt (* 100 %) 1)] [:order "order" #(fmt % 2)]]]
+         ($ :span {:key (name k) :class "bench-mini-g"}
+            label " " ($ :b (let [v (get r k)] (if (some? v) (f v) "…"))) (arrow k))))))
+
 (defn- use-fit
   "Size the bench to the part of the window you can actually see (on a
   phone that's less than 100vh when the browser's bars are showing)."
@@ -795,12 +827,14 @@
         ref (uix/use-ref nil)]
     (use-fit ref)
     ($ :main {:ref ref :class "bench-view" :data-testid "bench-view"}
-       ($ :div {:class "bench-dish"}
-          ($ cells/dish-canvas {:on-frame on-frame :on-tap scent!})
-          ($ count-overlay {:b b})
-          ($ matrix-overlay {:b b})
-          ($ warn-overlay {:b b})
-          ($ rewind-overlay {:b b}))
+       ($ :div {:class "bench-center"}
+          ($ :div {:class "bench-dish"}
+             ($ cells/dish-canvas {:on-frame on-frame :on-tap scent!})
+             ($ count-overlay {:b b})
+             ($ matrix-overlay {:b b})
+             ($ warn-overlay {:b b})
+             ($ rewind-overlay {:b b}))
+          ($ mini-gauges {:b b}))
        ($ control-strip {:b b})
        ($ :aside {:class "bench-side" :data-testid "bench-side"}
           ($ goal-panel {:b b})

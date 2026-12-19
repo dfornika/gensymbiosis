@@ -512,7 +512,8 @@ main.cells-view { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; ga
 .cells-mode { background: transparent; color: #8b95a8; border: 1px solid #263048; border-radius: 1rem; padding: .1rem .7rem; font-size: .8rem; min-height: 1.6rem; }
 .cells-mode.selected { background: #263048; color: #fff; }
 main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "strip dish side"; gap: .8rem; padding: .5rem .8rem; box-sizing: border-box; overflow: hidden; color: #dfe6f0; }
-.bench-dish { grid-area: dish; position: relative; align-self: start; justify-self: center; width: min(calc(var(--bench-h) - 1rem), 50vw); aspect-ratio: 1; }
+.bench-center { grid-area: dish; display: flex; flex-direction: column; align-items: center; gap: .25rem; min-width: 0; }
+.bench-dish { position: relative; width: min(calc(var(--bench-h) - 2.8rem), 50vw); aspect-ratio: 1; }
 .bench-dish .cells-dish { width: 100%; height: 100%; cursor: crosshair; }
 .bench-strip { grid-area: strip; display: flex; flex-direction: column; gap: .35rem; min-height: 0; min-width: 0; background: transparent; border: 0; padding: 0; margin: 0; }
 .bench-side { grid-area: side; display: flex; flex-direction: column; gap: .6rem; overflow-y: auto; min-height: 0; min-width: 0; }
@@ -587,7 +588,7 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
 @media (orientation: portrait), (max-width: 760px) {
   main.bench-view { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "dish" "strip"; padding: .3rem .4rem; gap: .35rem; }
   /* leave the strip room for a head line, the tabs, a switch and three sliders */
-  .bench-dish { width: min(100%, calc(var(--bench-h) - 17rem)); max-width: calc(100vw - .8rem); min-width: 12rem; }
+  .bench-dish { width: min(100%, calc(var(--bench-h) - 18.6rem)); max-width: calc(100vw - .8rem); min-width: 12rem; }
   .bench-side { display: none; }
 }
 /* sideways: the goal and gauges have their own column, so not as tabs */
@@ -615,3 +616,11 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
 .bench-dev p { margin: 0; font-size: .8rem; }
 .bench-dev-pick { font-size: .85rem; display: flex; gap: .4rem; align-items: center; }
 .bench-dev-pick select { background: #121828; color: #dfe6f0; border: 1px solid #263048; border-radius: .3rem; min-height: 1.9rem; }
+/* the row of readings under the dish, always in view */
+.bench-mini { display: flex; gap: .3rem; flex-wrap: nowrap; justify-content: center; font-size: .72rem; color: #aab4c8; max-width: 100%; overflow: hidden; white-space: nowrap; }
+.bench-mini-g { background: #121828; border: 1px solid #1f2738; border-radius: 1rem; padding: .05rem .45rem; }
+.bench-mini-g b { color: #fff; font-variant-numeric: tabular-nums; }
+.bench-mini-g .up { color: #6fe09a; margin-left: .15rem; }
+.bench-mini-g .down { color: #ff7a85; margin-left: .15rem; }
+.bench-mini-g.goal { border-color: #ffd23f; color: #ffe9a0; }
+.bench-mini-g.goal.met { border-color: #6fe09a; color: #c8ffd9; }
