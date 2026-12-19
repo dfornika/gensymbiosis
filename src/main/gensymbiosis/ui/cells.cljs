@@ -111,10 +111,12 @@
 (defonce sprites (delay {:cells (mapv #(glow % sprite-px) config/colors)
                          :food  (glow config/food-color sprite-px)}))
 
-(defn- draw! [^js canvas]
-  (let [d    (dish)
-        w    (:world d)
-        ctx  (.getContext canvas "2d")
+(defn draw-world!
+  "Draw world `w` (or a snapshot of one) on `canvas`. Options: :scents, a
+  list of [x y strength] drawn as faint rings; :ghost, another world drawn
+  as pale dots beside it; :clear?, wipe instead of leaving trails."
+  [^js canvas w cfg {:keys [scents ghost clear?]}]
+  (let [ctx  (.getContext canvas "2d")
         px   (.-width canvas)
         dpr  (or js/window.devicePixelRatio 1)
         r    (* px (:dish-radius cfg))
@@ -124,7 +126,7 @@
         {fx :xs fy :ys stock :stock} (:food w)]
     ;; trails: fade the last frame instead of clearing it
     (set! (.-globalCompositeOperation ctx) "source-over")
-    (set! (.-fillStyle ctx) "rgba(5,5,10,0.35)")
+    (set! (.-fillStyle ctx) (if clear? "rgb(5,5,10)" "rgba(5,5,10,0.35)"))
     (.fillRect ctx 0 0 px px)
     ;; the dish rim
     (set! (.-strokeStyle ctx) "rgba(120,140,170,0.35)")
@@ -132,6 +134,12 @@
     (.beginPath ctx)
     (.arc ctx (* 0.5 px) (* 0.5 px) r 0 (* 2 js/Math.PI))
     (.stroke ctx)
+    (doseq [[x y st] scents]
+      (set! (.-strokeStyle ctx) (str "rgba(220,240,255," (* 0.5 st) ")"))
+      (set! (.-lineWidth ctx) (* 1.5 dpr))
+      (.beginPath ctx)
+      (.arc ctx (* px x) (* px y) (* px (:scent-sense cfg 0.3) (- 1.05 st) 0.4) 0 (* 2 js/Math.PI))
+      (.stroke ctx))
     (set! (.-globalCompositeOperation ctx) "lighter")
     (dotimes [f (:food-sources cfg)]
       (let [full (/ (aget stock f) (:food-stock cfg))
@@ -142,10 +150,26 @@
     (dotimes [i (sim/live-count w)]
       (.drawImage ctx (nth cells (aget types i))
                   (- (* px (aget xs i)) (/ cell 2)) (- (* px (aget ys i)) (/ cell 2)) cell cell))
+    (when ghost
+      (set! (.-globalCompositeOperation ctx) "source-over")
+      (set! (.-globalAlpha ctx) 0.55)
+      (set! (.-fillStyle ctx) "#e8eef8")
+      (let [gx (:xs ghost) gy (:ys ghost) d (* 0.25 cell)]
+        (dotimes [i (sim/live-count ghost)]
+          (.fillRect ctx (- (* px (aget gx i)) (/ d 2)) (- (* px (aget gy i)) (/ d 2)) d d))))
     (set! (.-globalAlpha ctx) 1.0)))
 
-(defui dish-canvas []
-  (let [ref (uix/use-ref nil)]
+(defn- draw! [canvas]
+  (draw-world! canvas (:world (dish)) cfg {}))
+
+(defui dish-canvas
+  "A square canvas that calls `on-frame` with itself every animation frame
+  (default: run and draw the versus dish), and `on-tap` with the world
+  point [x y] it was tapped at."
+  [{:keys [on-frame on-tap]}]
+  (let [ref (uix/use-ref nil)
+        !on (uix/use-ref nil)
+        _   (reset! !on {:frame on-frame :tap on-tap})]
     (uix/use-effect
      (fn []
        (let [^js canvas @ref
@@ -160,13 +184,19 @@
              frame      (fn frame []
                           (when-not @stop?
                             (fit)
-                            (advance!)
-                            (draw! canvas)
+                            (if-let [f (:frame @!on)]
+                              (f canvas)
+                              (do (advance!) (draw! canvas)))
                             (js/requestAnimationFrame frame)))]
          (js/requestAnimationFrame frame)
          #(reset! stop? true)))
      [])
     ($ :canvas {:ref ref :class "cells-dish" :data-testid "cells-dish"
+                :on-pointer-down (fn [^js e]
+                                   (when-let [f (:tap @!on)]
+                                     (let [r (.getBoundingClientRect (.-currentTarget e))]
+                                       (f [(/ (- (.-clientX e) (.-left r)) (.-width r))
+                                           (/ (- (.-clientY e) (.-top r)) (.-height r))]))))
                 :aria-label "The dish: glowing cells of two consortia, and green food"})))
 
 ;; ---------------------------------------------------------------------------
