@@ -949,6 +949,46 @@ try {
     console.log(`phone shots failed: ${e.message.split('\n')[0]}`);
   }
 
+  // The cell dish: on a phone first (390 by 844, touch), then on a PC.
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    const phone = await ctx.newPage();
+    const snap = async (name, what) => {
+      await phone.screenshot({ path: `${dir}/${name}.png` });
+      console.log(`shot - ${name}: ${what}`);
+    };
+    const counts = () => phone.evaluate(() => JSON.stringify(gensymbiosis.ui.cells.debug()));
+    await phone.goto(`${base}/ui/?view=cells`);
+    await phone.getByTestId('cells-dish').waitFor({ timeout: 20000 });
+    await phone.waitForTimeout(15000);
+    console.log(`cells after 15s: ${await counts()}`);
+    await snap('21-cells-phone', 'a phone, 390 by 844: the cell dish, yours warm, the rival cool, food green');
+    // Nudge: pick type 1 toward type 2 and let the slider go at a strong pull.
+    await phone.getByTestId('cells-m-0-1').tap();
+    await phone.getByTestId('cells-slider').evaluate((el) => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(el, '0.9');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await phone.waitForTimeout(12000);
+    console.log(`cells after a nudge: ${await counts()}`);
+    await snap('21a-cells-phone-nudged', 'a phone: 12 seconds after pulling type 1 toward type 2 (energy spent)');
+    await phone.getByTestId('cells-drift').scrollIntoViewIfNeeded();
+    await phone.waitForTimeout(500);
+    await snap('21b-cells-phone-panel', 'a phone: the panel under the dish, with the drive dial and drift');
+    await phone.waitForTimeout(60000);
+    console.log(`cells after 90s: ${await counts()}`);
+    await ctx.close();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${base}/ui/?view=cells`);
+    await page.getByTestId('cells-dish').waitFor({ timeout: 20000 });
+    await page.waitForTimeout(20000);
+    await shot('21c-cells-desktop', 'the cell dish on a PC, with the panel beside it');
+  } catch (e) {
+    console.log(`cells shots failed: ${e.message.split('\n')[0]}`);
+  }
+
 } finally {
   await browser.close();
 }
