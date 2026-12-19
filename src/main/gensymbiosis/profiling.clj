@@ -58,10 +58,7 @@
   (doseq [{:keys [name]} (drop keep-files (files))]
     (some-> (file name) .delete)))
 
-(defn start!
-  "Record for `minutes` (1 to max-minutes) with JFR's \"profile\" settings.
-  -> nil, or why not."
-  [minutes]
+(defn- start-locked! [minutes]
   (let [minutes (max 1 (min max-minutes (long (or minutes 30))))]
     (if (recording)
       "a recording is running already"
@@ -80,6 +77,17 @@
         (reset! current {:recording r :name name :started (System/currentTimeMillis) :minutes minutes})
         (log/info "Profiling for" minutes "minutes, into" (str (File. d name)))
         nil))))
+
+(defonce ^:private start-lock (Object.))
+
+(defn start!
+  "Record for `minutes` (1 to max-minutes) with JFR's \"profile\" settings.
+  One at a time: a second request waits for the first to have started (it
+  can take seconds on a small machine), then is told why not.
+  -> nil, or why not."
+  [minutes]
+  (locking start-lock
+    (start-locked! minutes)))
 
 (defn stop!
   "End the recording in progress now; its file is written as if it had run
