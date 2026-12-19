@@ -1,7 +1,9 @@
 (ns gensymbiosis.ui.core
-  "The page: canvas, galaxy, lab and monitor, with the token box."
+  "The page: canvas, galaxy, lab, monitor and the cell dish, with the
+  token box."
   (:require [clojure.string :as str]
             [gensymbiosis.ui.api :as api]
+            [gensymbiosis.ui.cells :as cells]
             [gensymbiosis.ui.eva :as eva]
             [gensymbiosis.ui.galaxy :as galaxy]
             [gensymbiosis.ui.lab :as lab]
@@ -52,7 +54,7 @@
 
 (def view-key "gensymbiosis-view")
 
-(def views #{"canvas" "galaxy" "lab" "monitor"})
+(def views #{"canvas" "galaxy" "lab" "monitor" "cells"})
 
 (defn use-token-check
   "Asks the server whether it takes `token`, a moment after typing stops.
@@ -121,7 +123,7 @@
   ($ :header
      ($ :h1 "gensymbiosis")
      ($ :nav {:class "views" :role "tablist"}
-        (for [[v label] [["canvas" "Canvas"] ["galaxy" "Galaxy"] ["lab" "Lab"] ["monitor" "Monitor"]]]
+        (for [[v label] [["canvas" "Canvas"] ["galaxy" "Galaxy"] ["lab" "Lab"] ["monitor" "Monitor"] ["cells" "Cells"]]]
           ($ :button {:key v :role "tab" :aria-selected (= v view)
                       :class (str "tab" (when (= v view) " selected"))
                       :on-click #(set-view! v)}
@@ -137,7 +139,9 @@
 (defui app []
   (let [live?                    (use-live)
         [token set-token!]       (use-token)
-        [view set-view-state!]   (uix/use-state #(or (views (.getItem js/localStorage view-key)) "canvas"))
+        [view set-view-state!]   (uix/use-state #(or (views (.get (js/URLSearchParams. js/location.search) "view"))
+                                                     (views (.getItem js/localStorage view-key))
+                                                     "canvas"))
         set-view!                (uix/use-callback (fn [v]
                                                      (.setItem js/localStorage view-key v)
                                                      (set-view-state! v))
@@ -157,6 +161,7 @@
          "galaxy"    ($ eva/frame-always ($ galaxy/galaxy-view {:go-canvas! #(set-view! "canvas")}))
          "lab"       ($ eva/frame ($ lab/lab-view {:token token}))
          "monitor"   ($ eva/frame ($ monitor/monitor-view {:token token}))
+         "cells"     ($ cells/cells-view)
          ($ page/page {:token token})))))
 
 ;; ---------------------------------------------------------------------------

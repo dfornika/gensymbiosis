@@ -476,3 +476,30 @@ main.monitor { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
 @media (max-width: 700px) {
   header > *, header .views > * { flex: none; white-space: nowrap; }
   header button, header select, main button, main select { min-height: 2.2rem; } }
+
+/* The cell dish (gensymbiosis.ui.cells): the dish beside its panel, or
+   above it on a phone. */
+main.cells-view { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1rem; padding: 1rem; background: #05050a; color: #dfe6f0; min-height: calc(100vh - 3.2rem); box-sizing: border-box; }
+.cells-stage { display: flex; justify-content: center; align-items: flex-start; }
+.cells-dish { width: min(100%, calc(100vh - 5.5rem)); aspect-ratio: 1; display: block; background: #05050a; touch-action: none; }
+.cells-panel { display: flex; flex-direction: column; gap: .8rem; font-size: .95rem; background: #0c111d; border-color: #1f2738; color: #dfe6f0; }
+.cells-panel .muted { color: #8b95a8; }
+.cells-dot { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; margin-right: .15rem; vertical-align: -1px; box-shadow: 0 0 6px currentColor; }
+.cells-counts { display: flex; justify-content: space-between; gap: .5rem; }
+.cells-energy { display: grid; grid-template-columns: auto 1fr; gap: .2rem .6rem; align-items: center; }
+.cells-energy .muted { grid-column: 1 / -1; font-size: .85rem; }
+.cells-bar { height: .5rem; border-radius: .25rem; background: #1a2030; overflow: hidden; }
+.cells-bar > span { display: block; height: 100%; background: linear-gradient(90deg, #4fe08a, #c8ff6a); }
+.cells-matrix { display: grid; grid-template-columns: 1.6rem repeat(4, 1fr); gap: .3rem; align-items: center; }
+.cells-head { text-align: center; font-size: .8rem; }
+.cells-m { min-height: 2.6rem; border: 1px solid #2a3245; border-radius: .4rem; color: #fff; font-variant-numeric: tabular-nums; padding: 0; font-size: .85rem; }
+.cells-m.picked { outline: 2px solid #fff; outline-offset: 1px; }
+.cells-pick, .cells-drive { display: flex; flex-direction: column; gap: .3rem; margin-top: .6rem; }
+.cells-pick input, .cells-drive input { width: 100%; height: 2rem; accent-color: #ffd23f; }
+.cells-ends { display: flex; justify-content: space-between; font-size: .8rem; }
+.cells-drift { font-size: .85rem; margin: 0; }
+.cells-foot { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: .8rem; }
+@media (max-width: 800px) {
+  main.cells-view { grid-template-columns: 1fr; padding: .5rem; gap: .6rem; }
+  .cells-dish { width: 100%; }
+}
