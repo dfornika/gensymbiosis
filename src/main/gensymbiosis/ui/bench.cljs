@@ -270,10 +270,22 @@
                          {:scents (live-scents (:scents b) (clock))
                           :ghost (:snap (first (:ghost b)))}))))
 
-(defn use-bench []
+(defn- controls
+  "The parts of the bench that buttons and boxes show, so a press shows at
+  once instead of at the next refresh."
+  [b]
+  (select-keys b [:mode :noise? :scrub :goal :unlocked :undo]))
+
+(defn use-bench
+  "The bench, re-read a few times a second, and at once when a control
+  changes."
+  []
   (let [[b set-b!] (uix/use-state bench)]
     (uix/use-effect
-     (fn [] (let [id (js/setInterval #(set-b! (bench)) 300)] #(js/clearInterval id)))
+     (fn []
+       (let [id (js/setInterval #(set-b! (bench)) 300)]
+         (add-watch !bench ::panel (fn [_ _ o n] (when (not= (controls o) (controls n)) (set-b! n))))
+         #(do (js/clearInterval id) (remove-watch !bench ::panel))))
      [])
     b))
 
