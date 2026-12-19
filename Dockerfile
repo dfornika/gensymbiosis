@@ -31,7 +31,8 @@ ENV GENSYMBIOSIS_HOST=0.0.0.0 \
     PORT=8080 \
     GENSYMBIOSIS_LOG_FORMAT=json \
     GENSYMBIOSIS_ACCOUNTS_FILE=/data/accounts.edn \
-    GENSYMBIOSIS_AGENTS_DIR=/data/agents
+    GENSYMBIOSIS_AGENTS_DIR=/data/agents \
+    GENSYMBIOSIS_PROFILES_DIR=/data/profiles
 USER 10001
 EXPOSE 8080
 # GET /health answers 200 once the server is up. bash's /dev/tcp, because
