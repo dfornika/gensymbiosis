@@ -6,3 +6,9 @@
 **/.nrepl-port
 out
 resources/public/ui/js
+
+# Local secrets and state: never in the build context
+google-client-secret.txt
+accounts.edn
+config.edn
+*.env

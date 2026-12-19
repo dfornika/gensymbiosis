@@ -23,8 +23,10 @@ With `GENSYMBIOSIS_OTEL=true`, the standard OpenTelemetry variables apply:
 
 - **Traces:** a span per HTTP request, named by route (`GET /api/life`).
 - **Metrics:** `gensymbiosis.http.requests` and `gensymbiosis.http.duration`
-  by method, route and status, and gauges per world for hosts, infected,
-  recovered, viruses and tick.
+  by method, route and status, gauges per world for hosts, infected,
+  recovered, viruses and tick, and the vitals below as gauges
+  (`gensymbiosis.world.ticks`, `gensymbiosis.world.tick_max`,
+  `gensymbiosis.jvm.cpu_pct` and the rest).
 - **Logs:** every log line, as an OpenTelemetry log record.
 
 To look at it locally, start Grafana's all-in-one OpenTelemetry image
@@ -39,7 +41,8 @@ GENSYMBIOSIS_OTEL=true clojure -M:run
 
 Then open http://localhost:3000 (admin / admin) and the **gensymbiosis**
 dashboard: infected robots, hosts and viruses by world, requests per second
-and p95 latency by route, and the logs. Traces are under Explore, Tempo. With
+and p95 latency by route, and a **Keeping up** row from the vitals. Logs are
+under Explore, Loki, and traces under Explore, Tempo. With
 the app in compose too, `GENSYMBIOSIS_OTEL=true docker compose --profile app
 --profile observe up -d --build` points it at the `lgtm` container.
 
@@ -62,3 +65,66 @@ Prometheus (`gensymbiosis_world_hosts`, `gensymbiosis_http_requests_total`,
 version can name them differently. CI checks that they arrive, that
 Grafana's query for a panel returns them, and that request spans reach
 Tempo.
+
+## Vitals: is the server keeping up?
+
+Each world runs on its own thread: a battle step every 100 ms and a tick
+every 500 ms. When the machine can't keep up, a world falls behind and the
+game slows down for everyone watching it. To see that, the server writes
+one log line a minute for each world and one for the JVM
+(`gensymbiosis.vitals`; its docstring lists every field):
+
+- **ticks** and **moves**: how many ticks and battle steps the world did in
+  the minute. 120 ticks is full speed.
+- **tick_avg / tick_max**, **move_avg / move_max**, **send_avg /
+  send_max**: how long a tick, a battle step and sending the battlefield to
+  the pages took, in ms.
+- **tick_retries / move_retries**: steps thrown away and run again. A step
+  runs inside `swap!` on the world's state; if another thread (migration,
+  gates, a pilot's order) changes the world meanwhile, `swap!` runs the
+  whole step again. A few are normal. Many, together with long steps, mean
+  the world is spending its time redoing work.
+- **behind_max**: the latest a tick started, in ms.
+- The JVM's line: **cpu_pct** (100 is one whole core), **cpus**, **gc_ms**,
+  **heap_mb**, **threads**.
+
+In JSON mode a line looks like
+`{"id":"gensymbiosis.vitals/world","msg":"Vitals of home","data":{"env":"home","ticks":120,"tick_max":11.2,...}}`.
+In Logs Insights:
+
+```
+filter id = "gensymbiosis.vitals/world"
+| stats avg(data.ticks) as ticks, max(data.tick_max) as longest_tick by data.env
+```
+
+**On AWS** the stack makes a CloudWatch dashboard, `Gensymbiosis-keeping-up`
+(the `DashboardUrl` output links to it): the service's CPU and memory, the
+JVM's CPU and GC, a table of every world, and charts of Home, all from the
+log group with Logs Insights, so there are no custom metrics to pay for.
+Each refresh of a Logs Insights widget scans the log group for the
+dashboard's time range; at this log volume that's a fraction of a cent.
+
+## Looking inside the running server (ECS Exec)
+
+The service has ECS Exec on, so you can open a shell in the running task.
+You need the AWS CLI and the
+[Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)
+on your machine. The cluster and service names are the stack's outputs.
+
+```
+TASK=$(aws ecs list-tasks --cluster <ClusterName> --service-name <ServiceName> --query 'taskArns[0]' --output text)
+aws ecs execute-command --cluster <ClusterName> --task "$TASK" --container app --interactive --command "/bin/bash"
+```
+
+The image is a plain JRE, so there's no `jcmd` or `jstack`. Java is process
+1, and a `SIGQUIT` makes it print every thread's stack to stdout without
+stopping:
+
+```
+aws ecs execute-command --cluster <ClusterName> --task "$TASK" --container app --interactive --command "kill -3 1"
+```
+
+The dump lands in the log group as plain text, one line per log event,
+between the JSON lines. To pull it out, filter the log group for the minute
+around it, for example in Logs Insights:
+`filter @message like /^"|^\tat |^   java.lang.Thread.State/`.

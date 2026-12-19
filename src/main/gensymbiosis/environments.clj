@@ -31,6 +31,7 @@
             [gensymbiosis.battle :as battle]
             [gensymbiosis.sides :as sides]
             [gensymbiosis.contest :as contest]
+            [gensymbiosis.vitals :as vitals]
             [gensymbiosis.world :as world])
   (:import [clojure.lang LineNumberingPushbackReader]
            [java.io StringReader]
@@ -53,6 +54,9 @@
   "Migration rounds between two samples of the galaxy (ten seconds; see
   `sample-galaxy!`)."
   20)
+(def vitals-every
+  "Migration rounds between two vitals lines (a minute; see gensymbiosis.vitals)."
+  (quot vitals/every-ms migrate-ms))
 (def galaxy-points
   "How many galaxy samples are kept and sent: fifteen minutes."
   90)
@@ -691,6 +695,9 @@
             (when (zero? (mod i galaxy-every))
               (try (sample-galaxy! es)
                    (catch Throwable t (log/warn t "couldn't sample the galaxy"))))
+            (when (zero? (mod i vitals-every))
+              (try (vitals/log! (for [[id {w :world}] (:envs @(:state es)) :when w] [id w]))
+                   (catch Throwable t (log/warn t "couldn't write the vitals"))))
             (when (zero? (mod i view-every))
               (when-let [f @(:on-round es)]
                 (try (f)
