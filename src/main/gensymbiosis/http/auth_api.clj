@@ -21,6 +21,10 @@
     POST /auth/agents/run      admins: id; check in now
     POST /auth/agents/prompt   admins: id, text (or reset)
     POST /auth/agents/global   admins: monthly-cap
+    GET  /auth/profiles        admins: JFR profiles of the server (gensymbiosis.profiling)
+    POST /auth/profiles/start  admins: minutes
+    POST /auth/profiles/stop   admins
+    GET  /auth/profiles/file/:name   admins: download a recording
     GET  /auth/tokens          your access tokens, for AI agents on /mcp
     POST /auth/tokens          make one (label); it's shown this once
     POST /auth/tokens/revoke   id"
@@ -31,6 +35,7 @@
             [gensymbiosis.google :as google]
             [gensymbiosis.http.evolve-api :as evolve-api]
             [gensymbiosis.http.limits :as limits]
+            [gensymbiosis.profiling :as profiling]
             [ring.middleware.session :refer [wrap-session]]
             [ring.middleware.session.cookie :refer [cookie-store]])
   (:import [java.security MessageDigest]
@@ -206,7 +211,9 @@
                           (case waiting 0 "Nobody waiting" 1 "One person waiting" (str waiting " people waiting"))
                           "</span></a>"
                           "<a class=\"tile\" href=\"/auth/agents\"><strong>Server agents</strong>"
-                          "<span>The Overseer: settings, spending, notebook</span></a>"))
+                          "<span>The Overseer: settings, spending, notebook</span></a>"
+                          "<a class=\"tile\" href=\"/auth/profiles\"><strong>Profiles</strong>"
+                          "<span>Record where the server spends its time (JFR)</span></a>"))
                    "</div></div>"]
 
                   (= :rejected (:status a))
@@ -537,6 +544,72 @@
                                                                {:ok? false :text (str "Not now: " why ".")}
                                                                {:ok? true :text "Checking in. Reload in a minute to see how it went."})))}}]])
 
+(defn- profiles-page [accts request & [note]]
+  (let [session (with-csrf (:session request))
+        rec     (profiling/recording)
+        fs      (profiling/files)]
+    (assoc (html {:title "gensymbiosis: profiles" :account (account-of accts request) :session session :width :wide}
+                 "<a class=\"crumb\" href=\"/auth\">&larr; Back</a><h1>Profiles</h1>"
+                 "<p class=\"lede\">Recordings of where the server spends its time, with the JVM's Flight Recorder."
+                 " A recording samples every thread's stack every 10-20 ms, plus garbage collection, allocation and locks,"
+                 " for a percent or two of CPU while it runs. Read one with <code>jfr view hot-methods FILE</code>"
+                 " or JDK Mission Control.</p>"
+                 (when note (str "<div class=\"notice " (if (:ok? note) "ok" "bad") "\">" (esc (:text note)) "</div>"))
+                 "<div class=\"card\">"
+                 (if rec
+                   (str "<h2>Recording</h2><p>" (esc (:name rec)) ": started " (esc (when-text (:started rec)))
+                        ", ends " (esc (when-text (:ends rec))) ".</p>"
+                        "<form method=\"post\" action=\"/auth/profiles/stop\">" (csrf-field session)
+                        "<button type=\"submit\">Stop now and keep it</button></form>")
+                   (str "<h2>Record</h2>"
+                        "<form class=\"row\" method=\"post\" action=\"/auth/profiles/start\">" (csrf-field session)
+                        "<label>Minutes <input type=\"number\" name=\"minutes\" min=\"1\" max=\"" profiling/max-minutes "\" value=\"30\"></label> "
+                        "<button type=\"submit\">Start recording</button></form>"))
+                 "</div>"
+                 "<div class=\"card\"><h2>Recordings</h2>"
+                 (if (empty? fs)
+                   "<p>None yet.</p>"
+                   (str "<table><tr><th>File</th><th>Size</th><th>Written</th></tr>"
+                        (apply str (for [{:keys [name bytes modified]} fs]
+                                     (str "<tr><td><a href=\"/auth/profiles/file/" (esc name) "\">" (esc name) "</a></td>"
+                                          "<td>" (profiling/size-label bytes) "</td><td>" (esc (when-text modified)) "</td></tr>")))
+                        "</table>"))
+                 "<p class=\"lede\">The last " profiling/keep-files " are kept.</p></div>")
+           :session session)))
+
+(defn- profiles-action [accts f]
+  (fn [request]
+    (let [a (account-of accts request)]
+      (cond
+        (not (:admin? a))        {:status 403 :body {:error "admins only"}}
+        (not (csrf-ok? request)) {:status 403 :body {:error "bad or missing CSRF token"}}
+        :else (do (log/info (:email a) "profiles:" (:uri request))
+                  (profiles-page accts request (f (:form-params request))))))))
+
+(defn- profiles-routes [accts]
+  [["/profiles" {:get {:handler (fn [request]
+                                  (if (:admin? (account-of accts request))
+                                    (profiles-page accts request)
+                                    (redirect "/auth")))}}]
+   ["/profiles/start" {:post {:handler (profiles-action accts (fn [p]
+                                                                (if-let [why (profiling/start! (some-> (get p "minutes") parse-long))]
+                                                                  {:ok? false :text (str "Not now: " why ".")}
+                                                                  {:ok? true :text "Recording. The file appears below when it ends."})))}}]
+   ["/profiles/stop" {:post {:handler (profiles-action accts (fn [_]
+                                                               (if-let [why (profiling/stop!)]
+                                                                 {:ok? false :text (str "Not now: " why ".")}
+                                                                 {:ok? true :text "Stopped. The file is below."})))}}]
+   ["/profiles/file/:name" {:get {:handler (fn [request]
+                                             (let [f (profiling/file (get-in request [:path-params :name]))]
+                                               (cond
+                                                 (not (:admin? (account-of accts request))) {:status 403 :body {:error "admins only"}}
+                                                 (nil? f) {:status 404 :body {:error "no such recording"}}
+                                                 :else {:status  200
+                                                        :headers {"Content-Type" "application/octet-stream"
+                                                                  "Content-Disposition" (str "attachment; filename=\"" (.getName ^java.io.File f) "\"")
+                                                                  "Cache-Control" "no-store"}
+                                                        :body    f})))}}]])
+
 (defn routes [{:keys [config accounts] ag :agents :as system}]
   (when accounts
     (let [auth-config (:auth config)]
@@ -553,7 +626,8 @@
         ["/tokens" {:get  {:handler (approved-only accounts (fn [request _] (tokens-page accounts auth-config request nil)))}
                     :post {:handler (make-token accounts auth-config)}}]
         ["/tokens/revoke" {:post {:handler (revoke-token accounts)}}]
-        (when ag (agents-routes accounts ag system))]])))
+        (when ag (agents-routes accounts ag system))
+        (profiles-routes accounts)]])))
 
 ;; ---------------------------------------------------------------------------
 ;; The gate, around everything (the UI's files included)

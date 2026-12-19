@@ -217,7 +217,9 @@
   (let [s (assoc-in s [:lineage id] (cond-> {:parent parent :kind kind :born (:tick s) :hue hue}
                                       name (assoc :name name)))]
     (if (> (count (:lineage s)) (+ lineage-size 200))
-      (update s :lineage #(into {} (take-last lineage-size (sort-by (comp id-number key) %))))
+      ;; Oldest first, by id number, each worked out once (sort-by calls
+      ;; its key on every comparison, and these are regexes).
+      (update s :lineage #(into {} (map peek) (take-last lineage-size (sort-by first (map (fn [e] [(id-number (key e)) e]) %)))))
       s)))
 
 (defn macros [s] (or (:macros s) dna/default-macros))
@@ -1557,13 +1559,18 @@
 
 (defn census [w] (census-of (state w)))
 
-(defn tick!
-  "Advance the world one tick, now. Returns the census."
+(defn- advance!
+  "Advance the world one tick, now, and tell on-tick."
   [{:keys [state on-tick] :as w}]
   (let [t0 (System/nanoTime) tries (volatile! 0)]
     (locked w (swap! state (fn [s] (vswap! tries inc) (step s))))
     (note! w :tick (since-ms t0) @tries))
-  (when-let [f @on-tick] (f @state))
+  (when-let [f @on-tick] (f @state)))
+
+(defn tick!
+  "Advance the world one tick, now. Returns the census."
+  [{:keys [state] :as w}]
+  (advance! w)
   (census-of @state))
 
 (def events-every
@@ -1903,7 +1910,7 @@
             (if (>= (System/currentTimeMillis) next-tick)
               (do (when-let [a (:stats w)]
                     (swap! a update :behind (fnil max 0) (- (System/currentTimeMillis) next-tick)))
-                  (try (tick! w)
+                  (try (advance! w)
                        (catch Throwable t (log/warn t "the world's tick failed")))
                   (recur (+ (max next-tick (- (System/currentTimeMillis) tick-ms)) tick-ms)))
               (recur next-tick))))))

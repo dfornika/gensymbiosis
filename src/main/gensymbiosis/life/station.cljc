@@ -52,10 +52,17 @@
              :when (some #(inside? % [c r]) (concat rooms corridors))]
          [c r])))
 
+(def ^:private floor-grid
+  "floor-tiles as a flat vector of booleans, column by column: floor? is
+  asked for every robot on every battle step, and this is cheaper than
+  hashing a [c r] vector into a set."
+  (vec (for [c (range cols) r (range rows)] (contains? floor-tiles [c r]))))
+
 (defn floor?
   "Is tile [c r] floor (a room or a corridor)?"
-  [t]
-  (contains? floor-tiles t))
+  [[c r]]
+  (and (integer? c) (integer? r) (< -1 c cols) (< -1 r rows)
+       (nth floor-grid (+ (* c rows) r))))
 
 (defn tile
   "The tile under world position x, y."
@@ -161,19 +168,35 @@
                       (walkable? (+ x1 (* f (- x2 x1))) (+ y1 (* f (- y2 y1))))))
             (range 1 n))))
 
+;; The nearest floor tile to each wall tile, worked out the first time it's
+;; asked for (sorting every floor tile by distance is slow, and robots ask
+;; on every battle step) and kept: there are only cols x rows of them.
+(defonce ^:private nearest-floors (atom {}))
+
 (defn- nearest-floor [t]
-  (if (floor? t) t (first (sort-by #(manhattan t %) floor-tiles))))
+  (cond
+    (floor? t) t
+    :else (or (get @nearest-floors t)
+              (let [n (first (sort-by #(manhattan t %) floor-tiles))]
+                (swap! nearest-floors assoc t n)
+                n))))
 
 (defn- field
   "Steps from every floor tile to `goal` (a floor tile), walking the
   floor: a breadth-first flood."
   [goal]
-  (loop [d {goal 0} frontier [goal]]
+  (loop [d (transient {goal 0}) frontier [goal] steps 0]
     (if (empty? frontier)
-      d
-      (let [next (for [t frontier n (neighbours t) :when (not (contains? d n))] [n (inc (d t))])
-            d'   (into d next)]
-        (recur d' (vec (distinct (map first next))))))))
+      (persistent! d)
+      (let [steps (inc steps)
+            [d next] (reduce (fn [[d next] t]
+                               (reduce (fn [[d next] n]
+                                         (if (nil? (get d n))
+                                           [(assoc! d n steps) (conj next n)]
+                                           [d next]))
+                                       [d next] (neighbours t)))
+                             [d []] frontier)]
+        (recur d next steps)))))
 
 ;; Floods by goal tile, shared by every robot heading the same way. Robots
 ;; chase a few hundred places at most, so the cache is dropped when it fills.

@@ -132,3 +132,40 @@ The dump lands in the log group as plain text, one line per log event,
 between the JSON lines. To pull it out, filter the log group for the minute
 around it, for example in Logs Insights:
 `filter @message like /^"|^\tat |^   java.lang.Thread.State/`.
+
+## Profiling (JFR)
+
+The vitals say *which* world is slow; a profile says *which code*. The JVM's
+own Flight Recorder (JFR) samples every thread's stack every 10-20 ms, and
+records garbage collection, allocation and lock waits, for a percent or
+two of CPU while it runs and nothing otherwise.
+
+Admins start one at **/auth/profiles** (the Profiles tile on /auth): pick
+how many minutes (1-120), and the `.jfr` file appears in the list when it
+ends, or when **Stop now and keep it** is pressed, ready to download. Files
+go to `GENSYMBIOSIS_PROFILES_DIR` (`/data/profiles` on the deployed server,
+on EFS; a temporary folder otherwise), and the last six are kept. A 30-minute
+recording is around 100 MB, a quarter of that gzipped.
+
+Reading one, with the JDK's `jfr` tool:
+
+```
+jfr view hot-methods FILE        # where the CPU goes, by method
+jfr view allocation-by-class FILE
+jfr view gc-pauses FILE
+jfr summary FILE                 # which events, how many
+```
+
+or open it in [JDK Mission Control](https://adoptium.net/jmc/) for flame
+graphs. Clojure code shows up as classes like
+`gensymbiosis.battle$step_sized$fn__1234`, so the hot-methods view mostly
+shows `clojure.lang` internals; grouping samples by the nearest
+`gensymbiosis` frame on each stack says more.
+
+Without the admin page (on the deployed server, through ECS Exec), the file
+can be pulled out compressed:
+
+```
+aws ecs execute-command --cluster <ClusterName> --task "$TASK" --container app --interactive \
+  --command "bash -c 'gzip -c /data/profiles/FILE | base64 -w0'" > FILE.gz.b64
+```

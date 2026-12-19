@@ -318,3 +318,39 @@
       (testing "no such agent"
         (is (= 404 (:status (go sys boss :post "/auth/agents/run" {:id "nobody" :csrf (form-csrf)})))))
       (finally (system/stop sys) (io/delete-file file true)))))
+
+(deftest admins-record-profiles-of-the-server
+  (let [who  (atom nil)
+        file (str (java.io.File/createTempFile "accounts" ".edn"))
+        _    (io/delete-file file)
+        sys  (test-system {:public? true :auth (auth-config who :accounts-file file)})
+        anna (browser)
+        boss (browser)
+        page #(:body (go sys boss :get "/auth/profiles"))
+        form-csrf #(second (re-find #"name=\"csrf\" value=\"([^\"]+)\"" (page)))]
+    (try
+      (sign-in! sys boss who "boss")
+      (sign-in! sys anna who "anna")
+      (testing "an admin finds it from the start page; nobody else does"
+        (is (str/includes? (:body (go sys boss :get "/auth")) "/auth/profiles"))
+        (is (= "/auth" (location (go sys anna :get "/auth/profiles"))))
+        (is (= 403 (:status (go sys anna :post "/auth/profiles/start" {:minutes "1"}))))
+        (is (= 403 (:status (go sys boss :post "/auth/profiles/start" {:minutes "1"})))
+            "not without the form's CSRF token"))
+      (testing "a recording starts, can't start twice, and stops into a file"
+        (is (str/includes? (:body (go sys boss :post "/auth/profiles/start" {:minutes "1" :csrf (form-csrf)})) "Recording."))
+        (is (str/includes? (page) "Stop now and keep it"))
+        (is (str/includes? (:body (go sys boss :post "/auth/profiles/start" {:minutes "1" :csrf (form-csrf)}))
+                           "a recording is running already"))
+        (Thread/sleep 1500)
+        (let [name (:name (gensymbiosis.profiling/recording))]
+          (is (str/includes? (:body (go sys boss :post "/auth/profiles/stop" {:csrf (form-csrf)})) "Stopped."))
+          (is (str/includes? (page) name))
+          (testing "and the admin can download it: a JFR file"
+            (let [r (go sys boss :get (str "/auth/profiles/file/" name))
+                  bs (with-open [in (io/input-stream (:body r))] (.readNBytes in 4))]
+              (is (= 200 (:status r)))
+              (is (= "FLR" (String. bs 0 3 "US-ASCII")))))
+          (is (= 403 (:status (go sys anna :get (str "/auth/profiles/file/" name)))))
+          (is (= 404 (:status (go sys boss :get "/auth/profiles/file/..%2Faccounts.edn"))))))
+      (finally (gensymbiosis.profiling/stop!) (system/stop sys) (io/delete-file file true)))))

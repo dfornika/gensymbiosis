@@ -45,7 +45,9 @@
   "What pages get every tick: how the world is doing now, and lately."
   [s]
   {:kind    :census
-   :census  (world/census-of s)
+   ;; The step has just recorded this state's census at the end of its
+   ;; history; no need to count it all again.
+   :census  (or (peek (:history s)) (world/census-of s))
    :history (mapv (juxt :S :I :R :viruses) (take-last census-points (:history s)))})
 
 (defn attach-world!
