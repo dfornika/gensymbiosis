@@ -17,6 +17,7 @@
   and the divergence gauge shows how far they drift apart."
   (:require [cljs.reader]
             [clojure.string :as string]
+            [gensymbiosis.cells.bench :as rules]
             [gensymbiosis.cells.config :as config]
             [gensymbiosis.cells.gauges :as gauges]
             [gensymbiosis.cells.levers :as levers]
@@ -33,263 +34,52 @@
   []
   (merge config/bench @!dev))
 
-(def start-unlocked #{:rows :cols :drive})
+;; The bench's rules are shared with the server (gensymbiosis.cells.bench);
+;; here they run on the one bench the page shows.
 
-(defn- fresh []
-  (let [w (sim/make-world (cfg) [config/bench-start])]
-    {:world    w
-     :genome   config/bench-start
-     :tuned-at 0.0
-     :next-tick 1.0
-     :scents   []          ;; [{:x :y :t}]
-     :steps    0
-     :frames   []          ;; the last ten seconds, oldest first
-     :log      []          ;; your changes in that time: {:t :genome} or {:t :scent [x y]}
-     :pending  []          ;; changes to replay after a resume
-     :mode     :live       ;; or :scrub
-     :scrub    0
-     :ghost    nil         ;; frames of the run you rewound, still to come
-     :noise?   false
-     :divergence nil
-     :store    (:store-max (cfg))
-     :undo     nil         ;; {:t :prev :cost} of your last lever change
-     :goal     0
-     :held     0.0
-     :unlocked start-unlocked
-     :reading  nil
-     :mark     nil         ;; {:t :reading} at your last change
-     :settle   nil         ;; {:since :samples :done}
-     :readings-at 0.0}))
+(def start-unlocked rules/start-unlocked)
 
 (defonce !bench (atom nil))
-(defn bench [] (or @!bench (reset! !bench (fresh))))
+(defn bench [] (or @!bench (reset! !bench (rules/fresh (cfg)))))
 
-;; ---------------------------------------------------------------------------
-;; The timeline
+(defn- clock [] (rules/clock (bench)))
 
-(defn- clock [] (sim/clock (:world (bench))))
-
-(defn- live-scents
-  "Scents still in the air at `t`, as [x y strength]."
-  [scents t]
-  (keep (fn [{:keys [x y] st :t}]
-          (let [s (- 1.0 (/ (- t st) (:scent-life (cfg))))]
-            (when (pos? s) [x y s])))
-        scents))
-
-(defn- frame
-  "A moment of the timeline: the dish and everything that steers it."
-  [b]
-  (assoc (select-keys b [:genome :tuned-at :next-tick :scents :goal :held :unlocked :history :patch-at])
-         :t (sim/clock (:world b))
-         :snap (sim/snapshot (:world b))))
-
-(defn- add-now [b [x y ty]]
-  (let [c (cfg)]
-    (sim/add-cells! (:world b) c [(:genome b)] ty x y (:add-count c) (:add-reach c))
-    b))
-
-(defn- turn-now [b [x y ty]]
-  (let [c (cfg)]
-    (sim/transmute! (:world b) c [(:genome b)] ty x y (:turn-count c) (:turn-reach c))
-    b))
-
-(defn- apply-input [b {:keys [genome scent add turn t]}]
-  (cond-> b
-    genome (assoc :genome genome :tuned-at t)
-    scent  (update :scents #(->> (conj % {:x (first scent) :y (second scent) :t t})
-                                 (take-last (:scents-max (cfg)))
-                                 vec))
-    ;; add and transmute change the dish itself, so they replay too
-    add    (add-now add)
-    turn   (turn-now turn)))
-
-(defn- step-once
-  "One step of the dish, with drift and replayed changes. Deterministic:
-  everything random comes from the world's own generator."
-  [b]
-  (let [w  (:world b)
-        t  (sim/clock w)
-        ;; replay changes from the old run that are due
-        [due later] (split-with #(<= (:t %) (+ t 1e-9)) (:pending b))
-        b  (reduce apply-input (assoc b :pending (vec later)) due)
-        g  (:genome b)]
-    (sim/step! w (cfg) [g] (live-scents (:scents b) t))
-    (let [t' (sim/clock w)
-          b  (update b :steps inc)
-          b  (if (>= t' (:next-tick b))
-               (assoc b
-                      :genome (sim/drift-genome g (sim/drift-rate (cfg) (- t' (:tuned-at b))) 1.0
-                                                #(sim/rand! w))
-                      :next-tick (+ (:next-tick b) 1.0)
-                      :scents (filterv #(< (- t' (:t %)) (:scent-life (cfg))) (:scents b)))
-               b)]
-      (if (zero? (mod (:steps b) (:snapshot-every (cfg))))
-        (let [keep-from (- t' (:history-seconds (cfg)))]
-          (-> b
-              (update :frames #(conj (filterv (fn [f] (>= (:t f) keep-from)) %) (frame b)))
-              (update :log #(filterv (fn [e] (>= (:t e) keep-from)) %))))
-        b))))
-
-(defn- ghost-at
-  "The old run's frame for time `t`, dropping the ones already passed."
-  [b]
-  (let [t (clock)
-        g (drop-while #(< (:t %) (- t 1e-9)) (:ghost b))]
-    (assoc b :ghost (when (seq g) (vec g)))))
-
-(defn- goal-food!
-  "Reaching Stick together plants one big food patch near the cells for
-  Reach the food; reaching that lets the patch go back to wandering."
-  [b g t]
-  (case (:id g)
-    :stick (let [w (:world b) [x y] (sim/patch-spot w (cfg))]
-             (sim/plant-patch! w (cfg) x y)
-             (assoc b :patch-at t))
-    :food  (do (sim/release-patch! (:world b) (cfg)) (dissoc b :patch-at))
-    b))
-
-(defn- read-now
-  "Gauges, goals and settling, a few times a second of dish time."
-  [b]
-  (let [w   (:world b)
-        t   (sim/clock w)
-        r   (gauges/read-dish w (cfg))
-        dt  (- t (:readings-at b))
-        {:keys [goal held unlocked]} b
-        g   (get gauges/goals goal)
-        ok? (and g ((:test g) r (cfg)))
-        held (if ok? (+ held dt) 0.0)
-        done? (and g (>= held (* (:hold g) (:goal-hold-scale (cfg)))))
-        ;; settling: after a change, wait for order to move away from where
-        ;; it was, then to hold steady again
-        st  (:settle b)
-        st  (when st
-              (if (or (:done st) (:none st))
-                st
-                (let [o       (:order r)
-                      base    (or (:base st) o)
-                      moved?  (or (:moved st) (> (js/Math.abs (- o base)) (:settle-band (cfg))))
-                      samples (if moved?
-                                (conj (filterv #(>= (first %) (- t (:settle-hold (cfg)))) (:samples st)) [t o])
-                                [])
-                      os      (map second samples)
-                      steady? (and moved? (seq samples)
-                                   (>= (- t (ffirst samples)) (* 0.9 (:settle-hold (cfg))))
-                                   (<= (- (apply max os) (apply min os)) (* 2 (:settle-band (cfg)))))]
-                  (cond-> (assoc st :base base :moved moved? :samples samples)
-                    steady? (assoc :done (max 0.0 (- t (:settle-hold (cfg)) (:since st))))
-                    (and (not moved?) (> (- t (:since st)) (:settle-give-up (cfg)))) (assoc :none true)))))
-        ;; per-type counts, one sample a second, for the little graph
-        hist (if (>= (- t (:history-at b 0.0)) 1.0)
-               (vec (take-last (:count-history (cfg)) (conj (:history b []) (:per-type r))))
-               (:history b []))]
-    (cond-> (assoc b :reading r :readings-at t :held (if done? 0.0 held) :settle st
-                   ;; a type that has died out ends the run: pause and offer a way back
-                   :mode (if (and (= :live (:mode b)) (some zero? (:per-type r))) :lost (:mode b))
-                   :history hist :history-at (if (identical? hist (:history b)) (:history-at b 0.0) t))
-      done? (-> (update :goal inc)
-                (assoc :unlocked (into unlocked (:unlocks g)))
-                (assoc :just-done [(:name g) t])
-                (goal-food! g t)))))
-
-(defn- compare-ghost
-  "When the old run has a frame for this very moment, measure how far the
-  new run has drifted from it."
-  [b]
-  (let [gh (first (:ghost b))
-        w  (:world b)]
-    (if (and gh (< (js/Math.abs (- (:t gh) (sim/clock w))) 1e-9))
-      (assoc b :divergence (gauges/divergence (gauges/occupancy (:snap gh) (:divergence-bins (cfg)))
-                                              (gauges/occupancy w (:divergence-bins (cfg)))))
-      b)))
+(defn- live-scents [scents t] (rules/live-scents (cfg) scents t))
 
 (defn advance!
   "Run the dish for one animation frame (unless paused to scrub)."
   []
   (let [b (bench)]
     (when (= :live (:mode b))
-      (let [b (reduce (fn [b _] (step-once b)) b (range (:steps-per-frame (cfg))))
-            b (compare-ghost (ghost-at b))
-            b (update b :store #(min (:store-max (cfg)) (+ % (* (:store-regen (cfg)) (:dt (cfg)) (:steps-per-frame (cfg))))))
-            b (if (>= (- (sim/clock (:world b)) (:readings-at b)) 0.25) (read-now b) b)]
-        (reset! !bench b)))))
+      (reset! !bench (rules/advance (cfg) b)))))
 
-(defn- note-change
-  "Remember a change you made: it's logged for replay, it ends any replay
-  of the old run, and the gauges mark where they stood."
-  [b input]
-  (let [t (sim/clock (:world b))
-        input (assoc input :t t)]
-    (-> b
-        (apply-input input)
-        (update :log conj input)
-        (assoc :pending [])
-        (assoc :mark {:t t :reading (:reading b)})
-        (assoc :settle {:since t :samples []}))))
+(defn- put!
+  "Keep the bench a move made, if it was allowed. True if it was."
+  [b]
+  (when b (reset! !bench b) true))
 
-(defn read-any
-  "A lever's value in genome `g`, the drive dial included."
-  [g lever]
-  (if (= lever [:drive]) (:drive g) (levers/read-lever g lever)))
+(defn read-any [g lever] (rules/read-any g lever))
 
-(defn moved
-  "Genome `g` with each lever in `moves` ({lever value}) set, and what that
-  costs: each lever's change priced on its own."
-  [g moves]
-  (reduce (fn [[g cost] [lever v]]
-            [(if (= lever [:drive])
-               (sim/clamp-genome (assoc g :drive v))
-               (levers/set-lever g lever v))
-             (+ cost (levers/cost (cfg) (- v (read-any g lever))))])
-          [g 0.0] moves))
+(defn moved [g moves] (rules/moved (cfg) g moves))
 
 (defn pull-levers!
   "Move several levers at once ({lever value}), paying for each change.
   True if paid."
   [moves]
-  (let [b       (bench)
-        g       (:genome b)
-        [g' cost] (moved g moves)]
-    (when (and (= :live (:mode b)) (>= (:store b) cost))
-      (reset! !bench (-> b
-                         (note-change {:genome g'})
-                         (update :store - cost)
-                         (assoc :undo {:t (clock) :prev g :cost cost})))
-      true)))
+  (put! (rules/pull-levers (cfg) (bench) moves)))
 
 (defn pull-lever!
   "Move `lever` to `v`, paying for the size of the change. True if paid."
   [lever v]
   (pull-levers! {lever v}))
 
-(defn undo! []
-  (let [b (bench) {:keys [prev cost t]} (:undo b)]
-    (when (and prev (<= (- (clock) t) (:refund-window (cfg))))
-      (reset! !bench (-> b
-                         (note-change {:genome prev})
-                         (update :store #(min (:store-max (cfg)) (+ % cost)))
-                         (assoc :undo nil))))))
+(defn undo! [] (put! (rules/undo (cfg) (bench))))
 
-(defn scents-ready
-  "How many scent drops you can make right now: (:scent-charges cfg), less
-  each one dropped in the last (:scent-recharge cfg) seconds of dish time."
-  [b]
-  (let [now (clock) c (cfg)]
-    (max 0 (- (:scent-charges c)
-              (count (filter #(and (> % (- now (:scent-recharge c))) (<= % now)) (:scent-uses b)))))))
+(defn scents-ready [b] (rules/scents-ready (cfg) b))
 
-(defn scent! [[x y]]
-  (let [b (bench)]
-    (when (and (= :live (:mode b)) (pos? (scents-ready b)))
-      (reset! !bench (-> b
-                         (note-change {:scent [x y]})
-                         (update :scent-uses #(conj (filterv (fn [u] (> u (- (clock) 30))) (or % [])) (clock))))))))
+(defn scent! [pt] (put! (rules/scent (cfg) (bench) pt)))
 
-(defn tool-left
-  "How many uses of :add or :turn this dish has left."
-  [b tool]
-  (- (get (cfg) (if (= tool :add) :add-uses :turn-uses)) (get-in b [:tools-used tool] 0)))
+(defn tool-left [b tool] (rules/tool-left (cfg) b tool))
 
 (defn arm-tool!
   "Pick a tool for the next tap on the dish: [:add t] or [:turn t], or nil
@@ -299,16 +89,8 @@
 
 (defn use-tool!
   "Tap with add or transmute armed: pay, use one up, and go back to scent."
-  [[x y]]
-  (let [b (bench)
-        [tool ty] (:tool b)
-        cost (get (cfg) (if (= tool :add) :add-cost :turn-cost))]
-    (when (and (= :live (:mode b)) (pos? (tool-left b tool)) (>= (:store b) cost))
-      (reset! !bench (-> b
-                         (note-change {tool [x y ty]})
-                         (update :store - cost)
-                         (update-in [:tools-used tool] (fnil inc 0))
-                         (assoc :tool nil))))))
+  [pt]
+  (put! (rules/use-tool (cfg) (bench) pt)))
 
 (defn tap!
   "A tap on the dish: scent, unless add or transmute is armed."
@@ -319,57 +101,23 @@
   "Pause and start scrubbing, at the latest frame (or, with `:oldest`, the
   oldest one kept)."
   ([] (rewind! :latest))
-  ([which]
-   (swap! !bench (fn [b] (if (seq (:frames b))
-                           (assoc b :mode :scrub :scrub (if (= which :oldest) 0 (dec (count (:frames b)))))
-                           b)))))
+  ([which] (swap! !bench rules/rewind which)))
 
-(defn new-dish! [] (reset! !bench (fresh)))
+(defn new-dish! [] (reset! !bench (rules/fresh (cfg))))
 
 (defn kill-type!
   "Dev panel: remove every cell of type `t`, to try losing."
   [t]
-  (let [w (:world (bench))
-        {:keys [types energy]} w]
-    (dotimes [i (sim/live-count w)]
-      (when (== t (aget types i)) (aset energy i -1.0)))))
+  (rules/kill-type! (bench) t))
 
 (defn scrub! [i] (swap! !bench assoc :scrub i))
 
 (defn back-to-now! [] (swap! !bench assoc :mode :live))
 
 (defn resume!
-  "Carry on from the frame being scrubbed. The changes you made after it
-  are replayed at the same moments; with :noise? every cell first moves a
-  hair's breadth. The old future becomes the ghost."
+  "Carry on from the frame being scrubbed (see gensymbiosis.cells.bench)."
   []
-  (let [b  (bench)
-        i  (:scrub b)
-        fs (:frames b)
-        f  (nth fs i)
-        w  (:world b)]
-    (sim/restore! w (:snap f))
-    (when (:noise? b)
-      (let [xs (:xs w) ys (:ys w) e (:replay-noise (cfg))]
-        (dotimes [c (sim/live-count w)]
-          (aset xs c (+ (aget xs c) (* e (- (* 2 (js/Math.random)) 1))))
-          (aset ys c (+ (aget ys c) (* e (- (* 2 (js/Math.random)) 1)))))))
-    (reset! !bench (-> b
-                       ;; goals and the count graph go back in time too
-                       (merge (select-keys f [:genome :tuned-at :next-tick :scents :goal :held :unlocked :history :patch-at]))
-                       (assoc :mode :live
-                              :frames (subvec fs 0 (inc i))
-                              :ghost (vec (subvec fs (inc i)))
-                              ;; a change logged at the frame's own moment came after it
-                              :pending (vec (filter #(>= (:t %) (:t f)) (sort-by :t (:log b))))
-                              :log (filterv #(< (:t %) (:t f)) (:log b))
-                              :divergence 0.0
-                              :settle nil
-                              :history-at (:t f)
-                              :mark nil
-                              :just-done nil
-                              :readings-at (:t f)
-                              :steps (* (:snapshot-every (cfg)) (js/Math.round (/ (:t f) (* (:dt (cfg)) (:snapshot-every (cfg)))))))))))
+  (reset! !bench (rules/resume (cfg) (bench))))
 
 (defonce !fps
   ;; frames drawn in the last two seconds, for the screenshot script

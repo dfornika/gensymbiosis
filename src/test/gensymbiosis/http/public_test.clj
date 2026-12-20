@@ -3,6 +3,7 @@
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [gensymbiosis.accounts :as accounts]
+            [gensymbiosis.cells.tools :as cell-tools]
             [gensymbiosis.config :as config]
             [gensymbiosis.http.auth-api :as auth-api]
             [gensymbiosis.http.limits :as limits]
@@ -162,7 +163,7 @@
             (is (= 200 (:status init)))
             (is (= mcp/public-instructions (get-in init [:body :result :instructions]))))
           (let [names (set (map :name (get-in (agent-call sys boss-token (rpc "tools/list")) [:body :result :tools])))]
-            (is (= (into mcp/public-tool-names pilot/tool-names) names))
+            (is (= (-> mcp/public-tool-names (into pilot/tool-names) (into cell-tools/tool-names)) names))
             (is (not-any? names ["eval" "define" "release" "cull" "life_params" "define_environment" "intervene"]))))
         (testing "it can look"
           (let [r (agent-call sys boss-token (rpc "tools/call" {:name "census" :arguments {}}))]

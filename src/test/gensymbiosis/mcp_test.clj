@@ -57,7 +57,8 @@
            "list_starters" "load_starter" "habitat" "habitat_event" "set_world" "eval"
            "census" "wait" "strains" "sample" "organism" "express" "disassemble" "search" "sandbox" "phylogeny" "release" "vaccinate" "cull" "life_params" "dreams" "dream" "forecast" "sweep" "tournament"
            "watch" "intervene" "set_watch" "define_controller"
-           "environments" "environment" "define_environment" "link_environments" "remove_environment" "show_on_canvas"}
+           "environments" "environment" "define_environment" "link_environments" "remove_environment" "show_on_canvas"
+           "cells_new" "cells_look" "cells_levers" "cells_undo" "cells_scent" "cells_add" "cells_transmute" "cells_run" "cells_rewind"}
          (set (map :name (-> (rpc (ctx) "tools/list" {}) :result :tools))))))
 
 (deftest driving-the-genome
