@@ -177,8 +177,10 @@
                 :types (i32 cap) :nbrs (i32 cap) :kins (i32 cap)
                 :cell-of (i32 cap) :order (i32 cap)
                 :genes (f64 (* cap k))
+                ;; :rad is each source's eating reach; a planted patch
+                ;; (see plant-patch!) has a bigger one and stays put
                 :food {:xs (f64 m) :ys (f64 m) :vxs (f64 m) :vys (f64 m)
-                       :stock (f64 m) :phase (f64 m)}
+                       :stock (f64 m) :phase (f64 m) :rad (f64 m)}
                 ;; seconds of dish time so far
                 :clock (f64 1)
                 ;; the random number generator's state
@@ -206,9 +208,10 @@
             (aset ^doubles energy i (* (:start-energy cfg) (+ 0.5 (rand! world))))
             (dotimes [c k]
               (aset ^doubles genes (+ (* k i) c) (aget ^doubles target (+ (* k t) c))))))))
-    (let [{:keys [xs ys stock phase]} (:food world)]
+    (let [{:keys [xs ys stock phase rad]} (:food world)]
       (dotimes [f m]
         (let [[x y] (in-dish world cfg 0.5 0.5 0.35)]
+          (aset ^doubles rad f (double (:food-radius cfg)))
           (aset ^doubles xs f (double x))
           (aset ^doubles ys f (double y))
           (aset ^doubles stock f (* 0.5 (:food-stock cfg)))
@@ -305,13 +308,70 @@
         p (aget ^doubles (get-in world [:food :phase]) f)]
     (+ 0.5 (* 0.5 (Math/sin (+ p (/ (* 2.0 Math/PI t) (:food-period cfg))))))))
 
+(defn patch?
+  "Whether food source `f` is a planted patch (bigger, and it stays put)."
+  [world cfg f]
+  (> (aget ^doubles (get-in world [:food :rad]) f) (:food-radius cfg)))
+
+(defn plant-patch!
+  "Turn food source 0 into one big patch at x, y: full, still, with a wide
+  reach. It shrinks as cells eat and grows back at (:patch-regen cfg)."
+  [world cfg x y]
+  (let [{:keys [xs ys vxs vys stock rad]} (:food world)]
+    (aset ^doubles xs 0 (double x))
+    (aset ^doubles ys 0 (double y))
+    (aset ^doubles vxs 0 0.0)
+    (aset ^doubles vys 0 0.0)
+    (aset ^doubles stock 0 (double (:patch-stock cfg)))
+    (aset ^doubles rad 0 (double (:patch-radius cfg)))
+    world))
+
+(defn release-patch!
+  "Let a planted patch go back to being an ordinary wandering source."
+  [world cfg]
+  (let [{:keys [stock rad]} (:food world)]
+    (aset ^doubles rad 0 (double (:food-radius cfg)))
+    (aset ^doubles stock 0 (min (aget ^doubles stock 0) (double (:food-stock cfg))))
+    world))
+
+(defn cells-centre
+  "The mean position of the live cells, [x y]."
+  [world]
+  (let [n (live-count world)
+        {:keys [xs ys]} world]
+    (if (zero? n) [0.5 0.5]
+        [(/ (reduce + (map #(aget ^doubles xs %) (range n))) n)
+         (/ (reduce + (map #(aget ^doubles ys %) (range n))) n)])))
+
+(defn patch-spot
+  "Where to plant the food patch: a step from the cells' centre toward the
+  middle of the dish (or to one side when they're already in the middle),
+  far enough to need steering, inside the dish."
+  [world cfg]
+  (let [[cx cy] (cells-centre world)
+        dx (- 0.5 cx) dy (- 0.5 cy)
+        d  (Math/sqrt (+ (* dx dx) (* dy dy)))
+        a  (if (> d 0.05) (Math/atan2 dy dx) (* 2.0 Math/PI (rand! world)))
+        step (:patch-step cfg 0.2)
+        x  (+ cx (* step (Math/cos a)))
+        y  (+ cy (* step (Math/sin a)))
+        ex (- x 0.5) ey (- y 0.5)
+        e  (Math/sqrt (+ (* ex ex) (* ey ey)))
+        R  (- (:dish-radius cfg) (:patch-radius cfg) 0.02)]
+    (if (> e R) [(+ 0.5 (* R (/ ex e))) (+ 0.5 (* R (/ ey e)))] [x y])))
+
 (defn- move-food!
-  "Sources wander slowly, stay inside the dish, and refill as they flow."
+  "Sources wander slowly, stay inside the dish, and refill as they flow.
+  A planted patch stays put and grows back at its own steady rate."
   [world cfg dt]
   (let [{:keys [xs ys vxs vys stock]} (:food world)
         sp (:food-speed cfg)
         R  (- (:dish-radius cfg) 0.08)]
     (dotimes [f (:food-sources cfg)]
+      (if (patch? world cfg f)
+        (aset ^doubles stock f
+              (min (double (:patch-stock cfg))
+                   (+ (aget ^doubles stock f) (* dt (:patch-regen cfg)))))
       (let [vx (+ (* 0.98 (aget ^doubles vxs f)) (* 0.2 sp (rand-unit! world)))
             vy (+ (* 0.98 (aget ^doubles vys f)) (* 0.2 sp (rand-unit! world)))
             l  (Math/sqrt (+ (* vx vx) (* vy vy)))
@@ -330,7 +390,7 @@
         (aset ^doubles vys f (double vy))
         (aset ^doubles stock f
               (min (:food-stock cfg)
-                   (+ (aget ^doubles stock f) (* dt (:food-regen cfg) (food-strength world cfg f)))))))))
+                   (+ (aget ^doubles stock f) (* dt (:food-regen cfg) (food-strength world cfg f))))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Life and death
@@ -422,7 +482,7 @@
   ([world cfg sides] (step! world cfg sides nil))
   ([world cfg sides scents]
   (let [{:keys [dt r-max friction-half-life force-factor dish-radius wall-width wall-force
-                metabolism lonely-below lonely-cost crowd-above crowd-cost uptake food-radius food-sense
+                metabolism lonely-below lonely-cost crowd-above crowd-cost uptake food-sense
                 food-pull bite cohesion per-side]} cfg
         k      (:k world)
         bonus  (f64 (:sides cfg))
@@ -433,7 +493,7 @@
         _      (compute-forces! world cfg bonus)
         target (target-matrix cfg sides)
         {:keys [xs ys vxs vys fxs fys energy types nbrs genes]} world
-        {fx :xs fy :ys stock :stock} (:food world)
+        {fx :xs fy :ys stock :stock frad :rad} (:food world)
         ^doubles eaten (get-in world [:tally :eaten])
         n        (live-count world)
         friction (Math/pow 0.5 (/ dt friction-half-life))
@@ -458,7 +518,7 @@
                                   [(+ px (* p (/ dx d))) (+ py (* p (/ dy d)))])
                                 [px py])
                       want (* bite dt)
-                      got  (if (and (< d food-radius) (zero? ate))
+                      got  (if (and (< d (aget ^doubles frad f)) (zero? ate))
                              (min want (aget ^doubles stock f))
                              0.0)]
                   (when (pos? got)
@@ -592,10 +652,11 @@
 
 (defn colonies
   "Groups of cells linked by chains of neighbours closer than (:link cfg)
-  times r-max, biggest first, each {:n :cx :cy :spin :types}. Colonies
+  times r-max, biggest first, each {:n :cx :cy :rim :spin :types}. Colonies
   smaller than (:colony-min cfg) are left out. :spin is the colony's
   turning, -1..1: how much of its cells' motion goes round its middle;
-  :turn is how fast that is."
+  :turn is how fast that is; :rim is the share of its cells against the
+  dish wall."
   [world cfg]
   (let [n      (live-count world)
         {:keys [xs ys vxs vys types]} world
@@ -656,6 +717,13 @@
                                              (+ t (if (pos? rr) (/ cr rr) 0.0))]))
                                         [0.0 0.0 0.0] ids)]
                     {:n m :cx cx :cy cy :vx vx :vy vy
+                     ;; share of its cells hugging the dish wall
+                     :rim (let [edge (- (:dish-radius cfg) (:rim-band cfg 0.07))]
+                            (/ (count (filter #(> (Math/sqrt (+ (Math/pow (- (aget ^doubles xs %) 0.5) 2)
+                                                                (Math/pow (- (aget ^doubles ys %) 0.5) 2)))
+                                                  edge)
+                                              ids))
+                               m))
                      :spin (if (pos? a) (/ l a) 0.0)
                      ;; mean speed round the middle, in dish widths per second
                      :turn (/ t m)

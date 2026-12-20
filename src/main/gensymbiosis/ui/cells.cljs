@@ -114,8 +114,10 @@
 (defn draw-world!
   "Draw world `w` (or a snapshot of one) on `canvas`. Options: :scents, a
   list of [x y strength] drawn as faint rings; :ghost, another world drawn
-  as pale dots beside it; :clear?, wipe instead of leaving trails."
-  [^js canvas w cfg {:keys [scents ghost clear?]}]
+  as pale dots beside it; :clear?, wipe instead of leaving trails; :pulse,
+  seconds since a food patch was planted, which rings it and points an
+  arrow at it from the middle of the cells for a few seconds."
+  [^js canvas w cfg {:keys [scents ghost clear? pulse]}]
   (let [ctx  (.getContext canvas "2d")
         px   (.-width canvas)
         dpr  (or js/window.devicePixelRatio 1)
@@ -123,7 +125,7 @@
         {:keys [cells food]} @sprites
         cell (* px (:cell-size look))
         {:keys [xs ys types]} w
-        {fx :xs fy :ys stock :stock} (:food w)]
+        {fx :xs fy :ys stock :stock frad :rad} (:food w)]
     ;; trails: fade the last frame instead of clearing it
     (set! (.-globalCompositeOperation ctx) "source-over")
     (set! (.-fillStyle ctx) (if clear? "rgb(5,5,10)" "rgba(5,5,10,0.35)"))
@@ -142,10 +144,61 @@
       (.stroke ctx))
     (set! (.-globalCompositeOperation ctx) "lighter")
     (dotimes [f (:food-sources cfg)]
-      (let [full (/ (aget stock f) (:food-stock cfg))
-            s    (* px (+ 0.05 (* 0.11 full)))]
-        (set! (.-globalAlpha ctx) (+ 0.25 (* 0.5 full)))
-        (.drawImage ctx food (- (* px (aget fx f)) (/ s 2)) (- (* px (aget fy f)) (/ s 2)) s s)))
+      (if (and frad (sim/patch? w cfg f))
+        ;; a planted patch: a big glow that shrinks as it's eaten, inside a
+        ;; steady ring that marks where "on the food" starts
+        (let [full (min 1.0 (/ (aget stock f) (:patch-stock cfg)))
+              rad  (aget frad f)
+              x    (* px (aget fx f)) y (* px (aget fy f))
+              s    (* px rad (+ 2.4 (* 2.2 full)))
+              reach (* px rad 1.5)]
+          (set! (.-globalAlpha ctx) (+ 0.4 (* 0.5 full)))
+          (.drawImage ctx food (- x (/ s 2)) (- y (/ s 2)) s s)
+          (set! (.-globalCompositeOperation ctx) "source-over")
+          (set! (.-globalAlpha ctx) 1.0)
+          (set! (.-strokeStyle ctx) "rgba(157,255,122,0.45)")
+          (set! (.-lineWidth ctx) (* 1.5 dpr))
+          (.setLineDash ctx #js [(* 5 dpr) (* 5 dpr)])
+          (.beginPath ctx)
+          (.arc ctx x y reach 0 (* 2 js/Math.PI))
+          (.stroke ctx)
+          (.setLineDash ctx #js [])
+          (when (and pulse (< pulse 6.0))
+            ;; a ring swelling out once a second, and a chevron on the rim
+            (let [ph (- pulse (js/Math.floor pulse))
+                  a  (* (- 1.0 ph) (- 1.0 (/ pulse 6.0)))]
+              (set! (.-strokeStyle ctx) (str "rgba(200,255,170," (* 0.9 a) ")"))
+              (set! (.-lineWidth ctx) (* 3 dpr))
+              (.beginPath ctx)
+              (.arc ctx x y (+ reach (* px 0.1 ph)) 0 (* 2 js/Math.PI))
+              (.stroke ctx)
+              ;; an arrow from the middle of your cells to the patch
+              (let [[cx cy] (sim/cells-centre w)
+                    dx (- (aget fx f) cx) dy (- (aget fy f) cy)
+                    d  (js/Math.sqrt (+ (* dx dx) (* dy dy)))
+                    reach-w (* rad 1.5)]
+                (when (> d (+ reach-w 0.04))
+                  (let [ux (/ dx d) uy (/ dy d)
+                        sx (* px (+ cx (* 0.02 ux))) sy (* px (+ cy (* 0.02 uy)))
+                        tx (* px (- (aget fx f) (* ux (+ reach-w 0.015))))
+                        ty (* px (- (aget fy f) (* uy (+ reach-w 0.015))))
+                        ang (js/Math.atan2 uy ux)
+                        len (* px 0.035)
+                        head (fn [sgn] [(- tx (* len (js/Math.cos (+ ang (* sgn 0.5)))))
+                                        (- ty (* len (js/Math.sin (+ ang (* sgn 0.5)))))])
+                        [ax ay] (head 1) [bx by] (head -1)]
+                    (set! (.-strokeStyle ctx) (str "rgba(200,255,170," (+ 0.25 (* 0.6 (- 1.0 (/ pulse 6.0)))) ")"))
+                    (set! (.-lineWidth ctx) (* 3 dpr))
+                    (set! (.-lineCap ctx) "round")
+                    (.beginPath ctx)
+                    (.moveTo ctx sx sy) (.lineTo ctx tx ty)
+                    (.moveTo ctx ax ay) (.lineTo ctx tx ty) (.lineTo ctx bx by)
+                    (.stroke ctx))))))
+          (set! (.-globalCompositeOperation ctx) "lighter"))
+        (let [full (/ (aget stock f) (:food-stock cfg))
+              s    (* px (+ 0.05 (* 0.11 full)))]
+          (set! (.-globalAlpha ctx) (+ 0.25 (* 0.5 full)))
+          (.drawImage ctx food (- (* px (aget fx f)) (/ s 2)) (- (* px (aget fy f)) (/ s 2)) s s))))
     (set! (.-globalAlpha ctx) (:cell-alpha look))
     (dotimes [i (sim/live-count w)]
       (.drawImage ctx (nth cells (aget types i))

@@ -96,3 +96,58 @@
       (aset ^doubles (:ys w) i 0.5))
     (let [cs (sim/colonies w cfg)]
       (is (= [6 6] (mapv :n cs))))))
+
+(defn- run-secs [w genome secs]
+  (dotimes [_ (int (/ secs (:dt cfg)))] (sim/step! w cfg [genome]))
+  w)
+
+(defn- goal [id] (first (filter #(= id (:id %)) gauges/goals)))
+
+(deftest the-starting-mist-isnt-stuck-together
+  (let [w (run-secs (sim/make-world cfg g 7) config/bench-start 5)
+        r (gauges/read-dish w cfg)]
+    (is (not ((:test (goal :stick)) r cfg))
+        (str "a mist has order " (:order r)))
+    (testing "liking everyone gathers it into clumps"
+      (let [g1 (reduce #(levers/set-lever %1 [:row %2] 0.3) config/bench-start (range 3))
+            r1 (gauges/read-dish (run-secs w g1 8) cfg)]
+        (is ((:test (goal :stick)) r1 cfg) (str "order " (:order r1)))))))
+
+(deftest a-planted-patch-stays-put-and-counts-alone
+  (let [w (run-secs (sim/make-world cfg g 7) config/bench-start 2)
+        [x y] (sim/patch-spot w cfg)]
+    (sim/plant-patch! w cfg x y)
+    (is (sim/patch? w cfg 0))
+    (is (not (sim/patch? w cfg 1)))
+    (run-secs w config/bench-start 3)
+    (is (close? x (aget ^doubles (get-in w [:food :xs]) 0)) "it doesn't wander")
+    (is (<= (aget ^doubles (get-in w [:food :stock]) 0) (:patch-stock cfg)))
+    (testing "on food counts only the patch while it's planted"
+      (let [fx (get-in w [:food :xs]) fy (get-in w [:food :ys])]
+        ;; move the other sources far from every cell's reach of the patch
+        (doseq [f [1 2]] (aset ^doubles fx f x) (aset ^doubles fy f y))
+        (let [a (gauges/at-food w cfg)]
+          (doseq [f [1 2]] (aset ^doubles fx f 0.5) (aset ^doubles fy f 0.5))
+          (is (close? a (gauges/at-food w cfg))))))
+    (testing "and goes back to an ordinary source when released"
+      (sim/release-patch! w cfg)
+      (is (not (sim/patch? w cfg 0))))))
+
+(deftest a-colony-on-the-wall-isnt-spinning
+  (let [w   (sim/make-world cfg g 7)
+        {:keys [xs ys vxs vys]} w
+        put (fn [cx cy rr n]
+              ;; a ring of cells round cx, cy turning anticlockwise
+              (aset ^ints (:n w) 0 (int n))
+              (dotimes [i n]
+                (let [a (* 2 Math/PI (/ i n))]
+                  (aset ^doubles xs i (+ cx (* rr (Math/cos a))))
+                  (aset ^doubles ys i (+ cy (* rr (Math/sin a))))
+                  (aset ^doubles vxs i (* -0.02 (Math/sin a)))
+                  (aset ^doubles vys i (* 0.02 (Math/cos a))))))]
+    (put 0.5 0.5 0.06 40)
+    (is (:spinning (gauges/read-dish w cfg)) "in the middle it counts")
+    ;; close enough together to be one colony all the way round
+    (put 0.5 0.5 0.45 160)
+    (is (= 1 (:colonies (gauges/read-dish w cfg))))
+    (is (not (:spinning (gauges/read-dish w cfg))) "laps round the wall don't")))

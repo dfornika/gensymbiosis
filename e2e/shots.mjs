@@ -1014,11 +1014,25 @@ try {
     await phone.getByTestId('bench-view').waitFor({ timeout: 20000 });
     await phone.waitForTimeout(10000);
     console.log(`bench4 upright: ${await fit()}; ${await state()}`);
-    await snap('24-bench-phone', 'a phone upright, 390 by 780 (a browser bar showing): the Matrix tab on Rows, all three sliders in view');
+    await snap('24-bench-phone', 'a phone upright, 390 by 780: the starting mist after 10 s, Stick together not done yet (order well under 0.3)');
     await phone.getByTestId('bench-goals-done').tap();
     await phone.waitForTimeout(400);
     await snap('24-bench-phone-goals', 'a phone: the goals list, opened from the goals-done count on the goal line');
     await phone.getByTestId('bench-goals-done').tap();
+    // round 5: liking everyone pulls the mist into clumps, which should
+    // finish Stick together and plant the food patch
+    for (const i of [0, 1, 2]) await release(`lever-row-${i}`, 0.3);
+    let goal = 0;
+    for (let k = 0; k < 40 && goal < 1; k++) {
+      await phone.waitForTimeout(500);
+      goal = JSON.parse(await state()).goal;
+    }
+    await phone.waitForTimeout(1500);
+    console.log(`bench5 stick together after likes everyone 0.3: ${await state()}`);
+    await snap('25-bench-phone-food-patch', 'a phone: Stick together done once the cells clumped; the food patch with its target ring, pulse and arrow');
+    await phone.waitForTimeout(8000);
+    console.log(`bench5 food patch 9 s on: ${await state()}`);
+    await snap('25a-bench-phone-food-later', 'a phone: the food patch a few seconds later, after the pulse');
     await phone.getByTestId('part-self').tap();
     await release('lever-self-0', 0.8);
     await phone.waitForTimeout(6000);
