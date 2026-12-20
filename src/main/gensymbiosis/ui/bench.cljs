@@ -23,6 +23,7 @@
             [gensymbiosis.cells.levers :as levers]
             [gensymbiosis.cells.sim :as sim]
             [gensymbiosis.ui.cells :as cells]
+            [gensymbiosis.ui.cells-watch :as watch]
             [uix.core :as uix :refer [defui $]]))
 
 (defonce !dev
@@ -741,18 +742,23 @@
 (def mode-key "gensymbiosis-cells-mode")
 
 (defui cells-page
-  "The Cells tab: the learning bench, or the two-sided dish from the first
-  round. ?mode=versus in the address opens the latter."
+  "The Cells tab: the learning bench, the two-sided dish from the first
+  round, or watching the dishes agents play on the server
+  (gensymbiosis.ui.cells-watch). ?mode=versus or ?mode=watch in the
+  address opens one of the latter."
   []
-  (let [[mode set-mode!] (uix/use-state #(or (#{"bench" "versus"} (.get (js/URLSearchParams. js/location.search) "mode"))
-                                              (#{"bench" "versus"} (.getItem js/localStorage mode-key))
+  (let [[mode set-mode!] (uix/use-state #(or (#{"bench" "versus" "watch"} (.get (js/URLSearchParams. js/location.search) "mode"))
+                                              (#{"bench" "versus" "watch"} (.getItem js/localStorage mode-key))
                                               "bench"))
         pick (fn [m] (.setItem js/localStorage mode-key m) (set-mode! m))]
     ($ :div {:class "cells-page"}
        ($ :div {:class "cells-modes" :role "tablist"}
-          (for [[m label] [["bench" "Bench"] ["versus" "Versus"]]]
+          (for [[m label] [["bench" "Bench"] ["versus" "Versus"] ["watch" "Watch"]]]
             ($ :button {:key m :role "tab" :aria-selected (= m mode)
                         :class (str "cells-mode" (when (= m mode) " selected"))
                         :on-click #(pick m)}
                label)))
-       (if (= mode "versus") ($ cells/cells-view) ($ bench-view)))))
+       (case mode
+         "versus" ($ cells/cells-view)
+         "watch"  ($ watch/watch-view)
+         ($ bench-view)))))

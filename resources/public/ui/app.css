@@ -650,3 +650,30 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
 .ov-colour { min-height: 2rem; min-width: 2rem; padding: 0; background: transparent; border: 0; display: flex; align-items: center; justify-content: center; }
 .ov-colour .cells-dot { width: .9rem; height: .9rem; }
 .ov-armed { flex-basis: 100%; text-align: right; color: #ffe9a0; font-size: .72rem; pointer-events: none; }
+
+/* Cells, watch mode: a dish an agent plays on the server (gensymbiosis.ui.cells-watch) */
+main.watch-view { display: block; padding: .4rem .8rem .8rem; color: #dfe6f0; box-sizing: border-box; }
+.watch-empty { max-width: 34rem; margin: 3rem auto; text-align: center; }
+.watch-empty .muted, .watch-view .muted { color: #8b95a8; }
+.watch-dishes { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .5rem; }
+.watch-body { display: grid; grid-template-columns: minmax(0, min(70vw, calc(100dvh - 8rem))) minmax(14rem, 24rem); gap: .9rem; align-items: start; justify-content: center; }
+.watch-dish { position: relative; }
+.watch-dish .cells-dish { width: 100%; }
+.watch-badge { position: absolute; left: .5rem; top: .4rem; font-size: .8rem; color: #8b95a8; }
+.watch-live.on { color: #9dff7a; }
+.watch-side h3 { margin: .1rem 0 .4rem; font-size: 1rem; }
+.watch-goal { font-size: .9rem; margin-bottom: .4rem; }
+.watch-held { height: .3rem; background: #1b2233; border-radius: .2rem; margin-top: .25rem; overflow: hidden; }
+.watch-held span { display: block; height: 100%; background: #9dff7a; transition: width .2s; }
+.watch-stats { font-size: .85rem; margin: .25rem 0; color: #b8c2d4; }
+.watch-count { margin-right: .7rem; }
+.watch-log { list-style: none; padding: 0; margin: .5rem 0 0; font-size: .85rem; max-height: calc(100dvh - 18rem); overflow-y: auto; }
+.watch-log li { padding: .25rem 0; border-top: 1px solid #1b2233; }
+.watch-log-time { color: #5d6780; font-variant-numeric: tabular-nums; margin-right: .5rem; }
+.watch-log-say { color: #fff; }
+.watch-log-event b { color: #ffd23f; }
+@media (max-width: 760px) {
+  .watch-body { grid-template-columns: minmax(0, 1fr); }
+  .watch-dish .cells-dish { width: 100%; }
+  .watch-log { max-height: none; }
+}
