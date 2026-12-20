@@ -7,6 +7,7 @@
   notification. gensymbiosis.http.mcp-api puts it on POST /mcp
   (MCP's Streamable HTTP transport, plain JSON responses only)."
   (:require [clojure.string]
+            [gensymbiosis.cells.tools :as cells]
             [gensymbiosis.environments :as environments]
             [gensymbiosis.evolve :as evolve]
             [gensymbiosis.habitat :as habitat]
@@ -64,7 +65,7 @@
        "There are several environments, each its own world with its own numbers and food, defined by a "
        "small Clojure namespace you can rewrite (`environments`, `environment`, `define_environment`), "
        "joined by links that carry organisms between them (`link_environments`). The life tools take an "
-       "optional `env` (default home, the world the pages see)."))
+       "optional `env` (default home, the world the pages see)." cells/instructions))
 
 ;; ---------------------------------------------------------------------------
 ;; Tools
@@ -478,13 +479,14 @@
 
 (def tools
   "The tools, with an optional `env` on every one that looks at or changes
-  a world of hosts and viruses."
-  (mapv (fn [t]
-          (if (life-tools (:name t))
-            (assoc-in t [:inputSchema :properties :env]
-                      {:type "string" :description "Which environment (default home); see `environments`."})
-            t))
-        base-tools))
+  a world of hosts and viruses, and the cells bench's (gensymbiosis.cells.tools)."
+  (-> (mapv (fn [t]
+              (if (life-tools (:name t))
+                (assoc-in t [:inputSchema :properties :env]
+                          {:type "string" :description "Which environment (default home); see `environments`."})
+                t))
+            base-tools)
+      (into cells/tools)))
 
 (def public-tool-names
   "What an agent may use on a public server, acting for a signed-in person:
@@ -500,8 +502,8 @@
   40)
 
 (def public-tools
-  "The tools a public server lists: the public tools, and the pilot's
-  (gensymbiosis.pilot)."
+  "The tools a public server lists: the public tools, the pilot's
+  (gensymbiosis.pilot) and the cells bench's (gensymbiosis.cells.tools)."
   (-> (into []
             (comp (filter (comp public-tool-names :name))
                   (map (fn [t]
@@ -509,7 +511,8 @@
                            (assoc-in t [:inputSchema :properties :ticks :maximum] public-max-wait-ticks)
                            t))))
             tools)
-      (into pilot/tools)))
+      (into pilot/tools)
+      (into cells/tools)))
 
 (def public-instructions
   (str "gensymbiosis is an artificial-life game on a shared server: worlds of robots (hosts) and computer "
@@ -532,15 +535,17 @@
        "the macros a world has learnt; `watch` shows the monitoring centre. The life tools take an optional "
        "`env` (default home). Your player's agents share " (:calls limits/public-limits) " requests a minute, "
        (:in-flight limits/public-limits) " at a time, across every tool; past that a request is turned away "
-       "with HTTP 429 and you can try again a few seconds later." pilot/instructions))
+       "with HTTP 429 and you can try again a few seconds later." pilot/instructions cells/instructions))
 
 (defn- tool-result
   "Wrap a tool's data in an MCP CallToolResult. `encode` turns data into a
-  JSON string for the text content."
-  [{:keys [encode]} data error?]
-  (cond-> {:content [{:type "text" :text (encode data)}]
-           :isError (boolean error?)}
-    (map? data) (assoc :structuredContent data)))
+  JSON string for the text content; `image`, a base64 PNG, comes after it."
+  ([ctx data error?] (tool-result ctx data error? nil))
+  ([{:keys [encode]} data error? image]
+   (cond-> {:content (cond-> [{:type "text" :text (encode data)}]
+                       image (conj {:type "image" :data image :mimeType "image/png"}))
+            :isError (boolean error?)}
+     (map? data) (assoc :structuredContent data))))
 
 (defn- bad-name [def-name]
   (when-not (and (string? def-name) (re-matches evolve/name-pattern def-name))
@@ -635,6 +640,7 @@
                (and (:public? ctx) (= "wait" tool-name))
                (update :ticks #(min public-max-wait-ticks (if (integer? %) % 20))))]
     (cond
+      (cells/tool-names tool-name) (cells/call ctx tool-name args)
       (and (:public? ctx) (pilot/tool-names tool-name)) (pilot/call ctx tool-name args)
       (and (:public? ctx) (not (public-tool-names tool-name))) ::unknown
       (not (and (life-tools tool-name) (some? env))) (call-tool* ctx tool-name args)
@@ -1055,10 +1061,10 @@
 
         "tools/call"
         (let [tool-name (:name params)
-              {:keys [data error?] :as r} (call-tool ctx tool-name (or (:arguments params) {}))]
-          (if (= ::unknown r)
+              {:keys [data error? image] :as r} (call-tool ctx tool-name (or (:arguments params) {}))]
+          (if (#{::unknown ::cells/unknown} r)
             (error-response id -32602 (str "unknown tool: " tool-name))
-            (response id (tool-result ctx data error?))))
+            (response id (tool-result ctx data error? image))))
 
         (error-response id -32601 (str "method not found: " method))))))
 
