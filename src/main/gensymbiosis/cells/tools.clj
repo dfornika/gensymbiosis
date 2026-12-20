@@ -37,11 +37,17 @@
 
 (def picture-px "Width and height of the dish picture." 512)
 
+(def max-say "The longest line `cells_say` takes." 280)
+
 (defonce ^:private dishes
   ;; player key -> {:bench b :used ms}; each entry is its own lock
   (atom {}))
 
 (defonce ^:private runs (Semaphore. max-runs true))
+
+(def max-paced "Dishes that may run at a clock's pace at once (for watchers)." 4)
+
+(defonce ^:private paced (Semaphore. max-paced true))
 
 (defn- cfg [] config/bench)
 
@@ -243,48 +249,154 @@
 ;; ---------------------------------------------------------------------------
 ;; Dishes
 
+;; Watching: each dish publishes a view (where its cells are, the goal, and a
+;; log of the agent's moves and words) that the Cells tab's watch mode reads
+;; (gensymbiosis.http.cells-api) without waiting for the dish's lock.
+
+(defonce ^:private views
+  ;; dish id -> {:key :player :view :log :viewers {viewer-key ms} :updated ms}
+  (atom {}))
+
+(def watch-window-ms "A viewer counts as watching this long after their last look." 5000)
+
+(def log-size "Moves and words a dish's log keeps." 40)
+
+(def ^:dynamic ^:private *id* nil)
+
 (defn- player-key [ctx] (or (get-in ctx [:account :sub]) "local"))
+
+(defn- player-name [ctx]
+  (if-let [n (not-empty (str/trim (str (get-in ctx [:account :name]))))]
+    (first (str/split n #"\s+"))
+    "an agent"))
+
+(defn- r4 [x] (/ (Math/round (* 10000.0 (double x))) 10000.0))
+
+(defn view-of
+  "What a watcher needs to draw bench `b` and follow it."
+  [b]
+  (let [c (cfg)
+        w (:world b)
+        n (sim/live-count w)
+        {:keys [xs ys types]} w
+        food (:food w)
+        g (get gauges/goals (:goal b))]
+    {:time (r2 (rules/clock b))
+     :mode (name (:mode b))
+     :goal (when g {:name (:name g) :short (:short g)
+                    :held (r2 (:held b)) :hold (* (:hold g) (:goal-hold-scale c))})
+     :goals_done (min (:goal b) (count gauges/goals))
+     :goals (mapv :name gauges/goals)
+     :energy (r2 (:store b))
+     :per_type (:per-type (:reading b))
+     :n n
+     :xs (mapv #(r4 (aget ^doubles xs %)) (range n))
+     :ys (mapv #(r4 (aget ^doubles ys %)) (range n))
+     :types (mapv #(aget ^ints types %) (range n))
+     :food (into {} (for [k [:xs :ys :stock :rad]]
+                      [k (mapv #(r4 (aget ^doubles (get food k) %)) (range (:food-sources c)))]))
+     :scents (mapv (fn [[x y st]] [(r4 x) (r4 y) (r2 st)]) (rules/live-scents c (:scents b) (rules/clock b)))
+     :patch_age (when-let [p (:patch-at b)] (r2 (- (rules/clock b) p)))}))
+
+(defn- publish! [id b]
+  (when id
+    (let [v (view-of b)]
+      (swap! views #(if (contains? % id) (update % id assoc :view v :updated (System/currentTimeMillis)) %)))))
+
+(defn- log! [id kind text t]
+  (when (and id text)
+    (swap! views #(if (contains? % id)
+                    (update-in % [id :log] (fn [l] (vec (take-last log-size (conj (or l []) {:kind kind :text text :time (r2 t) :at (System/currentTimeMillis)})))))
+                    %))))
+
+(defn- watchers [id now]
+  (count (filter #(< (- now %) watch-window-ms) (vals (get-in @views [id :viewers])))))
+
+(defn dishes-list
+  "The dishes being played, most recently active first."
+  []
+  (let [now (System/currentTimeMillis)]
+    (->> @views
+         (keep (fn [[id {:keys [player view updated]}]]
+                 (when view
+                   {:id id :player player :time (:time view) :goals_done (:goals_done view)
+                    :goal (get-in view [:goal :name]) :active_seconds_ago (quot (- now updated) 1000)
+                    :watchers (watchers id now)})))
+         (sort-by :active_seconds_ago)
+         vec)))
+
+(defn dish-view
+  "Dish `id`'s view and log for `viewer`, who now counts as watching it;
+  nil if there's no such dish."
+  [id viewer]
+  (let [now (System/currentTimeMillis)
+        e   (get (swap! views #(if (contains? % id) (assoc-in % [id :viewers viewer] now) %)) id)]
+    (when e
+      (assoc (:view e) :id id :player (:player e) :log (:log e) :watchers (watchers id now)
+             :active_seconds_ago (quot (- now (:updated e)) 1000)))))
 
 (defn- prune!
   "Forget idle dishes, and the oldest ones past `max-dishes`."
   [now]
-  (swap! dishes (fn [ds]
-                  (let [live (into {} (remove (fn [[_ d]] (> (- now (:used @d)) idle-ms))) ds)]
-                    (if (<= (count live) max-dishes)
-                      live
-                      (into {} (take-last max-dishes (sort-by (comp :used deref val) live))))))))
+  (let [ds (swap! dishes (fn [ds]
+                           (let [live (into {} (remove (fn [[_ d]] (> (- now (:used @d)) idle-ms))) ds)]
+                             (if (<= (count live) max-dishes)
+                               live
+                               (into {} (take-last max-dishes (sort-by (comp :used deref val) live)))))))
+        ids (set (map (comp :id deref) (vals ds)))]
+    (swap! views #(into {} (filter (fn [[id _]] (ids id))) %))))
 
 (defn- dish
-  "The player's dish (a volatile of {:bench :used}), made if they have none."
-  [k]
+  "The player's dish (a volatile of {:bench :used :id}), made if they have none."
+  [k player]
   (let [now (System/currentTimeMillis)]
-    (prune! now)
     (or (get @dishes k)
-        (get (swap! dishes #(if (contains? % k) % (assoc % k (volatile! {:bench (rules/fresh (cfg)) :used now}))))
-             k))))
+        (let [id (subs (str (java.util.UUID/randomUUID)) 0 8)
+              d  (get (swap! dishes #(if (contains? % k) % (assoc % k (volatile! {:bench (rules/fresh (cfg)) :used now :id id}))))
+                      k)]
+          (when (= id (:id @d))
+            (swap! views assoc id {:key k :player player :log [] :viewers {}})
+            (publish! id (:bench @d)))
+          (prune! now)
+          d))))
 
 (defn- fail [msg] {:data {:error msg} :error? true})
 
+(def publish-every "Frames between views a run publishes for watchers." 5)
+
 (defn- run
   "Run bench `b` for `secs` of dish time (stopping early when a goal is
-  reached if `stop?`), noting the gauges once a second. -> [b events trace]"
-  [b secs stop?]
+  reached if `stop?`), noting the gauges once a second. With `pace?`, at
+  the speed of a clock, for people watching; either way the dish's view is
+  published every few frames. -> [b events trace]"
+  [b secs stop? pace?]
   (let [c     (cfg)
+        id    *id*
         frame (* (:dt c) (:steps-per-frame c))
         n     (long (Math/ceil (/ secs frame)))
-        goal0 (:goal b)]
-    (loop [b b i 0 events [] trace [] next-note (inc (Math/floor (rules/clock b)))]
+        goal0 (:goal b)
+        t0    (rules/clock b)
+        ms0   (System/currentTimeMillis)]
+    (loop [b b i 0 events [] trace [] next-note (inc (Math/floor t0))]
+      (when (zero? (mod i publish-every))
+        (publish! id b)
+        (when pace?
+          (let [ahead (- (* 1000.0 (- (rules/clock b) t0)) (- (System/currentTimeMillis) ms0))]
+            (when (pos? ahead) (Thread/sleep (long ahead))))))
       (if (or (>= i n) (not= :live (:mode b)) (and stop? (> (:goal b) goal0)))
         [b events trace]
         (let [b'  (rules/advance c b)
               ev  (cond-> []
                     (and (:just-done b') (not= (:just-done b') (:just-done b)))
                     (conj {:time (r2 (second (:just-done b'))) :reached (first (:just-done b'))
-                           :unlocked (vec (for [u (:unlocks (get gauges/goals (dec (:goal b'))))]
+                           :unlocked (vec (for [u (:unlocks (get gauges/goals (dec (:goal b'))))
+                                                :when (not= u :spread)]
                                             (case u :cohesion "cohesion and spread" :chase "chase"
                                                   :cells "single squares (cell N M)" (name u))))})
                     (and (= :lost (:mode b')) (not= :lost (:mode b)))
                     (conj {:time (r2 (rules/clock b')) :lost "a cell type died out"}))
+              _   (doseq [e ev]
+                    (log! id "event" (if (:reached e) (str "reached " (:reached e)) "a cell type died out") (:time e)))
               t   (rules/clock b')
               r   (:reading b')
               note? (and r (>= t next-note))]
@@ -295,17 +407,22 @@
                  (if note? (+ next-note 1.0) next-note)))))))
 
 (defn- with-dish
-  "Run `f` on the player's bench under its lock; `f` returns {:bench :data}
-  or {:error}. Answers with the bench's state (and a picture if `picture?`)."
+  "Run `f` on the player's bench under its lock; `f` returns {:bench :data
+  :note} or {:error}, where :note is a line for the dish's log (what was
+  done, for watchers). Answers with the bench's state (and a picture if
+  `picture?`)."
   [ctx picture? f]
-  (let [d (dish (player-key ctx))]
+  (let [d  (dish (player-key ctx) (player-name ctx))
+        id (:id @d)]
     (locking d
-      (let [{:keys [bench data error]} (f (:bench @d))]
+      (let [{:keys [bench data error note]} (binding [*id* id] (f (:bench @d)))]
         (vswap! d assoc :used (System/currentTimeMillis))
         (if error
           (fail error)
           (do (vreset! d (assoc @d :bench bench))
-              (cond-> {:data (merge data {:dish (state bench)})}
+              (log! id "move" note (rules/clock bench))
+              (publish! id bench)
+              (cond-> {:data (merge data {:dish (assoc (state bench) :watchers (watchers id (System/currentTimeMillis)))})}
                 picture? (assoc :image (picture bench)))))))))
 
 (defn- point [{:keys [x y]}]
@@ -325,7 +442,7 @@
 
 (def tool-names
   #{"cells_new" "cells_look" "cells_levers" "cells_undo" "cells_scent" "cells_add" "cells_transmute"
-    "cells_run" "cells_rewind"})
+    "cells_run" "cells_rewind" "cells_say"})
 
 (def ^:private picture-schema
   {:type "boolean" :description "Send a picture of the dish too (default true)."})
@@ -386,6 +503,8 @@
                   :required ["x" "y" "type"]}}
    {:name "cells_run"
     :description (str "Let your dish run for `seconds` of dish time (at most " max-run-seconds "), then look at it. "
+                      "While people are watching (`watchers`), it runs at real time so they can follow; "
+                      "otherwise much faster. "
                       "A goal is met by holding its reading past the target for a few seconds; with "
                       "`until_goal` the run stops as soon as one is reached. Answers with what happened (goals "
                       "reached, a type dying out) and a trace, one row a second: [time order at_food colonies "
@@ -405,22 +524,40 @@
                   :properties {:seconds {:type "number" :minimum 0 :maximum 10}
                                :noise {:type "boolean"}
                                :picture picture-schema}
-                  :required ["seconds"]}}])
+                  :required ["seconds"]}}
+   {:name "cells_say"
+    :description (str "Say what you're trying, for the people watching your dish on the Cells tab (Watch): "
+                      "a line in the dish's log, beside your moves, signed with your player's first name. "
+                      "Speak kindly: anyone signed in can watch. At most " max-say " characters.")
+    :inputSchema {:type "object"
+                  :properties {:text {:type "string" :maxLength max-say}
+                               :picture {:type "boolean" :description "Send a picture of the dish too (default false)."}}
+                  :required ["text"]}}])
 
 (def instructions
   (str " The cells bench is a newer game: one consortium of glowing cells (three types) alone in a dish, with "
        "a ladder of goals (stick together, reach the food, split in two, spin a colony, travel as a group). "
        "You steer by tuning how the types attract each other, with coarse levers that cost energy, by dropping "
        "scents, and by adding or transmuting cells; the effects are slow, nonlinear and often surprising. Each "
-       "player has their own dish on the server, which only moves when you call `cells_run`. Start with "
-       "`cells_look` (or `cells_new`)."))
+       "player has their own dish on the server, which only moves when you call `cells_run`. People signed in "
+       "can watch it live on the Cells tab (Watch): while anyone is (`watchers` in the dish's state), runs go "
+       "at real time, and `cells_say` puts a line beside your moves for them. Start with `cells_look` (or "
+       "`cells_new`)."))
 
 (defn- run-locked
-  "Run `b` with one of the server's run slots, or say it's busy."
+  "Run `b`, logging that it ran. With someone watching, at the speed of a
+  clock, in one of `max-paced` slots (a paced run uses little CPU);
+  otherwise flat out, in one of `max-runs`. ::busy if no slot comes free."
   [b secs stop?]
-  (if (.tryAcquire ^Semaphore runs 20 TimeUnit/SECONDS)
-    (try (run b secs stop?) (finally (.release ^Semaphore runs)))
-    ::busy))
+  (let [id    *id*
+        pace? (pos? (watchers id (System/currentTimeMillis)))
+        ^Semaphore slots (if pace? paced runs)]
+    (if (.tryAcquire slots 20 TimeUnit/SECONDS)
+      (try
+        (log! id "run" (str "runs the dish for " (r2 secs) " s" (when stop? ", or until a goal")) (rules/clock b))
+        (run b secs stop? pace?)
+        (finally (.release slots)))
+      ::busy)))
 
 (defn- run-result [[b events trace]]
   {:bench b
@@ -440,7 +577,8 @@
       (let [seed (:seed args)]
         (if (and (some? seed) (not (and (integer? seed) (pos? seed))))
           (fail "seed must be a positive whole number")
-          (with-dish ctx pic? (fn [_] {:bench (rules/fresh c seed) :data {:new_dish true}}))))
+          (with-dish ctx pic? (fn [_] {:bench (rules/fresh c seed) :data {:new_dish true}
+                                       :note "starts a new dish"}))))
 
       "cells_look"
       (with-dish ctx pic? (fn [b] {:bench b}))
@@ -470,17 +608,20 @@
                                                       "rewind or start a new dish")}
                   (nil? b') {:error (str "not enough energy: that costs " (r2 cost) " and you have "
                                          (r2 (:store b)) " (it refills 1 a second while the dish runs)")}
-                  (and secs (pos? secs))
-                  (let [r (run-locked b' secs false)]
-                    (if (= ::busy r)
-                      {:bench b' :data {:paid (r2 cost) :note "the levers are set, but the server is busy running another dish: call cells_run in a moment"}}
-                      (update (run-result r) :data assoc :paid (r2 cost))))
-                  :else {:bench b' :data {:paid (r2 cost)}}))))))
+                  :else
+                  (let [_ (log! *id* "move" (str "sets " (str/join ", " (for [[k l v] parsed] (str (lever-name l) " to " (r2 v)))))
+                                (rules/clock b))]
+                    (if-not (and secs (pos? secs))
+                      {:bench b' :data {:paid (r2 cost)}}
+                      (let [r (run-locked b' secs false)]
+                        (if (= ::busy r)
+                          {:bench b' :data {:paid (r2 cost) :note "the levers are set, but the server is busy running another dish: call cells_run in a moment"}}
+                          (update (run-result r) :data assoc :paid (r2 cost))))))))))))
 
       "cells_undo"
       (with-dish ctx pic?
         (fn [b] (if-let [b' (rules/undo c b)]
-                  {:bench b' :data {:undone true}}
+                  {:bench b' :data {:undone true} :note "takes back the last change"}
                   {:error "nothing to undo: only the last lever change, within 5 seconds of dish time"})))
 
       "cells_scent"
@@ -491,7 +632,8 @@
             (fn [b] (cond
                       (not= :live (:mode b)) {:error "the dish isn't running: rewind or start a new dish"}
                       (zero? (rules/scents-ready c b)) {:error "no scent drop ready: each comes back 2 seconds after you use it, so run the dish a little"}
-                      :else {:bench (rules/scent c b pt) :data {:scent (mapv r3 pt)}}))))
+                      :else {:bench (rules/scent c b pt) :data {:scent (mapv r3 pt)}
+                             :note (str "drops a scent at (" (r2 (first pt)) ", " (r2 (second pt)) ")")}))))
         (fail "x and y are needed, 0..1"))
 
       ("cells_add" "cells_transmute")
@@ -509,7 +651,9 @@
                     b'     (rules/use-tool c (assoc b :tool [tool ty]) pt)]
                 (cond
                   b' {:bench b' :data (cond-> {:type (inc ty) :at (mapv r3 pt)}
-                                        (= tool :add) (assoc :added (- (sim/live-count (:world b')) before)))}
+                                        (= tool :add) (assoc :added (- (sim/live-count (:world b')) before)))
+                      :note (str (if (= tool :add) "adds cells of type " "turns cells into type ") (inc ty)
+                                 " at (" (r2 (first pt)) ", " (r2 (second pt)) ")")}
                   (not= :live (:mode b)) {:error "the dish isn't running: rewind or start a new dish"}
                   (not (pos? (rules/tool-left c b tool))) {:error (str "no " (name tool) " uses left on this dish")}
                   :else {:error (str "not enough energy: it costs " (rules/tool-cost c tool) " and you have "
@@ -540,6 +684,15 @@
                   (let [target (- (rules/clock b) secs)
                         i      (or (last (keep-indexed (fn [i f] (when (<= (:t f) (+ target 1e-9)) i)) fs)) 0)
                         b'     (rules/resume c (assoc b :mode :scrub :scrub i :noise? (true? (:noise args))))]
-                    {:bench b' :data {:rewound_to (r2 (rules/clock b')) :noise (true? (:noise args))}})))))))
+                    {:bench b' :data {:rewound_to (r2 (rules/clock b')) :noise (true? (:noise args))}
+                     :note (str "rewinds to " (r2 (rules/clock b')) " s" (when (:noise args) ", nudging every cell a hair"))})))))))
+
+      "cells_say"
+      (let [text (str/trim (str (:text args)))]
+        (cond
+          (str/blank? text) (fail "text is needed")
+          (> (count text) max-say) (fail (str "at most " max-say " characters"))
+          :else (with-dish ctx (true? (:picture args))
+                  (fn [b] (log! *id* "say" text (rules/clock b)) {:bench b :data {:said text}}))))
 
       ::unknown)))

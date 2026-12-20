@@ -2,6 +2,7 @@
   "Assembles the Ring handler: routes, coercion, content negotiation, OpenAPI."
   (:require [gensymbiosis.config :as config]
             [gensymbiosis.http.auth-api :as auth-api]
+            [gensymbiosis.http.cells-api :as cells-api]
             [gensymbiosis.http.evolve-api :as evolve-api]
             [gensymbiosis.telemetry :as telemetry]
             [gensymbiosis.http.habitat-api :as habitat-api]
@@ -78,6 +79,7 @@
            (lab-api/routes system)
            (export-api/routes system)
            (watch-api/routes system)
+           (cells-api/routes system)
            (mcp-api/routes system))))
 
 (defn routes

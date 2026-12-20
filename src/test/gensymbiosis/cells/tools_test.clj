@@ -73,3 +73,31 @@
     (testing "another player has a dish of their own"
       (let [r (call (ctx "cells-test-b") "cells_look" {:picture false})]
         (is (= 0.0 (get-in (data r) [:dish :time])))))))
+
+(deftest people-can-watch-a-dish
+  (let [c  (assoc (ctx "cells-test-watch") :account {:sub "cells-test-watch" :name "Ada Lovelace"})
+        _  (call c "cells_new" {:seed 3 :picture false})
+        id (:id (first (filter #(= "Ada" (:player %)) (tools/dishes-list))))]
+    (testing "the dish is listed under the player's first name"
+      (is (some? id)))
+    (testing "its view has the cells to draw"
+      (let [v (tools/dish-view id "viewer-1")]
+        (is (= (:n v) (count (:xs v)) (count (:ys v)) (count (:types v))))
+        (is (= "Stick together" (get-in v [:goal :name])))
+        (is (= 1 (:watchers v)) "looking counts as watching")))
+    (testing "moves and words go in the log"
+      (call c "cells_say" {:text "Pulling the rows up."})
+      (call c "cells_levers" {:set {"row 1" 0.3} :picture false})
+      (is (:isError (call c "cells_say" {:text (apply str (repeat 300 "a"))})))
+      (let [log (:log (tools/dish-view id "viewer-1"))]
+        (is (= ["say" "move"] (map :kind (take-last 2 log))))
+        (is (= "Pulling the rows up." (:text (first (filter #(= "say" (:kind %)) log)))))))
+    (testing "while someone watches, runs go at real time"
+      (tools/dish-view id "viewer-1")
+      (let [t0 (System/nanoTime)
+            r  (call c "cells_run" {:seconds 1 :picture false})]
+        (is (false? (:isError r)))
+        (is (= 1 (get-in (data r) [:dish :watchers])))
+        (is (>= (/ (- (System/nanoTime) t0) 1e9) 0.9))))
+    (testing "an unknown dish is nil"
+      (is (nil? (tools/dish-view "nope" "viewer-1"))))))
