@@ -478,6 +478,7 @@
             ($ :li {:key (str id) :class (cond (< k i) "done" (= k i) "now" :else "later")}
                (cond (< k i) "✓ " (= k i) "▸ " :else "") name)))
        ($ :p {:class "bench-hint"} (if g (:hint g) "All five done. Next round: more ways to steer."))
+       (when-let [n (gauges/not-yet g (:reading b) (cfg))] ($ :p {:class "bench-not-yet"} n))
        ($ :p {:class "muted bench-hint"} "Tap the dish to leave a scent.")
        ($ :div {:class "bench-row"}
           ($ :button {:class "quiet" :on-click new-dish!} "New dish")))))
@@ -583,7 +584,7 @@
                   "✓ " i)
                (if gl ($ :b {:title (:hint gl)} (:name gl)) "all goals done")
                (when gl ($ :span {:class "cells-bar bench-hold"}
-                            ($ :span {:style {:width (str (* 100 (min 1 (/ (:held b) (* (:hold gl) (:goal-hold-scale (cfg)))))) "%")}})))))
+                           ($ :span {:style {:width (str (* 100 (min 1 (/ (:held b) (* (:hold gl) (:goal-hold-scale (cfg)))))) "%")}})))))
           ($ :span {:class "bench-energy" :data-testid "bench-energy" :title "Energy for changes; refills over time"}
              "⚡" ($ :b (js/Math.floor store)))
           ;; Undo always takes its space, hidden when there's nothing to
@@ -599,8 +600,12 @@
          ($ :p {:class "bench-done" :data-testid "bench-done"} "✓ " d " done."
             (when (some #(not= :cells %) (:unlocks (first (filter (fn [g] (= d (:name g))) gauges/goals))))
               " New controls unlocked."))
-         ($ :p {:class "bench-goal-short" :data-testid "bench-goal-short"}
-            (if-let [gl (get gauges/goals (:goal b))] (:short gl) "Next round: more ways to steer.")))
+         (let [gl (get gauges/goals (:goal b))]
+           ($ :<>
+              ($ :p {:class "bench-goal-short" :data-testid "bench-goal-short"}
+                 (if gl (:short gl) "Next round: more ways to steer."))
+              (when-let [n (gauges/not-yet gl (:reading b) (cfg))]
+                ($ :p {:class "bench-not-yet" :data-testid "bench-not-yet"} n)))))
        (when goals?
          ($ :div {:class "bench-goals-pop" :data-testid "bench-goals-pop"}
             ($ goal-panel {:b b})))
@@ -748,8 +753,8 @@
   address opens one of the latter."
   []
   (let [[mode set-mode!] (uix/use-state #(or (#{"bench" "versus" "watch"} (.get (js/URLSearchParams. js/location.search) "mode"))
-                                              (#{"bench" "versus" "watch"} (.getItem js/localStorage mode-key))
-                                              "bench"))
+                                             (#{"bench" "versus" "watch"} (.getItem js/localStorage mode-key))
+                                             "bench"))
         pick (fn [m] (.setItem js/localStorage mode-key m) (set-mode! m))]
     ($ :div {:class "cells-page"}
        ($ :div {:class "cells-modes" :role "tablist"}

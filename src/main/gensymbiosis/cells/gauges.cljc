@@ -122,6 +122,10 @@
                              (>= (Math/sqrt (+ (* (:vx %) (:vx %)) (* (:vy %) (:vy %))))
                                  (:travel-speed cfg)))
                        cols)
+     ;; the biggest colonies, for saying how close the goals are
+     :cols      (vec (for [c (take 6 cols)]
+                       {:n (:n c) :spin (Math/abs (double (:spin c))) :turn (Math/abs (double (:turn c)))
+                        :rim (:rim c) :speed (Math/sqrt (+ (* (:vx c) (:vx c)) (* (:vy c) (:vy c))))}))
      :speed     (mean-speed world)
      :order     (order occ)
      :variety   (count (distinct (map #(kind cfg %) cols)))
@@ -129,6 +133,70 @@
      :spin      (reduce max 0.0 (map #(Math/abs (double (:spin %))) (off-rim cols cfg)))
      :turn      (reduce max 0.0 (map #(Math/abs (double (:turn %))) (off-rim cols cfg)))
      :drift     (reduce max 0.0 (map #(Math/sqrt (+ (* (:vx %) (:vx %)) (* (:vy %) (:vy %)))) cols))}))
+
+(defn- pct [x] (str (Math/round (* 100.0 (double x))) "%"))
+
+(defn- pct-down
+  "A reading as a percentage rounded down, so one just short of its
+  target doesn't show as reaching it."
+  [x] (str (long (Math/floor (* 100.0 (double x)))) "%"))
+
+(defn- f2 [x] (let [r (/ (Math/round (* 100.0 (double x))) 100.0)] (str r)))
+
+(defn- f3 [x] (let [r (/ (Math/round (* 1000.0 (double x))) 1000.0)] (str r)))
+
+(defn- not-yet-spin
+  "How close the dish is to having a spinning colony, and what's missing."
+  [r cfg]
+  (let [ok-size  #(>= (:n %) (:spin-cells cfg))
+        ok-wall  #(<= (:rim %) (:spin-rim-max cfg))
+        ok-spin  #(>= (:spin %) (:spin-min cfg))
+        ok-turn  #(>= (:turn %) (:turn-speed cfg))
+        cols     (:cols r)
+        big      (filter ok-size cols)
+        best     (first (sort-by #(- (* (:spin %) (min 1.0 (/ (:turn %) (:turn-speed cfg))))) big))
+        whirl    (first (filter #(and (ok-spin %) (ok-turn %) (not (ok-size %))) cols))]
+    (cond
+      (empty? cols) "No colonies yet: pull the cells into clumps first."
+      (and whirl (or (nil? best) (not (ok-spin best))))
+      (str "A " (:n whirl) "-cell colony is whirling nicely, but a spinner needs " (:spin-cells cfg)
+           " cells or more. Let it grow, or merge it with its neighbours.")
+      (nil? best) (str "Every colony is under " (:spin-cells cfg) " cells. Grow one bigger first.")
+      (not (ok-wall best)) (str "Your best spinner (" (:n best) " cells) is pressed against the wall: "
+                                "draw it into open water.")
+      (not (ok-spin best))
+      (str "Your best spinner (" (:n best) " cells) is " (f2 (:spin best)) " of " (f2 (:spin-min cfg))
+           " spin: its cells churn more than they circle."
+           (when (> (:n best) 80) " Big colonies churn; a smaller one (15 to 60 cells) whirls more easily."))
+      (not (ok-turn best)) (str "Your best spinner (" (:n best) " cells) circles but too slowly: "
+                                (f3 (:turn best)) " of " (f3 (:turn-speed cfg)) ". Chase drives the turning.")
+      :else "Spinning! Hold it there.")))
+
+(defn not-yet
+  "What goal `g` still needs, in a short line a player can act on, from
+  reading `r`; nil once the reading passes."
+  [g r cfg]
+  (when (and g r (not ((:test g) r cfg)))
+    (case (:id g)
+      :stick (str "Order is " (f2 (/ (Math/floor (* 100.0 (:order r))) 100.0)) " of " (f2 (:stick-order cfg))
+                  ": the cells are still too spread out. Make them like each other more.")
+      :food  (str (pct-down (:at-food r)) " of your cells are on the patch; " (pct (:food-share cfg))
+                  " need to be. Scents just ahead of a clump lead it in.")
+      :split (let [need (* (:split-share cfg) (:n r))
+                   [a b] (map :n (:cols r))]
+               (str "Each of two colonies needs " (Math/round (double need)) " cells (" (pct (:split-share cfg))
+                    "). The biggest now: " (or a 0) (when b (str " and " b)) ". "
+                    "Try making one colour shun the others and keep to its own kind."))
+      :spin  (not-yet-spin r cfg)
+      :travel (let [need (* (:travel-share cfg) (:n r))
+                    big  (filter #(>= (:n %) need) (:cols r))
+                    best (first (sort-by #(- (:speed %)) big))]
+                (if best
+                  (str "Your " (:n best) "-cell colony is moving at " (f3 (:speed best)) " of "
+                       (f3 (:travel-speed cfg)) ". Chase sets groups moving.")
+                  (str "No colony holds a quarter of your cells (" (Math/round (double need))
+                       ") yet. Gather them into one first.")))
+      nil)))
 
 (def goals
   "The bench's ladder: each goal is a reading held for :hold seconds, and

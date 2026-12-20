@@ -22,7 +22,6 @@
 (defn- f64 [n] #?(:clj (double-array n) :cljs (js/Float64Array. n)))
 (defn- i32 [n] #?(:clj (int-array n) :cljs (js/Int32Array. n)))
 
-
 ;; ---------------------------------------------------------------------------
 ;; The dish's own random numbers
 ;;
@@ -63,7 +62,7 @@
   (cond
     (< r beta) (- (/ r beta) 1.0)
     (< r 1.0)  (* a (- 1.0 (/ (Math/abs (- (* 2.0 r) 1.0 beta))
-                             (- 1.0 beta))))
+                              (- 1.0 beta))))
     :else      0.0))
 
 (defn wrap-delta
@@ -112,11 +111,11 @@
   moves by up to rate·secs either way."
   ([g rate secs] (drift-genome g rate secs rand))
   ([g rate secs rnd]
-  (let [d     (* rate secs)
-        shake (fn [v] (+ v (* d (- (* 2.0 (rnd)) 1.0))))]
-    (clamp-genome (-> g
-                      (update :within (fn [w] (mapv #(mapv shake %) w)))
-                      (update :rival #(mapv shake %)))))))
+   (let [d     (* rate secs)
+         shake (fn [v] (+ v (* d (- (* 2.0 (rnd)) 1.0))))]
+     (clamp-genome (-> g
+                       (update :within (fn [w] (mapv #(mapv shake %) w)))
+                       (update :rival #(mapv shake %)))))))
 
 (defn drift-rate
   "How fast a genome drifts after `untended` seconds without a nudge."
@@ -166,57 +165,57 @@
   The same `seed` (default: a random one) gives the same dish."
   ([cfg sides] (make-world cfg sides (inc (rand-int 2000000000))))
   ([cfg sides seed]
-  (let [k      (type-count cfg)
-        per    (:per-side cfg)
-        cap    (* (:sides cfg) (:side-cap cfg))
-        m      (:food-sources cfg)
-        world  {:cap cap :k k
-                :n (i32 1)
-                :xs (f64 cap) :ys (f64 cap) :vxs (f64 cap) :vys (f64 cap)
-                :fxs (f64 cap) :fys (f64 cap) :energy (f64 cap)
-                :types (i32 cap) :nbrs (i32 cap) :kins (i32 cap)
-                :cell-of (i32 cap) :order (i32 cap)
-                :genes (f64 (* cap k))
+   (let [k      (type-count cfg)
+         per    (:per-side cfg)
+         cap    (* (:sides cfg) (:side-cap cfg))
+         m      (:food-sources cfg)
+         world  {:cap cap :k k
+                 :n (i32 1)
+                 :xs (f64 cap) :ys (f64 cap) :vxs (f64 cap) :vys (f64 cap)
+                 :fxs (f64 cap) :fys (f64 cap) :energy (f64 cap)
+                 :types (i32 cap) :nbrs (i32 cap) :kins (i32 cap)
+                 :cell-of (i32 cap) :order (i32 cap)
+                 :genes (f64 (* cap k))
                 ;; :rad is each source's eating reach; a planted patch
                 ;; (see plant-patch!) has a bigger one and stays put
-                :food {:xs (f64 m) :ys (f64 m) :vxs (f64 m) :vys (f64 m)
-                       :stock (f64 m) :phase (f64 m) :rad (f64 m)}
+                 :food {:xs (f64 m) :ys (f64 m) :vxs (f64 m) :vys (f64 m)
+                        :stock (f64 m) :phase (f64 m) :rad (f64 m)}
                 ;; seconds of dish time so far
-                :clock (f64 1)
+                 :clock (f64 1)
                 ;; the random number generator's state
-                :rng (f64 1)
+                 :rng (f64 1)
                 ;; per side: born, starved, died alone, eaten
-                :tally {:born (f64 (:sides cfg)) :starved (f64 (:sides cfg))
-                        :lonely (f64 (:sides cfg)) :eaten (f64 (:sides cfg))}}
-        target (target-matrix cfg sides)
-        {:keys [xs ys types energy genes]} world
-        n      (* (:sides cfg) (:start-per-side cfg))]
-    (seed! world seed)
-    (aset ^ints (:n world) 0 (int n))
-    (dotimes [s (:sides cfg)]
-      (let [a  (+ (* Math/PI 0.5) (* 2.0 Math/PI (/ s (:sides cfg))))
-            off (if (= 1 (:sides cfg)) 0.0 0.22)
-            cx (+ 0.5 (* off (Math/cos a)))
-            cy (+ 0.5 (* off (Math/sin a)))]
-        (dotimes [q (:start-per-side cfg)]
-          (let [i     (+ (* s (:start-per-side cfg)) q)
-                t     (+ (* s per) (mod q per))
-                [x y] (in-dish world cfg cx cy (:start-spread cfg 0.2))]
-            (aset ^doubles xs i (double x))
-            (aset ^doubles ys i (double y))
-            (aset ^ints types i (int t))
-            (aset ^doubles energy i (* (:start-energy cfg) (+ 0.5 (rand! world))))
-            (dotimes [c k]
-              (aset ^doubles genes (+ (* k i) c) (aget ^doubles target (+ (* k t) c))))))))
-    (let [{:keys [xs ys stock phase rad]} (:food world)]
-      (dotimes [f m]
-        (let [[x y] (in-dish world cfg 0.5 0.5 0.35)]
-          (aset ^doubles rad f (double (:food-radius cfg)))
-          (aset ^doubles xs f (double x))
-          (aset ^doubles ys f (double y))
-          (aset ^doubles stock f (* 0.5 (:food-stock cfg)))
-          (aset ^doubles phase f (* 2.0 Math/PI (/ f m))))))
-    world)))
+                 :tally {:born (f64 (:sides cfg)) :starved (f64 (:sides cfg))
+                         :lonely (f64 (:sides cfg)) :eaten (f64 (:sides cfg))}}
+         target (target-matrix cfg sides)
+         {:keys [xs ys types energy genes]} world
+         n      (* (:sides cfg) (:start-per-side cfg))]
+     (seed! world seed)
+     (aset ^ints (:n world) 0 (int n))
+     (dotimes [s (:sides cfg)]
+       (let [a  (+ (* Math/PI 0.5) (* 2.0 Math/PI (/ s (:sides cfg))))
+             off (if (= 1 (:sides cfg)) 0.0 0.22)
+             cx (+ 0.5 (* off (Math/cos a)))
+             cy (+ 0.5 (* off (Math/sin a)))]
+         (dotimes [q (:start-per-side cfg)]
+           (let [i     (+ (* s (:start-per-side cfg)) q)
+                 t     (+ (* s per) (mod q per))
+                 [x y] (in-dish world cfg cx cy (:start-spread cfg 0.2))]
+             (aset ^doubles xs i (double x))
+             (aset ^doubles ys i (double y))
+             (aset ^ints types i (int t))
+             (aset ^doubles energy i (* (:start-energy cfg) (+ 0.5 (rand! world))))
+             (dotimes [c k]
+               (aset ^doubles genes (+ (* k i) c) (aget ^doubles target (+ (* k t) c))))))))
+     (let [{:keys [xs ys stock phase rad]} (:food world)]
+       (dotimes [f m]
+         (let [[x y] (in-dish world cfg 0.5 0.5 0.35)]
+           (aset ^doubles rad f (double (:food-radius cfg)))
+           (aset ^doubles xs f (double x))
+           (aset ^doubles ys f (double y))
+           (aset ^doubles stock f (* 0.5 (:food-stock cfg)))
+           (aset ^doubles phase f (* 2.0 Math/PI (/ f m))))))
+     world)))
 
 ;; ---------------------------------------------------------------------------
 ;; Forces
@@ -372,25 +371,25 @@
         (aset ^doubles stock f
               (min (double (:patch-stock cfg))
                    (+ (aget ^doubles stock f) (* dt (:patch-regen cfg)))))
-      (let [vx (+ (* 0.98 (aget ^doubles vxs f)) (* 0.2 sp (rand-unit! world)))
-            vy (+ (* 0.98 (aget ^doubles vys f)) (* 0.2 sp (rand-unit! world)))
-            l  (Math/sqrt (+ (* vx vx) (* vy vy)))
-            [vx vy] (if (> l sp) [(* sp (/ vx l)) (* sp (/ vy l))] [vx vy])
-            x  (+ (aget ^doubles xs f) (* dt vx))
-            y  (+ (aget ^doubles ys f) (* dt vy))
-            dx (- x 0.5) dy (- y 0.5)
-            d  (Math/sqrt (+ (* dx dx) (* dy dy)))
+        (let [vx (+ (* 0.98 (aget ^doubles vxs f)) (* 0.2 sp (rand-unit! world)))
+              vy (+ (* 0.98 (aget ^doubles vys f)) (* 0.2 sp (rand-unit! world)))
+              l  (Math/sqrt (+ (* vx vx) (* vy vy)))
+              [vx vy] (if (> l sp) [(* sp (/ vx l)) (* sp (/ vy l))] [vx vy])
+              x  (+ (aget ^doubles xs f) (* dt vx))
+              y  (+ (aget ^doubles ys f) (* dt vy))
+              dx (- x 0.5) dy (- y 0.5)
+              d  (Math/sqrt (+ (* dx dx) (* dy dy)))
             ;; at the rim, turn back toward the middle
-            [x y vx vy] (if (> d R)
-                          [(+ 0.5 (* R (/ dx d))) (+ 0.5 (* R (/ dy d))) (- vx) (- vy)]
-                          [x y vx vy])]
-        (aset ^doubles xs f (double x))
-        (aset ^doubles ys f (double y))
-        (aset ^doubles vxs f (double vx))
-        (aset ^doubles vys f (double vy))
-        (aset ^doubles stock f
-              (min (:food-stock cfg)
-                   (+ (aget ^doubles stock f) (* dt (:food-regen cfg) (food-strength world cfg f))))))))))
+              [x y vx vy] (if (> d R)
+                            [(+ 0.5 (* R (/ dx d))) (+ 0.5 (* R (/ dy d))) (- vx) (- vy)]
+                            [x y vx vy])]
+          (aset ^doubles xs f (double x))
+          (aset ^doubles ys f (double y))
+          (aset ^doubles vxs f (double vx))
+          (aset ^doubles vys f (double vy))
+          (aset ^doubles stock f
+                (min (:food-stock cfg)
+                     (+ (aget ^doubles stock f) (* dt (:food-regen cfg) (food-strength world cfg f))))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Life and death
@@ -469,19 +468,31 @@
 
 (defn- cull!
   "Remove cells with no energy left, swapping the last live cell into each
-  hole. A cell that dies with too few neighbours died alone."
+  hole. A cell that dies with too few neighbours died alone. With a
+  (:type-floor cfg), a type down to that many cells loses no more: its
+  last cells hold on with nothing in reserve (resting) until food comes."
   [world cfg]
-  (let [{:keys [energy types nbrs n]} world]
+  (let [{:keys [energy types nbrs n]} world
+        floor  (:type-floor cfg)
+        counts (when floor
+                 (let [c (i32 (type-count cfg))]
+                   (dotimes [i (aget ^ints n 0)]
+                     (let [t (aget ^ints types i)] (aset ^ints c t (int (inc (aget ^ints c t))))))
+                   c))]
     (loop [i 0]
       (when (< i (aget ^ints n 0))
         (if (<= (aget ^doubles energy i) 0.0)
-          (let [last (dec (aget ^ints n 0))]
-            (tally! world cfg (if (< (aget ^ints nbrs i) (:lonely-below cfg)) :lonely :starved)
-                    (aget ^ints types i))
-            (copy-cell! world last i)
-            (aset ^ints nbrs i (aget ^ints nbrs last))
-            (aset ^ints n 0 (int last))
-            (recur i))
+          (let [t (aget ^ints types i)]
+            (if (and counts (<= (aget ^ints counts t) floor))
+              (do (aset ^doubles energy i 0.0)
+                  (recur (inc i)))
+              (let [last (dec (aget ^ints n 0))]
+                (tally! world cfg (if (< (aget ^ints nbrs i) (:lonely-below cfg)) :lonely :starved) t)
+                (when counts (aset ^ints counts t (int (dec (aget ^ints counts t)))))
+                (copy-cell! world last i)
+                (aset ^ints nbrs i (aget ^ints nbrs last))
+                (aset ^ints n 0 (int last))
+                (recur i))))
           (recur (inc i)))))
     world))
 
@@ -528,102 +539,102 @@
   draw every cell within (:scent-sense cfg), whatever its drive."
   ([world cfg sides] (step! world cfg sides nil))
   ([world cfg sides scents]
-  (let [{:keys [dt r-max friction-half-life force-factor dish-radius wall-width wall-force
-                metabolism lonely-below lonely-cost crowd-above crowd-cost uptake food-sense
-                food-pull bite cohesion per-side]} cfg
-        k      (:k world)
-        bonus  (f64 (:sides cfg))
-        drives (f64 (:sides cfg))
-        _      (doseq [[s g] (map-indexed vector sides)]
-                 (aset ^doubles drives s (double (:drive g)))
-                 (aset ^doubles bonus s (* cohesion (- 1.0 (:drive g)))))
-        _      (compute-forces! world cfg bonus)
-        target (target-matrix cfg sides)
-        {:keys [xs ys vxs vys fxs fys energy types nbrs genes]} world
-        {fx :xs fy :ys stock :stock frad :rad} (:food world)
-        ^doubles eaten (get-in world [:tally :eaten])
-        n        (live-count world)
-        friction (Math/pow 0.5 (/ dt friction-half-life))
-        scale    (* dt r-max force-factor)
-        take     (min 1.0 (* uptake dt))
-        inner    (- dish-radius wall-width)]
-    (dotimes [i n]
-      (let [x  (aget ^doubles xs i)
-            y  (aget ^doubles ys i)
-            t  (aget ^ints types i)
-            s  (quot t per-side)
-            dr (aget drives s)
+   (let [{:keys [dt r-max friction-half-life force-factor dish-radius wall-width wall-force
+                 metabolism lonely-below lonely-cost crowd-above crowd-cost uptake food-sense
+                 food-pull bite cohesion per-side]} cfg
+         k      (:k world)
+         bonus  (f64 (:sides cfg))
+         drives (f64 (:sides cfg))
+         _      (doseq [[s g] (map-indexed vector sides)]
+                  (aset ^doubles drives s (double (:drive g)))
+                  (aset ^doubles bonus s (* cohesion (- 1.0 (:drive g)))))
+         _      (compute-forces! world cfg bonus)
+         target (target-matrix cfg sides)
+         {:keys [xs ys vxs vys fxs fys energy types nbrs genes]} world
+         {fx :xs fy :ys stock :stock frad :rad} (:food world)
+         ^doubles eaten (get-in world [:tally :eaten])
+         n        (live-count world)
+         friction (Math/pow 0.5 (/ dt friction-half-life))
+         scale    (* dt r-max force-factor)
+         take     (min 1.0 (* uptake dt))
+         inner    (- dish-radius wall-width)]
+     (dotimes [i n]
+       (let [x  (aget ^doubles xs i)
+             y  (aget ^doubles ys i)
+             t  (aget ^ints types i)
+             s  (quot t per-side)
+             dr (aget drives s)
             ;; food: pull toward sources in reach, and eat from one close by
-            [px py ate]
-            (loop [f 0 px 0.0 py 0.0 ate 0.0]
-              (if (< f (:food-sources cfg))
-                (let [dx (- (aget ^doubles fx f) x)
-                      dy (- (aget ^doubles fy f) y)
-                      d  (Math/sqrt (+ (* dx dx) (* dy dy)))
-                      [px py] (if (and (> d 1e-6) (< d food-sense))
-                                (let [p (* dr food-pull (- 1.0 (/ d food-sense)))]
-                                  [(+ px (* p (/ dx d))) (+ py (* p (/ dy d)))])
-                                [px py])
-                      want (* bite dt)
-                      got  (if (and (< d (aget ^doubles frad f)) (zero? ate))
-                             (min want (aget ^doubles stock f))
-                             0.0)]
-                  (when (pos? got)
-                    (aset ^doubles stock f (- (aget ^doubles stock f) got)))
-                  (recur (inc f) px py (+ ate got)))
-                [px py ate]))
+             [px py ate]
+             (loop [f 0 px 0.0 py 0.0 ate 0.0]
+               (if (< f (:food-sources cfg))
+                 (let [dx (- (aget ^doubles fx f) x)
+                       dy (- (aget ^doubles fy f) y)
+                       d  (Math/sqrt (+ (* dx dx) (* dy dy)))
+                       [px py] (if (and (> d 1e-6) (< d food-sense))
+                                 (let [p (* dr food-pull (- 1.0 (/ d food-sense)))]
+                                   [(+ px (* p (/ dx d))) (+ py (* p (/ dy d)))])
+                                 [px py])
+                       want (* bite dt)
+                       got  (if (and (< d (aget ^doubles frad f)) (zero? ate))
+                              (min want (aget ^doubles stock f))
+                              0.0)]
+                   (when (pos? got)
+                     (aset ^doubles stock f (- (aget ^doubles stock f) got)))
+                   (recur (inc f) px py (+ ate got)))
+                 [px py ate]))
             ;; scents the player dropped
-            [px py] (reduce (fn [[px py] [sx sy ss]]
-                              (let [dx (- sx x) dy (- sy y)
-                                    d  (Math/sqrt (+ (* dx dx) (* dy dy)))
-                                    r  (:scent-sense cfg 0.3)]
-                                (if (and (> d 1e-6) (< d r))
-                                  (let [p (* (:scent-pull cfg 1.0) ss (- 1.0 (/ d r)))]
-                                    [(+ px (* p (/ dx d))) (+ py (* p (/ dy d)))])
-                                  [px py])))
-                            [px py] scents)
+             [px py] (reduce (fn [[px py] [sx sy ss]]
+                               (let [dx (- sx x) dy (- sy y)
+                                     d  (Math/sqrt (+ (* dx dx) (* dy dy)))
+                                     r  (:scent-sense cfg 0.3)]
+                                 (if (and (> d 1e-6) (< d r))
+                                   (let [p (* (:scent-pull cfg 1.0) ss (- 1.0 (/ d r)))]
+                                     [(+ px (* p (/ dx d))) (+ py (* p (/ dy d)))])
+                                   [px py])))
+                             [px py] scents)
             ;; the dish wall pushes back toward the middle
-            dx (- x 0.5) dy (- y 0.5)
-            d  (Math/sqrt (+ (* dx dx) (* dy dy)))
-            [wx wy] (if (> d inner)
-                      (let [p (* wall-force (/ (- d inner) wall-width))]
-                        [(- (* p (/ dx d))) (- (* p (/ dy d)))])
-                      [0.0 0.0])
-            vx (+ (* friction (aget ^doubles vxs i))
-                  (* scale (+ (aget ^doubles fxs i) px wx)))
-            vy (+ (* friction (aget ^doubles vys i))
-                  (* scale (+ (aget ^doubles fys i) py wy)))
-            nx (+ x (* dt vx))
-            ny (+ y (* dt vy))
+             dx (- x 0.5) dy (- y 0.5)
+             d  (Math/sqrt (+ (* dx dx) (* dy dy)))
+             [wx wy] (if (> d inner)
+                       (let [p (* wall-force (/ (- d inner) wall-width))]
+                         [(- (* p (/ dx d))) (- (* p (/ dy d)))])
+                       [0.0 0.0])
+             vx (+ (* friction (aget ^doubles vxs i))
+                   (* scale (+ (aget ^doubles fxs i) px wx)))
+             vy (+ (* friction (aget ^doubles vys i))
+                   (* scale (+ (aget ^doubles fys i) py wy)))
+             nx (+ x (* dt vx))
+             ny (+ y (* dt vy))
             ;; never past the rim
-            ddx (- nx 0.5) ddy (- ny 0.5)
-            dd  (Math/sqrt (+ (* ddx ddx) (* ddy ddy)))
-            [nx ny] (if (> dd dish-radius)
-                      [(+ 0.5 (* dish-radius (/ ddx dd))) (+ 0.5 (* dish-radius (/ ddy dd)))]
-                      [nx ny])]
-        (aset ^doubles vxs i (double vx))
-        (aset ^doubles vys i (double vy))
-        (aset ^doubles xs i (double nx))
-        (aset ^doubles ys i (double ny))
-        (when (pos? ate) (aset eaten s (+ (aget eaten s) ate)))
-        (aset ^doubles energy i
-              (- (+ (aget ^doubles energy i) ate)
-                 (* dt metabolism)
-                 (let [nb (aget ^ints nbrs i)]
-                   (cond (< nb lonely-below) (* dt lonely-cost)
-                         (> nb crowd-above)  (* dt crowd-cost (- nb crowd-above))
-                         :else               0.0))))
+             ddx (- nx 0.5) ddy (- ny 0.5)
+             dd  (Math/sqrt (+ (* ddx ddx) (* ddy ddy)))
+             [nx ny] (if (> dd dish-radius)
+                       [(+ 0.5 (* dish-radius (/ ddx dd))) (+ 0.5 (* dish-radius (/ ddy dd)))]
+                       [nx ny])]
+         (aset ^doubles vxs i (double vx))
+         (aset ^doubles vys i (double vy))
+         (aset ^doubles xs i (double nx))
+         (aset ^doubles ys i (double ny))
+         (when (pos? ate) (aset eaten s (+ (aget eaten s) ate)))
+         (aset ^doubles energy i
+               (- (+ (aget ^doubles energy i) ate)
+                  (* dt metabolism)
+                  (let [nb (aget ^ints nbrs i)]
+                    (cond (< nb lonely-below) (* dt lonely-cost)
+                          (> nb crowd-above)  (* dt crowd-cost (- nb crowd-above))
+                          :else               0.0))))
         ;; genes follow the side's genome
-        (let [gi (* k i) row (* k t)]
-          (dotimes [c k]
-            (let [g (aget ^doubles genes (+ gi c))]
-              (aset ^doubles genes (+ gi c)
-                    (+ g (* take (- (aget ^doubles target (+ row c)) g)))))))))
-    (move-food! world cfg dt)
-    (cull! world cfg)
-    (divide! world cfg)
-    (aset ^doubles (:clock world) 0 (+ (aget ^doubles (:clock world) 0) dt))
-    world)))
+         (let [gi (* k i) row (* k t)]
+           (dotimes [c k]
+             (let [g (aget ^doubles genes (+ gi c))]
+               (aset ^doubles genes (+ gi c)
+                     (+ g (* take (- (aget ^doubles target (+ row c)) g)))))))))
+     (move-food! world cfg dt)
+     (cull! world cfg)
+     (divide! world cfg)
+     (aset ^doubles (:clock world) 0 (+ (aget ^doubles (:clock world) 0) dt))
+     world)))
 
 (defn clock [world] (aget ^doubles (:clock world) 0))
 
