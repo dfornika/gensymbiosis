@@ -56,19 +56,23 @@
            n))))
 
 (defn at-food
-  "The share of cells within reach of a food source (1.5 food radii)."
+  "The share of cells within reach of a food source (1.5 times its eating
+  reach). While a patch is planted, only the patch counts."
   [world cfg]
   (let [n (sim/live-count world)
         {:keys [xs ys]} world
-        {fx :xs fy :ys} (:food world)
-        r (* 1.5 (:food-radius cfg))]
+        {fx :xs fy :ys frad :rad} (:food world)
+        all     (range (:food-sources cfg))
+        patches (filter #(sim/patch? world cfg %) all)
+        sources (if (seq patches) patches all)]
     (if (zero? n) 0.0
         (/ (count (filter (fn [i]
                             (some (fn [f]
                                     (let [dx (- (aget ^doubles fx f) (aget ^doubles xs i))
-                                          dy (- (aget ^doubles fy f) (aget ^doubles ys i))]
+                                          dy (- (aget ^doubles fy f) (aget ^doubles ys i))
+                                          r  (* 1.5 (aget ^doubles frad f))]
                                       (< (+ (* dx dx) (* dy dy)) (* r r))))
-                                  (range (:food-sources cfg))))
+                                  sources))
                           (range n)))
            n))))
 
@@ -89,6 +93,11 @@
             (vec (repeat (sim/type-count cfg) 0))
             (range (sim/live-count world)))))
 
+(defn- off-rim
+  "The colonies that aren't running along the dish wall."
+  [cols cfg]
+  (filter #(<= (:rim %) (:spin-rim-max cfg)) cols))
+
 (defn read-dish
   "Every gauge at once, plus what the goals need."
   [world cfg]
@@ -102,7 +111,10 @@
      :clumping  (if (pos? n) (/ (reduce + (map :n cols)) n) 0.0)
      :biggest   (if (and (pos? n) (seq cols)) (/ (:n (first cols)) n) 0.0)
      :split     (count (filter #(>= (:n %) (* (:split-share cfg) n)) cols))
+     ;; only colonies away from the wall can count as spinning: running
+     ;; laps round the dish's edge isn't turning round your own middle
      :spinning  (some #(and (>= (:n %) (:spin-cells cfg))
+                            (<= (:rim %) (:spin-rim-max cfg))
                             (>= (Math/abs (double (:spin %))) (:spin-min cfg))
                             (>= (Math/abs (double (:turn %))) (:turn-speed cfg)))
                       cols)
@@ -114,21 +126,21 @@
      :order     (order occ)
      :variety   (count (distinct (map #(kind cfg %) cols)))
      :at-food   (at-food world cfg)
-     :spin      (reduce max 0.0 (map #(Math/abs (double (:spin %))) cols))
-     :turn      (reduce max 0.0 (map #(Math/abs (double (:turn %))) cols))
+     :spin      (reduce max 0.0 (map #(Math/abs (double (:spin %))) (off-rim cols cfg)))
+     :turn      (reduce max 0.0 (map #(Math/abs (double (:turn %))) (off-rim cols cfg)))
      :drift     (reduce max 0.0 (map #(Math/sqrt (+ (* (:vx %) (:vx %)) (* (:vy %) (:vy %)))) cols))}))
 
 (def goals
   "The bench's ladder: each goal is a reading held for :hold seconds, and
   reaching it unlocks :unlocks."
   [{:id :stick  :name "Stick together"
-    :short "half your cells in one clump"
-    :hint "Get at least half your cells into one colony."
-    :test (fn [r cfg] (>= (:biggest r) (:stick-share cfg)))
+    :short "pull the mist into tight clumps"
+    :hint "Pull your cells out of the mist into tight clumps, with open space between. The order gauge shows how gathered they are."
+    :test (fn [r cfg] (>= (:order r) (:stick-order cfg)))
     :hold 3 :unlocks [:cohesion :spread]}
    {:id :food   :name "Reach the food"
-    :short "nearly all your cells on the green food"
-    :hint "Get almost all your cells onto the green food. Try the drive, or tap the dish to leave a scent."
+    :short "most of your cells on the big green patch"
+    :hint "A big green patch appears near your cells. Get most of them onto it. Try the drive, or tap the dish to leave a scent."
     :test (fn [r cfg] (>= (:at-food r) (:food-share cfg)))
     :hold 3 :unlocks [:chase]}
    {:id :split  :name "Split in two"
@@ -137,8 +149,8 @@
     :test (fn [r _] (>= (:split r) 2))
     :hold 5 :unlocks [:cells]}
    {:id :spin   :name "Spin a colony"
-    :short "a colony turning round its middle"
-    :hint "Get a colony of 15 or more cells turning round its middle."
+    :short "a colony turning round its middle, off the wall"
+    :hint "Get a colony of 15 or more cells turning round its middle, away from the dish wall."
     :test (fn [r _] (boolean (:spinning r)))
     :hold 4 :unlocks []}
    {:id :travel :name "Travel as a group"

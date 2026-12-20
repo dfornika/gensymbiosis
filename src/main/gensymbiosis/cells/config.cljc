@@ -97,6 +97,9 @@
           ;; gentler than a contest, so there's time to learn
           :metabolism 0.15
           :food-sources 3
+          ;; the Reach the food goal plants one big patch near the cells:
+          ;; it stays put, shrinks as they eat and grows back steadily
+          :patch-radius 0.12 :patch-stock 600.0 :patch-regen 90.0 :patch-step 0.2
           ;; scents: tap the dish to drop one; cells within reach drift to it
           :scent-sense 0.25 :scent-pull 0.8 :scent-life 8.0 :scents-max 3
           ;; energy: small changes nearly free, big jumps cost more
@@ -124,8 +127,11 @@
           ;; the pad's two levers (the dev panel can change them)
           :pad-x [:chase] :pad-y [:cohesion]
           ;; goals
-          :stick-share 0.45 :food-share 0.85 :split-share 0.3
+          :stick-order 0.3 :food-share 0.6 :split-share 0.3
           :spin-cells 15 :spin-min 0.35 :turn-speed 0.004
+          ;; a colony with more than this share of its cells within rim-band
+          ;; of the wall doesn't count as spinning
+          :rim-band 0.07 :spin-rim-max 0.2
           :travel-share 0.25 :travel-speed 0.008}))
 
 (def bench-start

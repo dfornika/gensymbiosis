@@ -80,7 +80,7 @@
 (defn- frame
   "A moment of the timeline: the dish and everything that steers it."
   [b]
-  (assoc (select-keys b [:genome :tuned-at :next-tick :scents :goal :held :unlocked :history])
+  (assoc (select-keys b [:genome :tuned-at :next-tick :scents :goal :held :unlocked :history :patch-at])
          :t (sim/clock (:world b))
          :snap (sim/snapshot (:world b))))
 
@@ -125,6 +125,17 @@
         g (drop-while #(< (:t %) (- t 1e-9)) (:ghost b))]
     (assoc b :ghost (when (seq g) (vec g)))))
 
+(defn- goal-food!
+  "Reaching Stick together plants one big food patch near the cells for
+  Reach the food; reaching that lets the patch go back to wandering."
+  [b g t]
+  (case (:id g)
+    :stick (let [w (:world b) [x y] (sim/patch-spot w (cfg))]
+             (sim/plant-patch! w (cfg) x y)
+             (assoc b :patch-at t))
+    :food  (do (sim/release-patch! (:world b) (cfg)) (dissoc b :patch-at))
+    b))
+
 (defn- read-now
   "Gauges, goals and settling, a few times a second of dish time."
   [b]
@@ -166,7 +177,8 @@
                    :history hist :history-at (if (identical? hist (:history b)) (:history-at b 0.0) t))
       done? (-> (update :goal inc)
                 (assoc :unlocked (into unlocked (:unlocks g)))
-                (assoc :just-done [(:name g) t])))))
+                (assoc :just-done [(:name g) t])
+                (goal-food! g t)))))
 
 (defn- compare-ghost
   "When the old run has a frame for this very moment, measure how far the
@@ -292,7 +304,7 @@
           (aset ys c (+ (aget ys c) (* e (- (* 2 (js/Math.random)) 1)))))))
     (reset! !bench (-> b
                        ;; goals and the count graph go back in time too
-                       (merge (select-keys f [:genome :tuned-at :next-tick :scents :goal :held :unlocked :history]))
+                       (merge (select-keys f [:genome :tuned-at :next-tick :scents :goal :held :unlocked :history :patch-at]))
                        (assoc :mode :live
                               :frames (subvec fs 0 (inc i))
                               :ghost (vec (subvec fs (inc i)))
@@ -349,7 +361,8 @@
         (cells/draw-world! canvas (:snap f) (cfg) {:scents (live-scents (:scents f) (:t f)) :clear? true}))
       (cells/draw-world! canvas (:world b) (cfg)
                          {:scents (live-scents (:scents b) (clock))
-                          :ghost (:snap (first (:ghost b)))}))))
+                          :ghost (:snap (first (:ghost b)))
+                          :pulse (when-let [p (:patch-at b)] (- (clock) p))}))))
 
 (defn- controls
   "The parts of the bench that buttons and boxes show, so a press shows at
@@ -781,7 +794,7 @@
 (def goal-gauges
   "For each goal, the reading it's judged on: [label value-fn target-fn
   format]. Shown first, highlighted, in the row under the dish."
-  {:stick  ["biggest" :biggest #(:stick-share %) pct]
+  {:stick  ["order" :order #(:stick-order %) #(fmt % 2)]
    :food   ["on food" :at-food #(:food-share %) pct]
    :split  ["big colonies" :split (constantly 2) str]
    :spin   ["turning" :turn #(:turn-speed %) #(fmt (* 100 %) 1)]
@@ -806,7 +819,8 @@
            ($ :span {:class (str "bench-mini-g goal" (when (and (number? v) (>= v t)) " met"))
                      :title (str (:name g) ": needs " (gf t))}
               gl " " ($ :b (if (number? v) (gf v) "…")) ($ :span {:class "muted"} "/" (gf t)) (arrow gk))))
-       (for [[k label f] [[:colonies "colonies" str] [:speed "speed" #(fmt (* 100 %) 1)] [:order "order" #(fmt % 2)]]]
+       (for [[k label f] [[:colonies "colonies" str] [:speed "speed" #(fmt (* 100 %) 1)] [:order "order" #(fmt % 2)]]
+             :when (not= k gk)]
          ($ :span {:key (name k) :class "bench-mini-g"}
             label " " ($ :b (let [v (get r k)] (if (some? v) (f v) "…"))) (arrow k))))))
 
