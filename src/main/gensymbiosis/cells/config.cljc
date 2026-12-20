@@ -37,7 +37,7 @@
    ;; about 1/uptake seconds for a new setting to take hold
    :uptake             0.25
    ;; a same-side pull added when the drive dial is at "stay together"
-   :cohesion           0.2 
+   :cohesion           0.2
 
    ;; food: a few sources that wander, rise and fall
    :food-sources       4
@@ -96,11 +96,15 @@
          {:sides 1 :start-per-side 300 :side-cap 420 :start-spread 0.36
           ;; gentler than a contest, so there's time to learn
           ;; die-off: a little slower than round 5 (0.15 and 0.9)
-          :metabolism 0.12 :lonely-cost 0.6
+          ;; round 7: food grows back faster and cells burn a little less,
+          ;; and no type can starve below type-floor cells (its last ones
+          ;; rest, with nothing in reserve, until they find food)
+          :metabolism 0.1 :lonely-cost 0.6
+          :food-regen 70.0 :type-floor 20
           :food-sources 3
           ;; the Reach the food goal plants one big patch near the cells:
           ;; it stays put, shrinks as they eat and grows back steadily
-          :patch-radius 0.12 :patch-stock 600.0 :patch-regen 90.0 :patch-step 0.2
+          :patch-radius 0.12 :patch-stock 600.0 :patch-regen 200.0 :patch-step 0.2
           ;; scents: tap the dish to drop one; cells within reach drift to it.
           ;; You hold scent-charges drops; each comes back scent-recharge
           ;; seconds after you use it

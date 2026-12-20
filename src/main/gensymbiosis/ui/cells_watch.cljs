@@ -286,6 +286,7 @@
                     (if-let [g (:goal v)]
                       ($ :div {:class "watch-goal"}
                          ($ :div ($ :b (:name g)) " — " (:short g))
+                         (when-let [n (:not_yet g)] ($ :div {:class "watch-not-yet"} n))
                          ($ :div {:class "watch-held"}
                             ($ :span {:style {:width (str (* 100 (min 1 (/ (:held g) (max 0.1 (:hold g))))) "%")}})))
                       ($ :div {:class "watch-goal"} ($ :b "Every goal is done.")))

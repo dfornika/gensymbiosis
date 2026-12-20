@@ -4,6 +4,7 @@
   (:require [clojure.test :refer [deftest is testing]]
             [gensymbiosis.cells.bench :as rules]
             [gensymbiosis.cells.config :as config]
+            [gensymbiosis.cells.gauges :as gauges]
             [gensymbiosis.cells.sim :as sim]))
 
 (def cfg config/bench)
@@ -62,3 +63,30 @@
       (is (< (Math/abs (- t (rules/clock b3))) 1e-6))
       (is (sim/same-state? (:world b3) after) "the change is replayed at its moment, so the rerun lands in the same place")
       (is (= (:genome b1) (:genome b3))))))
+
+(deftest no-type-starves-below-the-floor
+  (let [hungry (assoc cfg :metabolism 40.0)
+        b      (reduce (fn [b _] (rules/advance hungry b)) (rules/fresh hungry 5) (range 100))
+        counts (gauges/type-counts (:world b) hungry)]
+    (is (= [20 20 20] counts) "every type keeps its last cells, resting")
+    (is (= :live (:mode b)) "so the run goes on")
+    (testing "without a floor they all starve"
+      (let [b (reduce (fn [b _] (rules/advance (dissoc hungry :type-floor) b))
+                      (rules/fresh (dissoc hungry :type-floor) 5) (range 100))]
+        (is (zero? (sim/live-count (:world b))))))))
+
+(deftest goals-say-what-they-still-need
+  (let [b (run (rules/fresh cfg 4) 1)
+        r (:reading b)]
+    (testing "a goal not yet met says why, in words"
+      (doseq [g gauges/goals]
+        (let [n (gauges/not-yet g r cfg)]
+          (when-not ((:test g) r cfg)
+            (is (string? n) (str (:name g) " has a hint"))
+            (is (< 20 (count n) 200))))))
+    (testing "a met goal says nothing"
+      (is (nil? (gauges/not-yet (first gauges/goals) (assoc r :order 0.9) cfg))))
+    (testing "a whirl too small to count is named as such"
+      (let [r' (assoc r :cols [{:n 9 :spin 0.8 :turn 0.01 :rim 0.0 :speed 0.0}
+                               {:n 120 :spin 0.1 :turn 0.001 :rim 0.0 :speed 0.0}])]
+        (is (re-find #"9-cell colony is whirling" (gauges/not-yet (nth gauges/goals 3) r' cfg)))))))

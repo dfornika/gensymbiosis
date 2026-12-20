@@ -107,6 +107,7 @@
                :held_seconds (r2 (:held b)) :hold_seconds (* (:hold g) (:goal-hold-scale c))
                :judged_on label :target (r3 (target c))}
         r (assoc :now (let [v (get r k)] (if (number? v) (r3 v) v)))
+        (gauges/not-yet g r c) (assoc :not_yet (gauges/not-yet g r c))
         (= :spin (:id g)) (assoc :also "a colony of 15+ cells, turning at least 0.004 dish widths a second, with under 20% of it on the wall")
         (= :travel (:id g)) (assoc :also "the moving colony must hold a quarter of your cells")))))
 
@@ -308,7 +309,8 @@
     {:time (r2 (rules/clock b))
      :mode (name (:mode b))
      :goal (when g {:name (:name g) :short (:short g)
-                    :held (r2 (:held b)) :hold (* (:hold g) (:goal-hold-scale c))})
+                    :held (r2 (:held b)) :hold (* (:hold g) (:goal-hold-scale c))
+                    :not_yet (gauges/not-yet g (:reading b) c)})
      :goals_done (min (:goal b) (count gauges/goals))
      :goals (mapv :name gauges/goals)
      :energy (r2 (:store b))
