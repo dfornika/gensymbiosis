@@ -272,14 +272,38 @@
 
 (defn- r4 [x] (/ (Math/round (* 10000.0 (double x))) 10000.0))
 
-(defn view-of
-  "What a watcher needs to draw bench `b` and follow it."
+(def frames-kept "Frames of each dish kept for watchers to play back (about 8 s of dish time)." 200)
+
+(def ^:private scale "Positions in a frame are whole numbers: 0..1 times this." 10000.0)
+
+(defn- packed [^doubles a n] (mapv #(Math/round (* scale (aget a %))) (range n)))
+
+(defn frame-of
+  "Dish `b` at this moment, as a watcher's page draws it: where the cells
+  and food are (positions as whole numbers out of 10000), the scents, and
+  how old the food patch is. Small enough to send many a second."
   [b]
   (let [c (cfg)
         w (:world b)
         n (sim/live-count w)
         {:keys [xs ys types]} w
         food (:food w)
+        m (:food-sources c)]
+    {:t     (r4 (rules/clock b))
+     :n     n
+     :xs    (packed xs n)
+     :ys    (packed ys n)
+     :types (mapv #(aget ^ints types %) (range n))
+     :food  {:xs (packed (:xs food) m) :ys (packed (:ys food) m)
+             :stock (mapv #(r2 (aget ^doubles (:stock food) %)) (range m))
+             :rad (mapv #(r4 (aget ^doubles (:rad food) %)) (range m))}
+     :scents (mapv (fn [[x y st]] [(r4 x) (r4 y) (r2 st)]) (rules/live-scents c (:scents b) (rules/clock b)))
+     :patch_age (when-let [p (:patch-at b)] (r2 (- (rules/clock b) p)))}))
+
+(defn view-of
+  "What a watcher reads beside the dish: its clock, goal and counts."
+  [b]
+  (let [c (cfg)
         g (get gauges/goals (:goal b))]
     {:time (r2 (rules/clock b))
      :mode (name (:mode b))
@@ -289,25 +313,45 @@
      :goals (mapv :name gauges/goals)
      :energy (r2 (:store b))
      :per_type (:per-type (:reading b))
-     :n n
-     :xs (mapv #(r4 (aget ^doubles xs %)) (range n))
-     :ys (mapv #(r4 (aget ^doubles ys %)) (range n))
-     :types (mapv #(aget ^ints types %) (range n))
-     :food (into {} (for [k [:xs :ys :stock :rad]]
-                      [k (mapv #(r4 (aget ^doubles (get food k) %)) (range (:food-sources c)))]))
-     :scents (mapv (fn [[x y st]] [(r4 x) (r4 y) (r2 st)]) (rules/live-scents c (:scents b) (rules/clock b)))
-     :patch_age (when-let [p (:patch-at b)] (r2 (- (rules/clock b) p)))}))
+     :n (sim/live-count (:world b))}))
+
+(defn- add-frame
+  "Dish entry `e` with frame `f` added as number `sq`: it takes the place
+  of the last one if that is from the same moment (a move between runs).
+  :trimmed is the newest number dropped off the front for room, so a
+  watcher who has seen up to it has missed nothing."
+  [e f sq]
+  (let [fs (or (:frames e) [])
+        fs (if (and (seq fs) (= (:t (peek fs)) (:t f))) (pop fs) fs)
+        fs (conj fs (assoc f :seq sq))
+        over (- (count fs) frames-kept)]
+    (if (pos? over)
+      (assoc e :frames (into [] (drop over) fs) :trimmed (:seq (nth fs (dec over))))
+      (assoc e :frames fs))))
 
 (defn- publish! [id b]
   (when id
-    (let [v (view-of b)]
-      (swap! views #(if (contains? % id) (update % id assoc :view v :updated (System/currentTimeMillis)) %)))))
+    (let [v (view-of b)
+          f (frame-of b)]
+      (swap! views #(if (contains? % id)
+                      (update % id (fn [e] (let [sq (inc (:seq e 0))]
+                                             (-> (add-frame e f sq)
+                                                 (assoc :view v :seq sq :updated (System/currentTimeMillis))))))
+                      %)))))
 
-(defn- log! [id kind text t]
-  (when (and id text)
-    (swap! views #(if (contains? % id)
-                    (update-in % [id :log] (fn [l] (vec (take-last log-size (conj (or l []) {:kind kind :text text :time (r2 t) :at (System/currentTimeMillis)})))))
-                    %))))
+(defn- log!
+  "Note a line in dish `id`'s log at dish time `t`; `spot`, an [x y] the
+  move was made at, if it was made somewhere."
+  ([id kind text t] (log! id kind text t nil))
+  ([id kind text t spot]
+   (when (and id text)
+     (swap! views #(if (contains? % id)
+                     (update-in % [id :log]
+                                (fn [l] (vec (take-last log-size
+                                                        (conj (or l [])
+                                                              (cond-> {:kind kind :text text :time (r4 t) :at (System/currentTimeMillis)}
+                                                                spot (assoc :x (r4 (first spot)) :y (r4 (second spot)))))))))
+                     %)))))
 
 (defn- watchers [id now]
   (count (filter #(< (- now %) watch-window-ms) (vals (get-in @views [id :viewers])))))
@@ -326,14 +370,20 @@
          vec)))
 
 (defn dish-view
-  "Dish `id`'s view and log for `viewer`, who now counts as watching it;
-  nil if there's no such dish."
-  [id viewer]
-  (let [now (System/currentTimeMillis)
-        e   (get (swap! views #(if (contains? % id) (assoc-in % [id :viewers viewer] now) %)) id)]
-    (when e
-      (assoc (:view e) :id id :player (:player e) :log (:log e) :watchers (watchers id now)
-             :active_seconds_ago (quot (- now (:updated e)) 1000)))))
+  "Dish `id` for `viewer`, who now counts as watching it: its clock, goal,
+  counts and log, and the frames after number `after` (just the latest
+  frame without it, or if those are gone). nil if there's no such dish."
+  ([id viewer] (dish-view id viewer nil))
+  ([id viewer after]
+   (let [now (System/currentTimeMillis)
+         e   (get (swap! views #(if (contains? % id) (assoc-in % [id :viewers viewer] now) %)) id)]
+     (when e
+       (let [fs     (:frames e)
+             fresh  (when (and after (seq fs) (>= after (:trimmed e 0)))
+                      (filterv #(> (:seq %) after) fs))]
+         (assoc (:view e) :id id :player (:player e) :log (:log e) :watchers (watchers id now)
+                :active_seconds_ago (quot (- now (:updated e)) 1000)
+                :frames (or fresh (if (seq fs) [(peek fs)] []))))))))
 
 (defn- prune!
   "Forget idle dishes, and the oldest ones past `max-dishes`."
@@ -362,7 +412,9 @@
 
 (defn- fail [msg] {:data {:error msg} :error? true})
 
-(def publish-every "Frames between views a run publishes for watchers." 5)
+(def publish-every "Steps between the frames a run keeps while someone watches (2: 25 a second of dish time)." 2)
+
+(def unwatched-every "Steps between the frames a run keeps while nobody watches." 10)
 
 (defn- run
   "Run bench `b` for `secs` of dish time (stopping early when a goal is
@@ -378,7 +430,7 @@
         t0    (rules/clock b)
         ms0   (System/currentTimeMillis)]
     (loop [b b i 0 events [] trace [] next-note (inc (Math/floor t0))]
-      (when (zero? (mod i publish-every))
+      (when (zero? (mod i (if pace? publish-every unwatched-every)))
         (publish! id b)
         (when pace?
           (let [ahead (- (* 1000.0 (- (rules/clock b) t0)) (- (System/currentTimeMillis) ms0))]
@@ -415,12 +467,12 @@
   (let [d  (dish (player-key ctx) (player-name ctx))
         id (:id @d)]
     (locking d
-      (let [{:keys [bench data error note]} (binding [*id* id] (f (:bench @d)))]
+      (let [{:keys [bench data error note spot]} (binding [*id* id] (f (:bench @d)))]
         (vswap! d assoc :used (System/currentTimeMillis))
         (if error
           (fail error)
           (do (vreset! d (assoc @d :bench bench))
-              (log! id "move" note (rules/clock bench))
+              (log! id "move" note (rules/clock bench) spot)
               (publish! id bench)
               (cond-> {:data (merge data {:dish (assoc (state bench) :watchers (watchers id (System/currentTimeMillis)))})}
                 picture? (assoc :image (picture bench)))))))))
@@ -632,7 +684,7 @@
             (fn [b] (cond
                       (not= :live (:mode b)) {:error "the dish isn't running: rewind or start a new dish"}
                       (zero? (rules/scents-ready c b)) {:error "no scent drop ready: each comes back 2 seconds after you use it, so run the dish a little"}
-                      :else {:bench (rules/scent c b pt) :data {:scent (mapv r3 pt)}
+                      :else {:bench (rules/scent c b pt) :data {:scent (mapv r3 pt)} :spot pt
                              :note (str "drops a scent at (" (r2 (first pt)) ", " (r2 (second pt)) ")")}))))
         (fail "x and y are needed, 0..1"))
 
@@ -650,8 +702,8 @@
               (let [before (sim/live-count (:world b))
                     b'     (rules/use-tool c (assoc b :tool [tool ty]) pt)]
                 (cond
-                  b' {:bench b' :data (cond-> {:type (inc ty) :at (mapv r3 pt)}
-                                        (= tool :add) (assoc :added (- (sim/live-count (:world b')) before)))
+                  b' {:bench b' :spot pt :data (cond-> {:type (inc ty) :at (mapv r3 pt)}
+                                                 (= tool :add) (assoc :added (- (sim/live-count (:world b')) before)))
                       :note (str (if (= tool :add) "adds cells of type " "turns cells into type ") (inc ty)
                                  " at (" (r2 (first pt)) ", " (r2 (second pt)) ")")}
                   (not= :live (:mode b)) {:error "the dish isn't running: rewind or start a new dish"}

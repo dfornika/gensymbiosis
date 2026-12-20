@@ -81,8 +81,11 @@
     (testing "the dish is listed under the player's first name"
       (is (some? id)))
     (testing "its view has the cells to draw"
-      (let [v (tools/dish-view id "viewer-1")]
-        (is (= (:n v) (count (:xs v)) (count (:ys v)) (count (:types v))))
+      (let [v (tools/dish-view id "viewer-1")
+            f (first (:frames v))]
+        (is (= 1 (count (:frames v))) "a first look gets the latest frame")
+        (is (= (:n v) (:n f) (count (:xs f)) (count (:ys f)) (count (:types f))))
+        (is (every? #(and (integer? %) (<= 0 % 10000)) (:xs f)) "positions are whole numbers out of 10000")
         (is (= "Stick together" (get-in v [:goal :name])))
         (is (= 1 (:watchers v)) "looking counts as watching")))
     (testing "moves and words go in the log"
@@ -92,12 +95,20 @@
       (let [log (:log (tools/dish-view id "viewer-1"))]
         (is (= ["say" "move"] (map :kind (take-last 2 log))))
         (is (= "Pulling the rows up." (:text (first (filter #(= "say" (:kind %)) log)))))))
-    (testing "while someone watches, runs go at real time"
-      (tools/dish-view id "viewer-1")
-      (let [t0 (System/nanoTime)
-            r  (call c "cells_run" {:seconds 1 :picture false})]
+    (testing "a move made somewhere is logged with its spot"
+      (call c "cells_scent" {:x 0.4 :y 0.6 :picture false})
+      (let [e (last (:log (tools/dish-view id "viewer-1")))]
+        (is (= [0.4 0.6] [(:x e) (:y e)]))))
+    (testing "while someone watches, runs go at real time, and keep every other frame"
+      (let [sq (:seq (last (:frames (tools/dish-view id "viewer-1"))))
+            t0 (System/nanoTime)
+            r  (call c "cells_run" {:seconds 1 :picture false})
+            fs (:frames (tools/dish-view id "viewer-1" sq))]
         (is (false? (:isError r)))
         (is (= 1 (get-in (data r) [:dish :watchers])))
-        (is (>= (/ (- (System/nanoTime) t0) 1e9) 0.9))))
+        (is (>= (/ (- (System/nanoTime) t0) 1e9) 0.9))
+        (is (<= 24 (count fs) 27) "frames 0.04 s apart, after the one already seen")
+        (is (apply < (map :seq fs)))
+        (is (apply <= (map :t fs)))))
     (testing "an unknown dish is nil"
       (is (nil? (tools/dish-view "nope" "viewer-1"))))))

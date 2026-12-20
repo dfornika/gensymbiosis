@@ -18,9 +18,12 @@
     {:get {:summary "The cells dishes agents are playing on the server, most recently active first"
            :handler (fn [_] {:status 200 :body {:dishes (tools/dishes-list)}})}}]
    ["/api/cells/dishes/:id"
-    {:get {:summary "One dish as it is now: its cells, food, scents, goal, and the log of the agent's moves and words"
-           :parameters {:path [:map [:id :string]]}
+    {:get {:summary (str "One dish: its clock, goal, counts and the log of the agent's moves and words, with the "
+                         "frames (where its cells, food and scents were) after number `after`, or the latest frame")
+           :parameters {:path [:map [:id :string]]
+                        :query [:map [:after {:optional true} :int]]}
            :handler (fn [request]
-                      (if-let [v (tools/dish-view (get-in request [:parameters :path :id]) (viewer request))]
+                      (if-let [v (tools/dish-view (get-in request [:parameters :path :id]) (viewer request)
+                                                  (get-in request [:parameters :query :after]))]
                         {:status 200 :headers {"Cache-Control" "no-store"} :body v}
                         {:status 404 :body {:error "no such dish (it may have been idle for an hour)"}}))}}]])
