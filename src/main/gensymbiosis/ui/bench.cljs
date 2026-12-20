@@ -84,12 +84,25 @@
          :t (sim/clock (:world b))
          :snap (sim/snapshot (:world b))))
 
-(defn- apply-input [b {:keys [genome scent t]}]
+(defn- add-now [b [x y ty]]
+  (let [c (cfg)]
+    (sim/add-cells! (:world b) c [(:genome b)] ty x y (:add-count c) (:add-reach c))
+    b))
+
+(defn- turn-now [b [x y ty]]
+  (let [c (cfg)]
+    (sim/transmute! (:world b) c [(:genome b)] ty x y (:turn-count c) (:turn-reach c))
+    b))
+
+(defn- apply-input [b {:keys [genome scent add turn t]}]
   (cond-> b
     genome (assoc :genome genome :tuned-at t)
     scent  (update :scents #(->> (conj % {:x (first scent) :y (second scent) :t t})
                                  (take-last (:scents-max (cfg)))
-                                 vec))))
+                                 vec))
+    ;; add and transmute change the dish itself, so they replay too
+    add    (add-now add)
+    turn   (turn-now turn)))
 
 (defn- step-once
   "One step of the dish, with drift and replayed changes. Deterministic:
@@ -258,10 +271,49 @@
                          (update :store #(min (:store-max (cfg)) (+ % cost)))
                          (assoc :undo nil))))))
 
+(defn scents-ready
+  "How many scent drops you can make right now: (:scent-charges cfg), less
+  each one dropped in the last (:scent-recharge cfg) seconds of dish time."
+  [b]
+  (let [now (clock) c (cfg)]
+    (max 0 (- (:scent-charges c)
+              (count (filter #(and (> % (- now (:scent-recharge c))) (<= % now)) (:scent-uses b)))))))
+
 (defn scent! [[x y]]
   (let [b (bench)]
-    (when (= :live (:mode b))
-      (reset! !bench (note-change b {:scent [x y]})))))
+    (when (and (= :live (:mode b)) (pos? (scents-ready b)))
+      (reset! !bench (-> b
+                         (note-change {:scent [x y]})
+                         (update :scent-uses #(conj (filterv (fn [u] (> u (- (clock) 30))) (or % [])) (clock))))))))
+
+(defn tool-left
+  "How many uses of :add or :turn this dish has left."
+  [b tool]
+  (- (get (cfg) (if (= tool :add) :add-uses :turn-uses)) (get-in b [:tools-used tool] 0)))
+
+(defn arm-tool!
+  "Pick a tool for the next tap on the dish: [:add t] or [:turn t], or nil
+  to go back to scent."
+  [tool]
+  (swap! !bench assoc :tool tool))
+
+(defn use-tool!
+  "Tap with add or transmute armed: pay, use one up, and go back to scent."
+  [[x y]]
+  (let [b (bench)
+        [tool ty] (:tool b)
+        cost (get (cfg) (if (= tool :add) :add-cost :turn-cost))]
+    (when (and (= :live (:mode b)) (pos? (tool-left b tool)) (>= (:store b) cost))
+      (reset! !bench (-> b
+                         (note-change {tool [x y ty]})
+                         (update :store - cost)
+                         (update-in [:tools-used tool] (fnil inc 0))
+                         (assoc :tool nil))))))
+
+(defn tap!
+  "A tap on the dish: scent, unless add or transmute is armed."
+  [pt]
+  (if (:tool (bench)) (use-tool! pt) (scent! pt)))
 
 (defn rewind!
   "Pause and start scrubbing, at the latest frame (or, with `:oldest`, the
@@ -329,6 +381,7 @@
               :unlocked (sort (map name (:unlocked b))) :store (:store b)
               :frames (count (:frames b)) :ghost (count (:ghost b)) :divergence (:divergence b)
               :mode (name (:mode b)) :fps (:fps @!fps)
+              :scents (count (:scents b)) :scents-ready (scents-ready b) :tools-used (:tools-used b)
               :reading (dissoc r :occ)})))
 
 ;; ---------------------------------------------------------------------------
@@ -368,7 +421,7 @@
   "The parts of the bench that buttons and boxes show, so a press shows at
   once instead of at the next refresh."
   [b]
-  (select-keys b [:mode :noise? :scrub :goal :unlocked :undo]))
+  (select-keys b [:mode :noise? :scrub :goal :unlocked :undo :tool :tools-used :scent-uses]))
 
 (defn use-bench
   "The bench, re-read a few times a second, and at once when a control
@@ -482,6 +535,49 @@
          (when (:ghost b)
            ($ :div {:class "ov ov-ghost" :data-testid "bench-divergence"}
               "ghost · " (pct (:divergence b)) " apart"))))))
+
+(defui tools-overlay
+  "Bottom right of the dish: the scent drops you have ready, and the add
+  and transmute tools with their uses left. Pick a tool, then a colour,
+  then tap the dish."
+  [{:keys [b]}]
+  (let [[picking set-picking!] (uix/use-state nil)
+        [_ set-tick!] (uix/use-state 0)
+        ready  (scents-ready b)
+        c      (cfg)
+        [armed ty] (:tool b)]
+    ;; redraw while charges come back
+    (uix/use-effect
+     (fn [] (let [id (js/setInterval #(set-tick! inc) 250)] #(js/clearInterval id)))
+     [])
+    (when (= :live (:mode b))
+      ($ :div {:class "ov ov-tools" :data-testid "bench-tools"}
+         ($ :span {:class "ov-charges" :data-testid "bench-scent-charges"
+                   :title "Scent drops ready; each comes back a couple of seconds after you use it"}
+            (for [i (range (:scent-charges c))]
+              ($ :span {:key i :class (str "ov-charge" (when (< i ready) " ready"))})))
+         (for [[tool label cost-k what] [[:add "+" :add-cost "Add cells"] [:turn "⇄" :turn-cost "Transmute cells"]]]
+           (let [left (tool-left b tool)
+                 ok?  (and (pos? left) (>= (:store b) (get c cost-k)))]
+             ($ :span {:key (name tool) :class "ov-tool-wrap"}
+                ($ :button {:class (str "ov-tool" (when (= armed tool) " armed"))
+                            :data-testid (str "bench-tool-" (name tool))
+                            :disabled (and (not ok?) (not= armed tool))
+                            :title (str what ": " left " left, ⚡" (get c cost-k) " each")
+                            :on-click #(if (= armed tool)
+                                         (do (arm-tool! nil) (set-picking! nil))
+                                         (set-picking! (when-not (= picking tool) tool)))}
+                   label ($ :small left))
+                (when (= picking tool)
+                  ($ :span {:class "ov-colours"}
+                     (for [t (range 3)]
+                       ($ :button {:key t :class "ov-colour" :data-testid (str "bench-tool-" (name tool) "-" t)
+                                   :aria-label (str what " " t)
+                                   :on-click #(do (arm-tool! [tool t]) (set-picking! nil))}
+                          (dot t))))))))
+         (when armed
+           ($ :span {:class "ov-armed" :data-testid "bench-tool-armed"}
+              "tap to " (if (= armed :add) "add " "turn into ") (dot ty)))))))
 
 ;; --- controls ----------------------------------------------------------------
 
@@ -686,6 +782,16 @@
        (num :food-regen "Food per second" 0 120 5)
        (num :drift-max "Drift when untended" 0 0.1 0.002)
        (num :goal-hold-scale "Goal hold (× seconds)" 0.25 3 0.25)
+       (num :scent-charges "Scent drops at once" 1 10 1)
+       (num :scent-recharge "Scent recharge (s)" 0.5 10 0.5)
+       (num :add-uses "Add uses per dish" 0 20 1)
+       (num :add-cost "Add cost ⚡" 0 50 1)
+       (num :add-count "Cells per add" 1 30 1)
+       (num :turn-uses "Transmute uses per dish" 0 20 1)
+       (num :turn-cost "Transmute cost ⚡" 0 50 1)
+       (num :turn-count "Cells per transmute" 1 30 1)
+       (num :metabolism "Burn per second (die-off)" 0 0.5 0.01)
+       (num :lonely-cost "Extra burn when alone" 0 2 0.05)
        (pick :pad-x "Pad left–right:")
        (pick :pad-y "Pad up–down:")
        ($ :div {:class "bench-row"}
@@ -715,7 +821,8 @@
                                     :value (read-any g lever) :store store
                                     :testid (str "lever-" (name (first lever)) (when (second lever) (str "-" (second lever))))}))
         parts    (cond-> [[:row "Rows"] [:col "Columns"] [:self "Self"]]
-                   (contains? unlocked :cells) (conj [:cell "Squares"]))]
+                   ;; one slider per square was too much for players
+                   (and (dev?) (contains? unlocked :cells)) (conj [:cell "Squares"]))]
     ($ :section {:class "bench-strip" :data-testid "bench-levers"}
        ($ :div {:class "bench-strip-head"}
           (let [i (:goal b) gl (get gauges/goals i)]
@@ -730,12 +837,19 @@
                             ($ :span {:style {:width (str (* 100 (min 1 (/ (:held b) (* (:hold gl) (:goal-hold-scale (cfg)))))) "%")}})))))
           ($ :span {:class "bench-energy" :data-testid "bench-energy" :title "Energy for changes; refills over time"}
              "⚡" ($ :b (js/Math.floor store)))
-          (when-let [{:keys [t cost]} (:undo b)]
-            (when (<= (- (clock) t) (:refund-window (cfg)))
-              ($ :button {:class "quiet bench-undo" :data-testid "bench-undo" :on-click undo!}
-                 "Undo +" (fmt cost 1)))))
+          ;; Undo always takes its space, hidden when there's nothing to
+          ;; undo, so nothing else moves when it appears
+          (let [{:keys [t cost]} (:undo b)
+                live? (and t (<= (- (clock) t) (:refund-window (cfg))))]
+            ($ :button {:class (str "quiet bench-undo" (when-not live? " idle"))
+                        :data-testid (if live? "bench-undo" "bench-undo-idle")
+                        :disabled (not live?) :aria-hidden (not live?) :tab-index (if live? 0 -1)
+                        :on-click undo!}
+               "Undo +" (fmt (if live? cost 0) 1))))
        (if-let [[d t] (and (:just-done b) (< (- (clock) (second (:just-done b))) 8) (:just-done b))]
-         ($ :p {:class "bench-done" :data-testid "bench-done"} "✓ " d " done. New controls unlocked.")
+         ($ :p {:class "bench-done" :data-testid "bench-done"} "✓ " d " done."
+            (when (some #(not= :cells %) (:unlocks (first (filter (fn [g] (= d (:name g))) gauges/goals))))
+              " New controls unlocked."))
          ($ :p {:class "bench-goal-short" :data-testid "bench-goal-short"}
             (if-let [gl (get gauges/goals (:goal b))] (:short gl) "Next round: more ways to steer.")))
        (when goals?
@@ -864,11 +978,12 @@
     ($ :main {:ref ref :class "bench-view" :data-testid "bench-view"}
        ($ :div {:class "bench-center"}
           ($ :div {:class "bench-dish"}
-             ($ cells/dish-canvas {:on-frame on-frame :on-tap scent!})
+             ($ cells/dish-canvas {:on-frame on-frame :on-tap tap!})
              ($ count-overlay {:b b})
              ($ matrix-overlay {:b b})
              ($ warn-overlay {:b b})
-             ($ rewind-overlay {:b b}))
+             ($ rewind-overlay {:b b})
+             ($ tools-overlay {:b b}))
           ($ mini-gauges {:b b}))
        ($ control-strip {:b b})
        ($ :aside {:class "bench-side" :data-testid "bench-side"}
