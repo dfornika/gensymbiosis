@@ -415,6 +415,53 @@
         (aset ^ints counts s (int (inc (aget ^ints counts s))))))
     (vec counts)))
 
+(defn add-cells!
+  "Drop up to `m` new cells of type `t` around x, y (within `r`), each with
+  the starting energy and genes from `sides`. Stops at the side's cap.
+  Returns how many were added."
+  [world cfg sides t x y m r]
+  (let [{:keys [k xs ys vxs vys energy types genes n]} world
+        target (target-matrix cfg sides)
+        s      (side-of cfg t)
+        room   (- (:side-cap cfg) (nth (side-counts world cfg) s))
+        m      (max 0 (min m room (- (:cap world) (aget ^ints n 0))))]
+    (dotimes [_ m]
+      (let [j     (aget ^ints n 0)
+            [px py] (in-dish world cfg x y r)]
+        (aset ^doubles xs j (double px))
+        (aset ^doubles ys j (double py))
+        (aset ^doubles vxs j 0.0)
+        (aset ^doubles vys j 0.0)
+        (aset ^doubles energy j (double (:start-energy cfg)))
+        (aset ^ints types j (int t))
+        (dotimes [c k]
+          (aset ^doubles genes (+ (* k j) c) (aget ^doubles target (+ (* k t) c))))
+        (aset ^ints n 0 (int (inc j)))))
+    m))
+
+(defn transmute!
+  "Turn up to `m` cells within `r` of x, y, nearest first, into type `t`
+  (same side only), with that type's genes from `sides`. Returns how many
+  changed."
+  [world cfg sides t x y m r]
+  (let [{:keys [k xs ys types genes]} world
+        target (target-matrix cfg sides)
+        s      (side-of cfg t)
+        near   (->> (range (live-count world))
+                    (keep (fn [i]
+                            (let [dx (- (aget ^doubles xs i) x) dy (- (aget ^doubles ys i) y)
+                                  d2 (+ (* dx dx) (* dy dy))
+                                  ti (aget ^ints types i)]
+                              (when (and (< d2 (* r r)) (not= ti t) (= s (side-of cfg ti)))
+                                [d2 i]))))
+                    (sort-by first)
+                    (take m))]
+    (doseq [[_ i] near]
+      (aset ^ints types i (int t))
+      (dotimes [c k]
+        (aset ^doubles genes (+ (* k i) c) (aget ^doubles target (+ (* k t) c)))))
+    (count near)))
+
 (defn- tally! [world cfg key t]
   (let [^doubles a (get-in world [:tally key])
         s (side-of cfg t)]

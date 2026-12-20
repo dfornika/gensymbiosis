@@ -95,13 +95,22 @@
   (merge config
          {:sides 1 :start-per-side 300 :side-cap 420 :start-spread 0.36
           ;; gentler than a contest, so there's time to learn
-          :metabolism 0.15
+          ;; die-off: a little slower than round 5 (0.15 and 0.9)
+          :metabolism 0.12 :lonely-cost 0.6
           :food-sources 3
           ;; the Reach the food goal plants one big patch near the cells:
           ;; it stays put, shrinks as they eat and grows back steadily
           :patch-radius 0.12 :patch-stock 600.0 :patch-regen 90.0 :patch-step 0.2
-          ;; scents: tap the dish to drop one; cells within reach drift to it
+          ;; scents: tap the dish to drop one; cells within reach drift to it.
+          ;; You hold scent-charges drops; each comes back scent-recharge
+          ;; seconds after you use it
           :scent-sense 0.25 :scent-pull 0.8 :scent-life 8.0 :scents-max 3
+          :scent-charges 3 :scent-recharge 2.0
+          ;; add drops add-count cells of one colour where you tap; transmute
+          ;; turns up to turn-count cells within turn-reach into one colour.
+          ;; Each has so many uses per dish and costs energy
+          :add-uses 5 :add-cost 15.0 :add-count 8 :add-reach 0.04
+          :turn-uses 5 :turn-cost 10.0 :turn-count 8 :turn-reach 0.08
           ;; energy: small changes nearly free, big jumps cost more
           :store-max 100.0 :store-regen 1.0
           :cost-per-unit 6.0 :cost-power 1.5

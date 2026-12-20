@@ -634,3 +634,19 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
 .bench-goals-pop { background: #0c111d; border: 1px solid #263048; border-radius: .5rem; padding: .4rem .6rem; }
 .bench-goal-short { margin: -.2rem 0 0; font-size: .76rem; color: #aab4c8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bench-done { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* round 6: Undo keeps its place, the pad isn't text, scent drops and tools */
+.bench-undo.idle { visibility: hidden; }
+.bench-pad, .bench-pad * { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ov-tools { right: .3rem; bottom: .3rem; display: flex; align-items: center; gap: .3rem; flex-wrap: wrap; justify-content: flex-end; max-width: 70%; }
+.ov-charges { display: flex; gap: .2rem; padding: .25rem .35rem; background: rgba(5,5,10,.55); border-radius: 1rem; pointer-events: none; }
+.ov-charge { width: .55rem; height: .55rem; border-radius: 50%; border: 1px solid #dfe6f0; opacity: .45; }
+.ov-charge.ready { background: #e8f4ff; opacity: 1; box-shadow: 0 0 6px #e8f4ff; }
+.ov-tool-wrap { display: flex; align-items: center; gap: .2rem; }
+.ov-tool { min-height: 2rem; min-width: 2.6rem; padding: .1rem .45rem; border-radius: 1rem; background: rgba(18,24,40,.85); color: #dfe6f0; border: 1px solid #263048; font-size: .9rem; }
+.ov-tool small { margin-left: .2rem; color: #8b95a8; font-size: .68rem; }
+.ov-tool.armed { border-color: #ffd23f; background: #3a3210; }
+.ov-tool:disabled { opacity: .4; }
+.ov-colours { display: flex; gap: .15rem; background: rgba(5,5,10,.7); border-radius: 1rem; padding: .1rem .2rem; }
+.ov-colour { min-height: 2rem; min-width: 2rem; padding: 0; background: transparent; border: 0; display: flex; align-items: center; justify-content: center; }
+.ov-colour .cells-dot { width: .9rem; height: .9rem; }
+.ov-armed { flex-basis: 100%; text-align: right; color: #ffe9a0; font-size: .72rem; pointer-events: none; }

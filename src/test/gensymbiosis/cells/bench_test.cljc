@@ -151,3 +151,31 @@
     (put 0.5 0.5 0.45 160)
     (is (= 1 (:colonies (gauges/read-dish w cfg))))
     (is (not (:spinning (gauges/read-dish w cfg))) "laps round the wall don't")))
+
+(deftest adding-and-transmuting-cells
+  (let [w  (sim/make-world cfg g 9)
+        n0 (sim/live-count w)
+        c0 (gauges/type-counts w cfg)]
+    (testing "add drops new cells of one colour where you tap"
+      (is (= 8 (sim/add-cells! w cfg g 1 0.5 0.5 8 0.04)))
+      (is (= (+ n0 8) (sim/live-count w)))
+      (is (= (update c0 1 + 8) (gauges/type-counts w cfg)))
+      (let [i (dec (sim/live-count w))]
+        (is (< (Math/hypot (- (aget ^doubles (:xs w) i) 0.5) (- (aget ^doubles (:ys w) i) 0.5)) 0.0401))))
+    (testing "but never past the side's cap"
+      (let [room (- (:side-cap cfg) (sim/live-count w))]
+        (is (= room (sim/add-cells! w cfg g 0 0.5 0.5 (+ room 50) 0.04)))
+        (is (zero? (sim/add-cells! w cfg g 0 0.5 0.5 5 0.04)))))
+    (testing "transmute turns the nearest other-coloured cells"
+      (let [before (gauges/type-counts w cfg)
+            k      (sim/transmute! w cfg g 2 0.5 0.5 8 0.1)]
+        (is (<= 1 k 8))
+        (is (= (+ (nth before 2) k) (nth (gauges/type-counts w cfg) 2)))
+        (is (= (reduce + before) (reduce + (gauges/type-counts w cfg))) "no cells made or lost")))
+    (testing "both are deterministic"
+      (let [a (sim/make-world cfg g 4) b (sim/make-world cfg g 4)]
+        (doseq [x [a b]]
+          (sim/add-cells! x cfg g 0 0.4 0.4 6 0.05)
+          (sim/transmute! x cfg g 1 0.4 0.4 6 0.1)
+          (dotimes [_ 50] (sim/step! x cfg g)))
+        (is (sim/same-state? a b))))))
