@@ -247,6 +247,35 @@
           oy (cond (< y m) [0 1] (> y (- 1 m)) [0 -1] :else [0])]
     (f (+ x ox) (+ y oy))))
 
+(defonce spark (delay (cells/glow "#e8f6ff" cells/sprite-px)))
+
+(def ^:private calm?
+  "Whether this person has asked for less motion: then nothing shakes."
+  (delay (.-matches (js/matchMedia "(prefers-reduced-motion: reduce)"))))
+
+(defn- jolt
+  "How far to shake the picture now, as a share of its width: a big chain
+  shakes it hard, and it settles in under half a second."
+  [{:keys [n at]} t]
+  (let [age (- t at)]
+    (if (and (> n 5) (< age 0.4) (not @calm?))
+      (* 0.012 (min 1 (/ n 40)) (js/Math.pow (- 1 (/ age 0.4)) 2))
+      0)))
+
+(defn- draw-chain!
+  "The chain's count, where it last spread to, while it lasts and a little
+  after."
+  [^js ctx px {:keys [n x y at]} t]
+  (let [age (- t at)]
+    (when (and (>= n 5) (< age 1.1))
+      (set! (.-globalAlpha ctx) (min 1 (* 2 (- 1.1 age))))
+      (set! (.-fillStyle ctx) "#ffffff")
+      (set! (.-textAlign ctx) "center")
+      (set! (.-textBaseline ctx) "middle")
+      (set! (.-font ctx) (str "700 " (js/Math.round (* px (+ 0.03 (* 0.03 (min 1 (/ n 50)))))) "px system-ui, sans-serif"))
+      (.fillText ctx (str n) (* px (max 0.06 (min 0.94 x))) (* px (max 0.12 (min 0.94 (- y (* 0.05 age))))))
+      (set! (.-globalAlpha ctx) 1.0))))
+
 (defn- draw-ship! [^js ctx px dpr {:keys [ship touching]} {:keys [thrust move]} t lead]
   (let [{:keys [x y vx vy heading]} ship
         r (* px (:hull cfg))]
@@ -297,20 +326,25 @@
         (.lineTo ctx (- x (* len wx)) (- y (* len wy)))))
     (.stroke ctx)))
 
-(defn- draw! [^js canvas {:keys [world bolts blasts weather forecast phase] :as g} lead asked]
+(defn- draw! [^js canvas {:keys [world bolts blasts weather forecast phase chain] :as g} lead asked]
   (let [ctx  (.getContext canvas "2d")
         px   (.-width canvas)
         dpr  (or js/window.devicePixelRatio 1)
         lead (if (= :playing phase) lead 0)
         t    (+ (storm/clock g) lead)
         size (* px cell-size)
-        {:keys [xs ys vxs vys types]} world
-        sprites (:cells @cells/sprites)]
+        {:keys [xs ys vxs vys types charged lit]} world
+        sprites (:cells @cells/sprites)
+        shake   (* px (if @!paused? 0 (jolt chain t)))
+        stamp   (fn [sprite x y s]
+                  (.drawImage ctx sprite (- (* px x) (/ s 2)) (- (* px y) (/ s 2)) s s))]
     ;; trails: fade the last frame instead of clearing it
     (set! (.-globalCompositeOperation ctx) "source-over")
     (set! (.-globalAlpha ctx) 1.0)
     (set! (.-fillStyle ctx) "rgba(5,5,10,0.4)")
     (.fillRect ctx 0 0 px px)
+    (.save ctx)
+    (.translate ctx (* shake (- (* 2 (js/Math.random)) 1)) (* shake (- (* 2 (js/Math.random)) 1)))
     (let [age (- t (:since weather))]
       (cond
         (and (:wind (storm/spells (:kind weather))) (< age (:wind-seconds cfg)))
@@ -320,17 +354,35 @@
     (set! (.-globalCompositeOperation ctx) "lighter")
     (set! (.-globalAlpha ctx) 0.75)
     (dotimes [i (sim/live-count world)]
-      (let [x (+ (aget xs i) (* lead (aget vxs i))) y (+ (aget ys i) (* lead (aget vys i)))]
-        (.drawImage ctx (nth sprites (aget types i))
-                    (- (* px x) (/ size 2)) (- (* px y) (/ size 2)) size size)))
+      (let [x  (+ (aget xs i) (* lead (aget vxs i)))
+            y  (+ (aget ys i) (* lead (aget vys i)))
+            at (aget lit i)]
+        (if (pos? at)
+          ;; lit: a white flash that burns down to nothing
+          (let [left (max 0 (- 1 (/ (- t at) (:burn cfg))))]
+            (set! (.-globalAlpha ctx) (min 1 (* 1.6 left)))
+            (stamp @spark x y (* size (+ 0.6 (* 1.6 left left)))))
+          ;; charged: it whitens and trembles, more the nearer it is to going
+          (let [q (min 1 (/ (aget charged i) (:holds cfg)))
+                m (if @!paused? 0 (* 0.006 q q))
+                x (+ x (* m (- (js/Math.random) 0.5)))
+                y (+ y (* m (- (js/Math.random) 0.5)))]
+            (set! (.-globalAlpha ctx) 0.75)
+            (stamp (nth sprites (aget types i)) x y size)
+            (when (> q 0.04)
+              (set! (.-globalAlpha ctx) (* 0.8 q))
+              (stamp @spark x y (* size (+ 0.7 (* 0.5 q)))))))))
     (set! (.-globalAlpha ctx) 1.0)
-    ;; a bolt's end: a ring out to where it shoves
-    (doseq [{:keys [x y at n]} blasts
-            :let [age (/ (- t at) 0.3)] :when (< age 1)]
-      (set! (.-strokeStyle ctx) (str "rgba(170,225,255," (* (- 1 age) (min 1 (+ 0.3 (* 0.15 n)))) ")"))
+    ;; a ring closes in where a bolt soaks in, and one spreads from a cell
+    ;; as it's lit, faint because a clump has many
+    (doseq [{:keys [x y at kind]} blasts
+            :let [age (/ (- t at) 0.3) soak? (= :soak kind)] :when (< age 1)]
+      (set! (.-strokeStyle ctx) (str "rgba(170,225,255," (* (- 1 age) (if soak? 0.7 0.22)) ")"))
       (set! (.-lineWidth ctx) (* 2 dpr))
       (.beginPath ctx)
-      (.arc ctx (* px x) (* px y) (* px (:blast-push cfg) (js/Math.sqrt (max 0 age))) 0 (* 2 js/Math.PI))
+      (.arc ctx (* px x) (* px y)
+            (* px (if soak? (* (:soak cfg) (- 1 age)) (* (:blast-push cfg) (js/Math.sqrt (max 0 age)))))
+            0 (* 2 js/Math.PI))
       (.stroke ctx))
     (set! (.-strokeStyle ctx) "#c8f0ff")
     (set! (.-lineWidth ctx) (* 2.5 dpr))
@@ -345,7 +397,9 @@
     ;; the ship blinks while nothing can hurt it, and is gone once it's lost
     (when (and (not (and (= :over phase) (not (:won? g))))
                (or (not= :playing phase) (> t (:grace cfg)) (< (mod t 0.3) 0.2)))
-      (draw-ship! ctx px dpr g asked t lead))))
+      (draw-ship! ctx px dpr g asked t lead))
+    (draw-chain! ctx px chain t)
+    (.restore ctx)))
 
 (defui field
   "The canvas, running and drawing the game every animation frame."
@@ -452,10 +506,10 @@
          ($ :<>
             ($ :p {:class "storm-score"} (:score g))
             ($ :p (cond (:new-best? g) "Your best yet" (pos? (best)) (str "Your best: " (best)) :else nil))
-            ($ :p {:class "muted"} (str (:burst g) " cells burst, " (:best-hit g) " with one bolt")))
+            ($ :p {:class "muted"} (str (:burst g) " cells burst, longest chain " (:best-chain g))))
          :else
          ($ :<>
-            ($ :p (str "Last " (mm-ss (:run-seconds cfg)) " among the cells. They sting while they touch you, and they can smell you. Bolts are worth more when they burst several at once."))
+            ($ :p (str "Last " (mm-ss (:run-seconds cfg)) " among the cells. They sting while they touch you, and they can smell you. A clump soaks up your bolts until it goes critical, and then it all goes. Keep back."))
             (when @!pad
               ($ :p {:data-testid "storm-pad-help"} "Gamepad: triggers and bumpers fire. A or Start to begin."))
             ($ :p {:class "muted storm-for-touch"} "Left thumb: drag to fly. Right thumb: drag to aim and fire, let go to recharge.")

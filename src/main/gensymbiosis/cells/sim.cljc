@@ -402,9 +402,12 @@
 ;; Life and death
 
 (defn- copy-cell!
-  "Move cell `from` into slot `to`."
+  "Move cell `from` into slot `to`, with whatever a game keeps about each
+  cell in arrays of its own, listed under :extra in the world."
   [world from to]
-  (let [{:keys [k xs ys vxs vys energy types genes]} world]
+  (let [{:keys [k xs ys vxs vys energy types genes extra]} world]
+    (doseq [a extra]
+      (aset ^doubles a to (aget ^doubles a from)))
     (doseq [a [xs ys vxs vys energy]]
       (aset ^doubles a to (aget ^doubles a from)))
     (aset ^ints types to (aget ^ints types from))

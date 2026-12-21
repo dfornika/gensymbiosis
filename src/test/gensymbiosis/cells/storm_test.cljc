@@ -56,18 +56,64 @@
   (let [ship (:ship (fly (cells-at! (playing 1) 1 0.1 0.5) 3 {:thrust 1.0}))]
     (is (and (<= 0.0 (:x ship)) (< (:x ship) 1.0) (<= 0.0 (:y ship)) (< (:y ship) 1.0)))))
 
-(deftest bolts-burst-and-shove
-  (let [g  (cells-at! (playing 2) 6 0.5 0.36)
-        g' (fly g 0.4 {:fire? true})]
-    (is (pos? (:burst g')))
-    (is (pos? (:score g')))
-    (is (= (- 6 (:burst g')) (sim/live-count (:world (fly g' 0.02 {})))) "burst cells are cleared away"))
-  (testing "a bunch at once is worth more than one at a time"
-    (is (> (storm/hit-points cfg 4) (* 4 (storm/hit-points cfg 1)))))
-  (testing "holding the trigger runs the charge down, and letting go brings it back"
-    (let [g (fly (cells-at! (playing 2) 1 0.05 0.05) 7 {:fire? true})]
-      (is (< (:charge g) 2.0))
-      (is (= (:charge cfg) (:charge (fly g 6 {})))))))
+(defn- clump!
+  "Leave only `m` cells, still and evenly spread over a disc at x, y."
+  [g m x y]
+  (let [{:keys [xs ys] :as world} (:world (cells-at! g m x y))]
+    (dotimes [i m]
+      (let [a (* 2.4 i) r (* 0.035 (Math/sqrt (/ (+ i 0.5) m)))]
+        (aset ^doubles xs i (double (+ x (* r (Math/cos a)))))
+        (aset ^doubles ys i (double (+ y (* r (Math/sin a)))))))
+    (assoc g :world world)))
+
+(defn- charge-held [g]
+  (let [{:keys [charged]} (:world g)]
+    (reduce + (map #(aget ^doubles charged %) (range (sim/live-count (:world g)))))))
+
+(deftest a-lone-cell-goes-at-one-bolt
+  (let [g  (cells-at! (playing 2) 1 0.5 0.36)
+        g' (fly g 0.4 {:fire? true})
+        g2 (fly g' 0.8 {})]
+    (is (= 1 (:burst g')))
+    (is (= (:cell-points cfg) (:score g')))
+    (is (zero? (sim/live-count (:world g2))) "it burns out and is cleared away")))
+
+(deftest a-clump-soaks-up-bolts-until-it-goes
+  (let [clump #(assoc (clump! (playing 2) 24 0.5 0.36) :script [])
+        ;; exactly so many bolts, with no recharging
+        after (fn [bolts] (with-redefs [cfg (assoc cfg :recharge 0.0)]
+                            (fly (assoc (clump) :charge (double bolts)) 0.8 {:fire? true})))
+        two   (after 2)
+        held  (charge-held two)]
+    (is (zero? (:burst two)) "two bolts aren't enough")
+    (is (= 24 (sim/live-count (:world two))))
+    (is (> held 1.5) "their charge is in the cells")
+    (is (< (charge-held (fly two 7 {})) (* 0.6 held)) "and it leaks away")
+    (let [g (fly (after 6) 1.0 {})]
+      (is (>= (:best-chain g) 18) "a few more set nearly all of it off together")
+      (is (<= (sim/live-count (:world g)) 6)))))
+
+(deftest a-critical-cell-is-thrown-out
+  (let [g      (clump! (playing 2) 24 0.2 0.2)
+        spread (fn [g] (let [{:keys [xs ys]} (:world g) n (sim/live-count (:world g))
+                             far #(Math/abs (double (sim/wrap-delta (- (double %) 0.2))))]
+                         (/ (reduce + (map #(+ (far (aget ^doubles xs %)) (far (aget ^doubles ys %))) (range n))) n)))
+        before (spread g)]
+    (dotimes [i 24] (aset ^doubles (:charged (:world g)) i 1.0))
+    (let [g (fly g 0.4 {})]
+      (is (= 24 (:best-chain g)))
+      (is (> (spread g) (* 2 before)))
+      (is (zero? (sim/live-count (:world (fly g 0.4 {}))))))))
+
+(deftest a-long-chain-is-worth-more
+  (is (= (:cell-points cfg) (storm/chain-worth cfg 1)))
+  (is (= (* (:chain-top cfg) (:cell-points cfg)) (storm/chain-worth cfg 1000)))
+  (is (apply <= (map #(storm/chain-worth cfg %) (range 1 100)))))
+
+(deftest charge-comes-back
+  (let [g (fly (cells-at! (playing 2) 1 0.05 0.05) 7 {:fire? true})]
+    (is (< (:charge g) 2.0) "holding the trigger runs it down")
+    (is (= (:charge cfg) (:charge (fly g 6 {}))) "and letting go brings it back")))
 
 (deftest cells-hurt-but-never-at-one-touch
   (let [after-grace (fn [m] (let [g (fly (cells-at! (playing 3) 1 0.02 0.02) (:grace cfg) {})]
@@ -109,4 +155,5 @@
   (let [play #(fly (playing 9) 9 {:turn 1 :fire? true :thrust 0.3})
         a (play) b (play)]
     (is (= (dissoc a :world) (dissoc b :world)))
-    (is (sim/same-state? (:world a) (:world b)))))
+    (is (sim/same-state? (:world a) (:world b)))
+    (is (= (charge-held a) (charge-held b)))))

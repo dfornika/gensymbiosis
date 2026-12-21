@@ -2,8 +2,15 @@
   "Storm: a small ship among the cells, roughly Asteroids with living
   asteroids. The cells are the dish's (gensymbiosis.cells.sim), on a field
   that wraps round at its edges, with no food, births or hunger. They hurt
-  the ship while they touch it. The ship's bolts burst the cells they reach
-  and shove the ones around them.
+  the ship while they touch it.
+
+  The ship's bolts are charge. A bolt is soaked up by the cells where it
+  lands, shared among the nearest, and a cell can only hold so much: past
+  that it goes critical. So a lone cell goes at one bolt and a dense clump
+  takes several. A critical cell is `lit`: its attractions turn inside out,
+  so it's thrown away from the others, it lights every charged cell it
+  comes near, and a moment later it's gone. A well charged clump goes up
+  all together, and pieces of it can set off the next.
 
   What makes it a storm is the weather: a run is a string of spells, each
   setting how the cells treat each other (boulders, swarms, a mist), and
@@ -59,10 +66,23 @@
           :fire-every 0.17
           :bolt-speed 0.85
           :bolt-life 0.5
-          :bolt-reach 0.016   ;; a cell this close sets it off
-          :blast-kill 0.024   ;; cells this close to a bolt's end burst
-          :blast-push 0.075   ;; and the ones this close are shoved
-          :blast-force 0.75
+          :bolt-reach 0.016   ;; a cell this close stops it
+          ;; charge: a bolt brings 1, shared by the nearest cells within
+          ;; :soak, up to :soak-most of them, and primes all within :soak
+          ;; with a little more, so a clump goes up whole
+          :soak 0.08 :soak-most 14 :prime 0.06
+          :holds 0.48         ;; a cell with this much goes critical
+          :leak 7.0           ;; seconds for half a cell's charge to go
+          ;; a lit cell
+          :spark 0.05         ;; lights cells holding this much charge
+          :spark-reach 0.034  ;; and this close
+          :fuse 0.05          ;; after this many seconds
+          :burn 0.6           ;; and is gone after this many
+          :lit-stings 2       ;; as many times as another cell
+          :flip -3.0          ;; how it's drawn to every other cell
+          :blast-push 0.075   ;; as it's lit it shoves the cells this close
+          :blast-force 0.35
+          :chain-gap 0.7      ;; seconds without a cell lit that end a chain
 
           ;; the run
           :run-seconds 150.0
@@ -71,7 +91,7 @@
           :clear 0.2          ;; no cell starts or arrives nearer the ship
           :wind 0.18 :wind-seconds 9.0
           :burst-seconds 1.2
-          :cell-points 10 :finish-points 1000 :health-points 10}))
+          :cell-points 10 :chain-step 5 :chain-top 10 :finish-points 1000 :health-points 10}))
 
 ;; ---------------------------------------------------------------------------
 ;; Weather
@@ -157,7 +177,19 @@
                        (some (fn [[x y]] (when (> (distance x y sx sy) (:clear cfg)) [x y]))))
                   [(sim/wrap-pos (+ sx 0.5)) (sim/wrap-pos (+ sy 0.5))])]
     (aset ^doubles xs i (double x))
-    (aset ^doubles ys i (double y))))
+    (aset ^doubles ys i (double y))
+    ;; its slot may have been another cell's
+    (aset ^doubles (:charged world) i 0.0)
+    (aset ^doubles (:lit world) i 0.0)))
+
+(defn- charging
+  "The world with room for what a storm keeps about each cell: the charge
+  it holds, and when it was lit (0 if it hasn't been)."
+  [world]
+  (let [zeros   (fn [] #?(:clj (double-array (:cap world)) :cljs (js/Float64Array. (:cap world))))
+        charged (zeros)
+        lit     (zeros)]
+    (assoc world :charged charged :lit lit :extra [charged lit])))
 
 (defn- arrive!
   "Up to `m` new cells, shared among the types, along the edge the wind
@@ -184,7 +216,7 @@
   ([cfg] (fresh cfg (inc (rand-int 2000000000))))
   ([cfg seed]
    (let [gen   (get-in spells [:mist :genome])
-         world (sim/make-world cfg [gen] seed)]
+         world (charging (sim/make-world cfg [gen] seed))]
      (dotimes [i (sim/live-count world)]
        (place! world cfg i 0.5 0.5 (fn [] [(sim/rand! world) (sim/rand! world)])))
      {:world     world
@@ -199,7 +231,10 @@
       :blasts    []
       :score     0
       :burst     0
-      :best-hit  0
+      ;; cells lit one after another: how many so far, where the last was
+      ;; and when
+      :chain     {:n 0 :x 0.5 :y 0.5 :at 0.0}
+      :best-chain 0
       :weather   {:kind :mist :from :n :since 0.0}
       :forecast  nil
       :script    (script! world cfg)
@@ -251,40 +286,99 @@
 
 (defn- alive? [world i] (pos? (aget ^doubles (:energy world) i)))
 
+(defn- lit? [world i] (pos? (aget ^doubles (:lit world) i)))
+
 (defn- near-cell?
-  "Is any live cell within `r` of x, y?"
+  "Is any live cell that isn't lit within `r` of x, y?"
   [world x y r]
   (let [{:keys [xs ys]} world
         n (sim/live-count world)]
     (loop [i 0]
       (cond (>= i n) false
-            (and (< (distance (aget ^doubles xs i) (aget ^doubles ys i) x y) r) (alive? world i)) true
+            (and (< (distance (aget ^doubles xs i) (aget ^doubles ys i) x y) r)
+                 (alive? world i) (not (lit? world i))) true
             :else (recur (inc i))))))
 
-(defn- blast!
-  "Burst the cells near x, y and shove the ones further out. Returns how
-  many burst. (They're out of energy; the next step clears them away.)"
-  [world {:keys [blast-kill blast-push blast-force]} x y]
-  (let [{:keys [xs ys vxs vys energy]} world]
-    (loop [i 0 hit 0]
-      (if (< i (sim/live-count world))
-        (let [dx (sim/wrap-delta (- (aget ^doubles xs i) x))
-              dy (sim/wrap-delta (- (aget ^doubles ys i) y))
-              d  (Math/sqrt (+ (* dx dx) (* dy dy)))]
-          (cond
-            (or (>= d blast-push) (not (alive? world i))) (recur (inc i) hit)
-            (< d blast-kill) (do (aset ^doubles energy i -1.0) (recur (inc i) (inc hit)))
-            :else (let [p (/ (* blast-force (- 1.0 (/ d blast-push))) d)]
-                    (aset ^doubles vxs i (+ (aget ^doubles vxs i) (* p dx)))
-                    (aset ^doubles vys i (+ (aget ^doubles vys i) (* p dy)))
-                    (recur (inc i) hit))))
-        hit))))
+(defn- soak!
+  "Share a bolt's charge among the cells nearest x, y, and prime the ones
+  around them."
+  [world {:keys [soak soak-most prime]} x y]
+  (let [{:keys [xs ys charged]} world
+        near  (into []
+                    (keep (fn [i]
+                            (let [d (distance (aget ^doubles xs i) (aget ^doubles ys i) x y)]
+                              (when (and (< d soak) (alive? world i) (not (lit? world i)))
+                                [d i]))))
+                    (range (sim/live-count world)))
+        in    (take soak-most (sort near))
+        add!  (fn [i q] (aset ^doubles charged i (+ (aget ^doubles charged i) (double q))))]
+    (doseq [[_ i] near] (add! i prime))
+    (doseq [[_ i] in] (add! i (/ 1.0 (count in))))))
 
-(defn hit-points
-  "What bursting `n` cells with one bolt scores: each is worth as many
-  times over as there were, up to five."
-  [cfg n]
-  (* (:cell-points cfg) n (min 5 n)))
+(defn- shove!
+  "Push the cells round x, y away from it."
+  [world {:keys [blast-push blast-force]} x y]
+  (let [{:keys [xs ys vxs vys]} world]
+    (dotimes [i (sim/live-count world)]
+      (let [dx (sim/wrap-delta (- (aget ^doubles xs i) x))
+            dy (sim/wrap-delta (- (aget ^doubles ys i) y))
+            d  (Math/sqrt (+ (* dx dx) (* dy dy)))]
+        (when (< 1e-6 d blast-push)
+          (let [p (/ (* blast-force (- 1.0 (/ d blast-push))) d)]
+            (aset ^doubles vxs i (+ (aget ^doubles vxs i) (* p dx)))
+            (aset ^doubles vys i (+ (aget ^doubles vys i) (* p dy)))))))))
+
+(defn- light!
+  "Cell `i` goes critical: every attraction it has turns to repulsion."
+  [world {:keys [flip] :as cfg} i t]
+  (let [{:keys [k xs ys genes lit]} world]
+    (aset ^doubles lit i (double t))
+    (dotimes [c k] (aset ^doubles genes (+ (* k i) c) (double flip)))
+    (shove! world cfg (aget ^doubles xs i) (aget ^doubles ys i))))
+
+(defn chain-worth
+  "What the `n`th cell of a chain scores: more every few cells, up to a top."
+  [{:keys [cell-points chain-step chain-top]} n]
+  (* cell-points (min chain-top (inc (quot (dec n) chain-step)))))
+
+(defn- burn
+  "One step of the charge: it leaks, cells holding too much are lit, lit
+  ones light the charged cells near them, and burnt ones are gone. (They're
+  out of energy; the next step clears them away.)"
+  [{:keys [dt leak holds spark spark-reach fuse burn chain-gap] :as cfg} {:keys [world] :as g} t]
+  (let [{:keys [xs ys charged lit energy]} world
+        n    (sim/live-count world)
+        keep (Math/pow 0.5 (/ dt leak))
+        ;; the lit cells that are ready to light others
+        hot  (filterv #(and (lit? world %) (alive? world %) (>= (- t (aget ^doubles lit %)) fuse)) (range n))
+        lights? (fn [i]
+                  (let [q (aget ^doubles charged i)]
+                    (or (>= q holds)
+                        (and (>= q spark)
+                             (let [x (aget ^doubles xs i) y (aget ^doubles ys i)]
+                               (some #(< (distance (aget ^doubles xs %) (aget ^doubles ys %) x y) spark-reach)
+                                     hot))))))]
+    (doseq [i hot]
+      (when (>= (- t (aget ^doubles lit i)) burn) (aset ^doubles energy i -1.0)))
+    (loop [i 0 g g]
+      (if (< i n)
+        (cond
+          (or (lit? world i) (not (alive? world i))) (recur (inc i) g)
+          (lights? i)
+          (let [{was :n at :at} (:chain g)
+                m (if (and (pos? was) (< (- t at) chain-gap)) (inc was) 1)
+                x (aget ^doubles xs i) y (aget ^doubles ys i)]
+            (light! world cfg i t)
+            (recur (inc i)
+                   (-> g
+                       (assoc :chain {:n m :x x :y y :at t})
+                       (update :best-chain max m)
+                       (update :burst inc)
+                       (update :score + (chain-worth cfg m))
+                       (update :blasts conj {:x x :y y :at t :kind :lit}))))
+          :else (do (aset ^doubles charged i (* keep (aget ^doubles charged i)))
+                    (recur (inc i) g)))
+        g))))
 
 (defn- move-bolts [{:keys [dt bolt-reach] :as cfg} {:keys [world bolts] :as g} t]
   (reduce
@@ -292,25 +386,23 @@
      (let [x (sim/wrap-pos (+ x (* dt vx))) y (sim/wrap-pos (+ y (* dt vy)))]
        (cond
          (near-cell? world x y bolt-reach)
-         (let [n (blast! world cfg x y)]
-           (-> g
-               (update :score + (hit-points cfg n))
-               (update :burst + n)
-               (update :best-hit max n)
-               (update :blasts conj {:x x :y y :at t :n n})))
+         (do (soak! world cfg x y)
+             (update g :blasts conj {:x x :y y :at t :kind :soak}))
          (< t until) (update g :bolts conj (assoc b :x x :y y))
          :else       g)))
    (assoc g :bolts [])
    bolts))
 
-(defn- count-touching [world {:keys [hull]} {:keys [x y]}]
+(defn- count-touching
+  "How many cells touch the ship, a lit one counting for more."
+  [world {:keys [hull lit-stings]} {:keys [x y]}]
   (let [{:keys [xs ys]} world]
     (loop [i 0 c 0]
       (if (< i (sim/live-count world))
         (recur (inc i)
                (if (and (< (distance (aget ^doubles xs i) (aget ^doubles ys i) x y) hull)
                         (alive? world i))
-                 (inc c) c))
+                 (+ c (if (lit? world i) lit-stings 1)) c))
         c))))
 
 (defn- suffer
@@ -386,6 +478,7 @@
             g (update g :charge #(min (:charge cfg) (+ % (* (:dt cfg) (:recharge cfg)))))
             g (shoot cfg g t (:fire? input))
             g (move-bolts cfg g t)
+            g (burn cfg g t)
             g (suffer cfg g t)
             g (turn-weather cfg g t)]
         (finish cfg g t)))))
