@@ -16,6 +16,8 @@
     :turn   -1, 0 or 1, turning at the ship's own rate
     :aim    an angle to turn toward instead (a stick), or nil
     :thrust 0 to 1
+    :move   an angle to thrust along, whichever way the ship points (a
+            second stick), or nil to thrust the way it points
     :fire?  hold to keep firing
   All its chances come from the world's own random numbers, so a seed and
   the same input give the same game."
@@ -224,11 +226,12 @@
                   ;; a stick points where it means, so it turns faster
                   (turn-toward heading aim (* 2.0 most))
                   (+ heading (* most (:turn input 0))))
+        along   (or (:move input) heading)
         push    (* dt thrust (max 0.0 (min 1.0 (:thrust input 0.0))))
         keep    (* (Math/pow 0.5 (/ dt glide))
                    (Math/exp (- (* mire dt (min 8 touching)))))
-        vx      (+ (* keep vx) (* push (Math/cos heading)))
-        vy      (+ (* keep vy) (* push (Math/sin heading)))
+        vx      (+ (* keep vx) (* push (Math/cos along)))
+        vy      (+ (* keep vy) (* push (Math/sin along)))
         sp      (Math/sqrt (+ (* vx vx) (* vy vy)))
         k       (if (> sp top-speed) (/ top-speed sp) 1.0)
         vx      (* k vx) vy (* k vy)]
