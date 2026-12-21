@@ -90,7 +90,7 @@
 ;; ---------------------------------------------------------------------------
 ;; Drawing
 
-(defn- glow
+(defn glow
   "A soft dot of `color`, `size` pixels across, to stamp with drawImage."
   [color size]
   (let [c    (js/document.createElement "canvas")
