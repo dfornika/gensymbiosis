@@ -258,7 +258,11 @@
         sign   (if invert -1.0 1.0)
         n      (live-count world)
         g      (grid-size r-max)
-        starts (build-grid! world g)]
+        starts (build-grid! world g)
+        ;; the running force (x, y) and counts (all, own side) for one cell:
+        ;; arrays, so the innermost loops allocate nothing
+        sum    (f64 2)
+        seen   (i32 2)]
     (dotimes [i n]
       (let [xi (aget ^doubles xs i)
             yi (aget ^doubles ys i)
@@ -269,34 +273,35 @@
             c  (aget ^ints cell-of i)
             cx (mod c g)
             cy (quot c g)]
-        (loop [o 0 fx 0.0 fy 0.0 nb 0 kn 0]
-          (if (< o 9)
-            (let [nc  (+ (* g (mod (+ cy (quot o 3) -1) g))
-                         (mod (+ cx (mod o 3) -1) g))
-                  end (aget ^ints starts (inc nc))
-                  [fx fy nb kn]
-                  (loop [s (aget ^ints starts nc) fx fx fy fy nb nb kn kn]
-                    (if (< s end)
-                      (let [j (aget ^ints order s)]
-                        (if (== i j)
-                          (recur (inc s) fx fy nb kn)
-                          (let [rx (wrap-delta (- (aget ^doubles xs j) xi))
-                                ry (wrap-delta (- (aget ^doubles ys j) yi))
-                                r  (Math/sqrt (+ (* rx rx) (* ry ry)))]
-                            (if (and (> r 0.0) (< r r-max))
-                              (let [tj   (aget ^ints types j)
-                                    own? (== si (quot tj per-side))
-                                    a    (* sign (+ (aget ^doubles genes (+ gi tj)) (if own? bi 0.0)))
-                                    f    (force-kernel (/ r r-max) a beta)]
-                                (recur (inc s) (+ fx (* (/ rx r) f)) (+ fy (* (/ ry r) f))
-                                       (inc nb) (if own? (inc kn) kn)))
-                              (recur (inc s) fx fy nb kn)))))
-                      [fx fy nb kn]))]
-              (recur (inc o) fx fy nb kn))
-            (do (aset ^doubles fxs i (double fx))
-                (aset ^doubles fys i (double fy))
-                (aset ^ints nbrs i (int nb))
-                (aset ^ints kins i (int kn)))))))
+        (aset ^doubles sum 0 0.0)
+        (aset ^doubles sum 1 0.0)
+        (aset ^ints seen 0 (int 0))
+        (aset ^ints seen 1 (int 0))
+        (dotimes [o 9]
+          (let [nc  (+ (* g (mod (+ cy (quot o 3) -1) g))
+                       (mod (+ cx (mod o 3) -1) g))
+                end (aget ^ints starts (inc nc))]
+            (loop [s (aget ^ints starts nc)]
+              (when (< s end)
+                (let [j (aget ^ints order s)]
+                  (when-not (== i j)
+                    (let [rx (wrap-delta (- (aget ^doubles xs j) xi))
+                          ry (wrap-delta (- (aget ^doubles ys j) yi))
+                          r  (Math/sqrt (+ (* rx rx) (* ry ry)))]
+                      (when (and (> r 0.0) (< r r-max))
+                        (let [tj   (aget ^ints types j)
+                              own? (== si (quot tj per-side))
+                              a    (* sign (+ (aget ^doubles genes (+ gi tj)) (if own? bi 0.0)))
+                              f    (double (force-kernel (/ r r-max) a beta))]
+                          (aset ^doubles sum 0 (+ (aget ^doubles sum 0) (* (/ rx r) f)))
+                          (aset ^doubles sum 1 (+ (aget ^doubles sum 1) (* (/ ry r) f)))
+                          (aset ^ints seen 0 (int (inc (aget ^ints seen 0))))
+                          (when own? (aset ^ints seen 1 (int (inc (aget ^ints seen 1))))))))))
+                (recur (inc s))))))
+        (aset ^doubles fxs i (aget ^doubles sum 0))
+        (aset ^doubles fys i (aget ^doubles sum 1))
+        (aset ^ints nbrs i (aget ^ints seen 0))
+        (aset ^ints kins i (aget ^ints seen 1))))
     world))
 
 ;; ---------------------------------------------------------------------------
@@ -538,12 +543,13 @@
 (defn step!
   "Advance the dish by one step of (:dt cfg) seconds, in place, with the
   sides' genomes as they stand now. `scents` are [x y strength] points that
-  draw every cell within (:scent-sense cfg), whatever its drive."
+  draw every cell within (:scent-sense cfg), whatever its drive. With (:wrap
+  cfg) there is no dish: a cell leaving one edge comes in at the other."
   ([world cfg sides] (step! world cfg sides nil))
   ([world cfg sides scents]
    (let [{:keys [dt r-max friction-half-life force-factor dish-radius wall-width wall-force
                  metabolism lonely-below lonely-cost crowd-above crowd-cost uptake food-sense
-                 food-pull bite cohesion per-side]} cfg
+                 food-pull bite cohesion per-side wrap]} cfg
          k      (:k world)
          bonus  (f64 (:sides cfg))
          drives (f64 (:sides cfg))
@@ -559,49 +565,58 @@
          friction (Math/pow 0.5 (/ dt friction-half-life))
          scale    (* dt r-max force-factor)
          take     (min 1.0 (* uptake dt))
-         inner    (- dish-radius wall-width)]
+         inner    (- dish-radius wall-width)
+         sources  (long (:food-sources cfg))
+         scent-r  (double (:scent-sense cfg 0.3))
+         scent-p  (double (:scent-pull cfg 1.0))
+         scents   (f64 (mapcat identity scents))
+         nscents  (quot (alength ^doubles scents) 3)
+         ;; what one cell feels besides its neighbours (x, y) and what it
+         ;; ate: an array, so the loops over cells allocate nothing
+         feel     (f64 3)]
      (dotimes [i n]
        (let [x  (aget ^doubles xs i)
              y  (aget ^doubles ys i)
              t  (aget ^ints types i)
              s  (quot t per-side)
              dr (aget drives s)
+             _  (do (aset ^doubles feel 0 0.0)
+                    (aset ^doubles feel 1 0.0)
+                    (aset ^doubles feel 2 0.0))
             ;; food: pull toward sources in reach, and eat from one close by
-             [px py ate]
-             (loop [f 0 px 0.0 py 0.0 ate 0.0]
-               (if (< f (:food-sources cfg))
-                 (let [dx (- (aget ^doubles fx f) x)
-                       dy (- (aget ^doubles fy f) y)
-                       d  (Math/sqrt (+ (* dx dx) (* dy dy)))
-                       [px py] (if (and (> d 1e-6) (< d food-sense))
-                                 (let [p (* dr food-pull (- 1.0 (/ d food-sense)))]
-                                   [(+ px (* p (/ dx d))) (+ py (* p (/ dy d)))])
-                                 [px py])
-                       want (* bite dt)
-                       got  (if (and (< d (aget ^doubles frad f)) (zero? ate))
-                              (min want (aget ^doubles stock f))
-                              0.0)]
-                   (when (pos? got)
-                     (aset ^doubles stock f (- (aget ^doubles stock f) got)))
-                   (recur (inc f) px py (+ ate got)))
-                 [px py ate]))
+             _  (dotimes [f sources]
+                  (let [dx (- (aget ^doubles fx f) x)
+                        dy (- (aget ^doubles fy f) y)
+                        d  (Math/sqrt (+ (* dx dx) (* dy dy)))]
+                    (when (and (> d 1e-6) (< d food-sense))
+                      (let [p (double (* dr food-pull (- 1.0 (/ d food-sense))))]
+                        (aset ^doubles feel 0 (+ (aget ^doubles feel 0) (* p (/ dx d))))
+                        (aset ^doubles feel 1 (+ (aget ^doubles feel 1) (* p (/ dy d))))))
+                    (when (and (< d (aget ^doubles frad f)) (zero? (aget ^doubles feel 2)))
+                      (let [got (double (min (* bite dt) (aget ^doubles stock f)))]
+                        (when (pos? got)
+                          (aset ^doubles stock f (- (aget ^doubles stock f) got)))
+                        (aset ^doubles feel 2 (+ (aget ^doubles feel 2) got))))))
             ;; scents the player dropped
-             [px py] (reduce (fn [[px py] [sx sy ss]]
-                               (let [dx (- sx x) dy (- sy y)
-                                     d  (Math/sqrt (+ (* dx dx) (* dy dy)))
-                                     r  (:scent-sense cfg 0.3)]
-                                 (if (and (> d 1e-6) (< d r))
-                                   (let [p (* (:scent-pull cfg 1.0) ss (- 1.0 (/ d r)))]
-                                     [(+ px (* p (/ dx d))) (+ py (* p (/ dy d)))])
-                                   [px py])))
-                             [px py] scents)
+             _  (dotimes [q nscents]
+                  (let [dx (- (aget ^doubles scents (* 3 q)) x)
+                        dy (- (aget ^doubles scents (+ 1 (* 3 q))) y)
+                        dx (double (if wrap (wrap-delta dx) dx))
+                        dy (double (if wrap (wrap-delta dy) dy))
+                        d  (Math/sqrt (+ (* dx dx) (* dy dy)))]
+                    (when (and (> d 1e-6) (< d scent-r))
+                      (let [p (* scent-p (aget ^doubles scents (+ 2 (* 3 q))) (- 1.0 (/ d scent-r)))]
+                        (aset ^doubles feel 0 (+ (aget ^doubles feel 0) (* p (/ dx d))))
+                        (aset ^doubles feel 1 (+ (aget ^doubles feel 1) (* p (/ dy d))))))))
+             px  (aget ^doubles feel 0)
+             py  (aget ^doubles feel 1)
+             ate (aget ^doubles feel 2)
             ;; the dish wall pushes back toward the middle
              dx (- x 0.5) dy (- y 0.5)
              d  (Math/sqrt (+ (* dx dx) (* dy dy)))
-             [wx wy] (if (> d inner)
-                       (let [p (* wall-force (/ (- d inner) wall-width))]
-                         [(- (* p (/ dx d))) (- (* p (/ dy d)))])
-                       [0.0 0.0])
+             wall (if (and (not wrap) (> d inner)) (* wall-force (/ (- d inner) wall-width)) 0.0)
+             wx (if (zero? wall) 0.0 (- (* wall (/ dx d))))
+             wy (if (zero? wall) 0.0 (- (* wall (/ dy d))))
              vx (+ (* friction (aget ^doubles vxs i))
                    (* scale (+ (aget ^doubles fxs i) px wx)))
              vy (+ (* friction (aget ^doubles vys i))
@@ -611,9 +626,12 @@
             ;; never past the rim
              ddx (- nx 0.5) ddy (- ny 0.5)
              dd  (Math/sqrt (+ (* ddx ddx) (* ddy ddy)))
-             [nx ny] (if (> dd dish-radius)
-                       [(+ 0.5 (* dish-radius (/ ddx dd))) (+ 0.5 (* dish-radius (/ ddy dd)))]
-                       [nx ny])]
+             nx (cond wrap               (wrap-pos nx)
+                      (> dd dish-radius) (+ 0.5 (* dish-radius (/ ddx dd)))
+                      :else              nx)
+             ny (cond wrap               (wrap-pos ny)
+                      (> dd dish-radius) (+ 0.5 (* dish-radius (/ ddy dd)))
+                      :else              ny)]
          (aset ^doubles vxs i (double vx))
          (aset ^doubles vys i (double vy))
          (aset ^doubles xs i (double nx))

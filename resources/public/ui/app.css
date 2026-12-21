@@ -716,3 +716,36 @@ main.watch-view { display: block; padding: .4rem .8rem .8rem; color: #dfe6f0; bo
 .bench-status .bench-goal-short, .bench-status .bench-done { margin: 0; line-height: 1.2rem; }
 .bench-status .bench-not-yet { margin: 0; font-size: .78rem; line-height: 1rem; cursor: pointer;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+
+/* Storm: a small ship among the cells (gensymbiosis.ui.storm) */
+main.storm-view { position: relative; display: block; height: calc(100dvh - 3.4rem); padding: .5rem .8rem; box-sizing: border-box; overflow: hidden; background: #05050a; color: #dfe6f0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.storm-stage { --storm-side: min(100%, calc(100dvh - 7.4rem)); height: 100%; display: flex; flex-direction: column; align-items: center; gap: .4rem; }
+.storm-top { width: var(--storm-side); display: flex; align-items: center; gap: .7rem; }
+.storm-bar { flex: 1; display: flex; align-items: center; gap: .4rem; font-size: .78rem; color: #8b95a8; }
+.storm-bar > div { flex: 1; height: .55rem; border-radius: .3rem; background: #1a2030; overflow: hidden; }
+.storm-bar i { display: block; height: 100%; background: #6fe09a; }
+.storm-bar.low i { background: #ff5566; }
+.storm-bar.bolts i { background: #8fd8ff; }
+.storm-num { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 2.4rem; text-align: right; }
+.storm-pause { background: #121828; color: #dfe6f0; border: 1px solid #263048; border-radius: .4rem; min-width: 2.4rem; min-height: 2.2rem; padding: 0; }
+.storm-pause:disabled { opacity: .35; }
+.storm-box { position: relative; width: var(--storm-side); aspect-ratio: 1; border: 1px solid #1f2738; border-radius: .4rem; overflow: hidden; }
+.storm-field { width: 100%; height: 100%; display: block; background: #05050a; }
+.storm-sky { position: absolute; top: .4rem; left: 50%; transform: translateX(-50%); padding: .15rem .7rem; border-radius: 1rem; background: rgba(5,5,10,.6); font-size: .85rem; color: #aab4c8; white-space: nowrap; pointer-events: none; }
+.storm-sky b { color: #fff; }
+.storm-sky.coming { color: #ffe9a0; }
+.storm-sky.coming b { color: #ffd23f; }
+.storm-cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; padding: 1rem; text-align: center; background: rgba(5,5,10,.78); }
+.storm-cover h2, .storm-cover p { margin: 0; max-width: 26rem; }
+.storm-cover h2 { color: #fff; font-size: 1.3rem; }
+.storm-cover .muted { color: #aab4c8; }
+.storm-score { font-size: 2.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.storm-go { margin-top: .5rem; min-width: 8rem; min-height: 2.8rem; font-size: 1.05rem; font-weight: 600; background: #ffd23f; color: #1b1503; border: 0; border-radius: .5rem; }
+.storm-pad { margin: auto; font-size: .8rem; opacity: .6; }
+.storm-stick { position: absolute; width: 0; height: 0; pointer-events: none; }
+.storm-stick::before { content: ""; position: absolute; left: -75px; top: -75px; width: 150px; height: 150px; box-sizing: border-box; border: 1px solid rgba(200,225,255,.35); border-radius: 50%; }
+.storm-stick i { position: absolute; left: -16px; top: -16px; width: 32px; height: 32px; border-radius: 50%; background: rgba(200,225,255,.35); }
+.storm-for-touch { display: none; }
+@media (pointer: coarse) { .storm-for-touch { display: block; } .storm-for-keys { display: none; } }
+@media not ((orientation: portrait) and (pointer: coarse)) { .storm-pad { display: none; } }
+@media (max-width: 760px) { main.storm-view { padding: .4rem; } .storm-top { gap: .45rem; } }

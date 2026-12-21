@@ -1,5 +1,5 @@
 (ns gensymbiosis.ui.core
-  "The page: canvas, galaxy, lab, monitor and the cell dish, with the
+  "The page: canvas, galaxy, lab, monitor, the cell dish and Storm, with the
   token box."
   (:require [clojure.string :as str]
             [gensymbiosis.ui.api :as api]
@@ -11,6 +11,7 @@
             [gensymbiosis.ui.monitor :as monitor]
             [gensymbiosis.ui.page :as page]
             [gensymbiosis.ui.page.engine :as engine]
+            [gensymbiosis.ui.storm :as storm]
             [gensymbiosis.ui.util :refer [on-text]]
             [uix.core :as uix :refer [defui $]]
             [uix.dom]))
@@ -54,7 +55,7 @@
 
 (def view-key "gensymbiosis-view")
 
-(def views #{"canvas" "galaxy" "lab" "monitor" "cells"})
+(def views #{"canvas" "galaxy" "lab" "monitor" "cells" "storm"})
 
 (defn use-token-check
   "Asks the server whether it takes `token`, a moment after typing stops.
@@ -123,7 +124,7 @@
   ($ :header
      ($ :h1 "gensymbiosis")
      ($ :nav {:class "views" :role "tablist"}
-        (for [[v label] [["canvas" "Canvas"] ["galaxy" "Galaxy"] ["lab" "Lab"] ["monitor" "Monitor"] ["cells" "Cells"]]]
+        (for [[v label] [["canvas" "Canvas"] ["galaxy" "Galaxy"] ["lab" "Lab"] ["monitor" "Monitor"] ["cells" "Cells"] ["storm" "Storm"]]]
           ($ :button {:key v :role "tab" :aria-selected (= v view)
                       :class (str "tab" (when (= v view) " selected"))
                       :on-click #(set-view! v)}
@@ -162,6 +163,7 @@
          "lab"       ($ eva/frame ($ lab/lab-view {:token token}))
          "monitor"   ($ eva/frame ($ monitor/monitor-view {:token token}))
          "cells"     ($ bench/cells-page)
+         "storm"     ($ storm/storm-page)
          ($ page/page {:token token})))))
 
 ;; ---------------------------------------------------------------------------
