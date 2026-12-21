@@ -100,6 +100,9 @@
           ;; and no type can starve below type-floor cells (its last ones
           ;; rest, with nothing in reserve, until they find food)
           :metabolism 0.1 :lonely-cost 0.6
+          ;; round 8: herded clumps starved of crowding; a cell feels the
+          ;; crowd only past 48 neighbours here
+          :crowd-above 48
           :food-regen 70.0 :type-floor 20
           :food-sources 3
           ;; the Reach the food goal plants one big patch near the cells:
@@ -140,12 +143,16 @@
           ;; the pad's two levers (the dev panel can change them)
           :pad-x [:chase] :pad-y [:cohesion]
           ;; goals
-          :stick-order 0.3 :food-share 0.6 :split-share 0.3
+          :stick-order 0.3 :food-share 0.6
+          ;; round 8: a clump stops growing at fifty or sixty cells (a cell
+          ;; feels others only within r-max), so two of 30% each, or one of
+          ;; 25%, needed long herding; tried over 16 dishes at a tapper's pace
+          :split-share 0.25
           :spin-cells 15 :spin-min 0.35 :turn-speed 0.004
           ;; a colony with more than this share of its cells within rim-band
           ;; of the wall doesn't count as spinning
           :rim-band 0.07 :spin-rim-max 0.2
-          :travel-share 0.25 :travel-speed 0.008}))
+          :travel-share 0.2 :travel-speed 0.008}))
 
 (def bench-start
   "The bench's starting genome: barely sticky, so the cells start as a mist."

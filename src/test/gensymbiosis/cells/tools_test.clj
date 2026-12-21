@@ -74,6 +74,26 @@
       (let [r (call (ctx "cells-test-b") "cells_look" {:picture false})]
         (is (= 0.0 (get-in (data r) [:dish :time])))))))
 
+(deftest a-run-can-herd-the-cells
+  (let [c (assoc (ctx "cells-test-herd") :account {:sub "cells-test-herd" :name "Herdwick Tester"})]
+    (call c "cells_new" {:seed 5 :picture false})
+    (call c "cells_levers" {:set {"row 1" 0.3 "row 2" 0.3 "row 3" 0.3} :picture false})
+    (call c "cells_run" {:seconds 30 :until_goal true :picture false})
+    (testing "herd points are checked"
+      (is (:isError (call c "cells_run" {:seconds 1 :herd [{:x 0.5}]})))
+      (is (:isError (call c "cells_run" {:seconds 1 :herd [{:x 0.02 :y 0.02}]})))
+      (is (:isError (call c "cells_run" {:seconds 1 :herd (repeat 4 {:x 0.5 :y 0.5})}))))
+    (testing "herding the cells onto the patch reaches the food"
+      (let [patch (some #(when (:patch %) %) (get-in (data (call c "cells_look" {:picture false})) [:dish :food]))
+            go    #(call c "cells_run" {:seconds 30 :until_goal true :picture false
+                                        :herd [{:x (:x patch) :y (:y patch)}]})
+            r     (let [r (go)] (if (get-in (data r) [:events 0 :reached]) r (go)))]
+        (is (false? (:isError r)))
+        (is (= "Reach the food" (get-in (data r) [:events 0 :reached])))
+        ;; looked at only now: a watched dish runs at real time
+        (let [id (:id (first (filter #(= "Herdwick" (:player %)) (tools/dishes-list))))]
+          (is (some #(re-find #"herds the cells for 30.0 s toward" (:text %)) (:log (tools/dish-view id "viewer-h")))))))))
+
 (deftest people-can-watch-a-dish
   (let [c  (assoc (ctx "cells-test-watch") :account {:sub "cells-test-watch" :name "Ada Lovelace"})
         _  (call c "cells_new" {:seed 3 :picture false})

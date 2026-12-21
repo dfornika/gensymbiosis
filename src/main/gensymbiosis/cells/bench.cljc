@@ -310,6 +310,26 @@
           (update-in [:tools-used tool] (fnil inc 0))
           (assoc :tool nil)))))
 
+(defn herd
+  "One relay drop of a herd: the biggest colony not yet near the nearest of
+  `targets` ([[x y] ...]) gets a scent just ahead of it, on the side toward
+  that target, so it drifts there. Called every half second or so, with
+  the same scent drops a tap uses, it gathers clumps that never feel each
+  other (a cell feels others only within (:r-max cfg), so clumps stop
+  growing at fifty or sixty cells unless something brings them together).
+  The bench unchanged when every colony is there or no drop is ready."
+  [cfg b targets]
+  (if (empty? targets)
+    b
+    (let [near 0.05 lead 0.12
+          aim  (fn [{:keys [cx cy]}]
+                 (let [[tx ty] (apply min-key (fn [[x y]] (Math/hypot (- x cx) (- y cy))) targets)
+                       dx (- tx cx) dy (- ty cy) d (Math/hypot dx dy)]
+                   (when (> d near)
+                     (let [s (/ (min lead d) d)] [(+ cx (* s dx)) (+ cy (* s dy))]))))
+          spot (some aim (sim/colonies (:world b) cfg))]
+      (or (and spot (scent cfg b spot)) b))))
+
 (defn rewind
   "Pause and start scrubbing, at the latest frame (or, with `:oldest`, the
   oldest one kept)."

@@ -109,7 +109,7 @@
         r (assoc :now (let [v (get r k)] (if (number? v) (r3 v) v)))
         (gauges/not-yet g r c) (assoc :not_yet (gauges/not-yet g r c))
         (= :spin (:id g)) (assoc :also "a colony of 15+ cells, turning at least 0.004 dish widths a second, with under 20% of it on the wall")
-        (= :travel (:id g)) (assoc :also "the moving colony must hold a quarter of your cells")))))
+        (= :travel (:id g)) (assoc :also "the moving colony must hold a fifth of your cells")))))
 
 (defn- gauge-data [r]
   (when r
@@ -418,13 +418,21 @@
 
 (def unwatched-every "Steps between the frames a run keeps while nobody watches." 10)
 
+(def herd-every
+  "Seconds of dish time between a herd's scent drops: about as fast as the
+  drops come back (3 held, each back 2 seconds after it's used)."
+  0.5)
+
 (defn- run
   "Run bench `b` for `secs` of dish time (stopping early when a goal is
-  reached if `stop?`), noting the gauges once a second. With `pace?`, at
-  the speed of a clock, for people watching; either way the dish's view is
-  published every few frames. -> [b events trace]"
-  [b secs stop? pace?]
+  reached if `stop?`), noting the gauges once a second. With `herd` (a few
+  [x y] targets), a scent is dropped ahead of a straying colony every
+  `herd-every` seconds (rules/herd). With `pace?`, at the speed of a clock,
+  for people watching; either way the dish's view is published every few
+  frames. -> [b events trace]"
+  [b secs stop? pace? herd]
   (let [c     (cfg)
+        herd-n (max 1 (long (Math/round (/ herd-every (* (:dt c) (:steps-per-frame c))))))
         id    *id*
         frame (* (:dt c) (:steps-per-frame c))
         n     (long (Math/ceil (/ secs frame)))
@@ -439,7 +447,7 @@
             (when (pos? ahead) (Thread/sleep (long ahead))))))
       (if (or (>= i n) (not= :live (:mode b)) (and stop? (> (:goal b) goal0)))
         [b events trace]
-        (let [b'  (rules/advance c b)
+        (let [b'  (rules/advance c (if (and (seq herd) (zero? (mod i herd-n))) (rules/herd c b herd) b))
               ev  (cond-> []
                     (and (:just-done b') (not= (:just-done b') (:just-done b)))
                     (conj {:time (r2 (second (:just-done b'))) :reached (first (:just-done b'))
@@ -562,10 +570,19 @@
                       "A goal is met by holding its reading past the target for a few seconds; with "
                       "`until_goal` the run stops as soon as one is reached. Answers with what happened (goals "
                       "reached, a type dying out) and a trace, one row a second: [time order at_food colonies "
-                      "big_colonies spin turn drift cells].")
+                      "big_colonies spin turn drift cells]. "
+                      "With `herd` (one to three points), the run herds the cells there as it goes: every half "
+                      "second it drops a scent just ahead of the biggest colony not yet near its nearest point, "
+                      "on the side toward it, using your ordinary scent drops. Cells only feel each other within "
+                      "0.075, so clumps stop growing at fifty or sixty cells: herding is how to make big colonies "
+                      "(one point to gather them, two to split them into two piles, the patch to feed them, and the far "
+                      "side of the dish to set a gathered colony travelling: a herd that has arrived sits still).")
     :inputSchema {:type "object"
                   :properties {:seconds {:type "number" :minimum 0.1 :maximum max-run-seconds}
                                :until_goal {:type "boolean"}
+                               :herd {:type "array" :maxItems 3
+                                      :description "Points to herd the cells toward, e.g. [{\"x\": 0.33, \"y\": 0.5}, {\"x\": 0.67, \"y\": 0.5}]."
+                                      :items {:type "object" :properties xy-schema :required ["x" "y"]}}
                                :picture picture-schema}
                   :required ["seconds"]}}
    {:name "cells_rewind"
@@ -602,16 +619,21 @@
   "Run `b`, logging that it ran. With someone watching, at the speed of a
   clock, in one of `max-paced` slots (a paced run uses little CPU);
   otherwise flat out, in one of `max-runs`. ::busy if no slot comes free."
-  [b secs stop?]
-  (let [id    *id*
-        pace? (pos? (watchers id (System/currentTimeMillis)))
-        ^Semaphore slots (if pace? paced runs)]
-    (if (.tryAcquire slots 20 TimeUnit/SECONDS)
-      (try
-        (log! id "run" (str "runs the dish for " (r2 secs) " s" (when stop? ", or until a goal")) (rules/clock b))
-        (run b secs stop? pace?)
-        (finally (.release slots)))
-      ::busy)))
+  ([b secs stop?] (run-locked b secs stop? nil))
+  ([b secs stop? herd]
+   (let [id    *id*
+         pace? (pos? (watchers id (System/currentTimeMillis)))
+         ^Semaphore slots (if pace? paced runs)]
+     (if (.tryAcquire slots 20 TimeUnit/SECONDS)
+       (try
+         (log! id "run" (str (if (seq herd) "herds the cells for " "runs the dish for ") (r2 secs) " s"
+                             (when (seq herd)
+                               (str " toward " (str/join " and " (for [[x y] herd] (str "(" (r2 x) ", " (r2 y) ")")))))
+                             (when stop? ", or until a goal"))
+               (rules/clock b))
+         (run b secs stop? pace? herd)
+         (finally (.release slots)))
+       ::busy))))
 
 (defn- run-result [[b events trace]]
   {:bench b
@@ -714,14 +736,22 @@
                                      (r2 (:store b)))}))))))
 
       "cells_run"
-      (let [secs (:seconds args)]
-        (if-not (and (number? secs) (< 0 secs) (<= secs max-run-seconds))
+      (let [secs (:seconds args)
+            hs   (:herd args)
+            herd (when (sequential? hs) (mapv #(when (map? %) (point %)) hs))]
+        (cond
+          (not (and (number? secs) (< 0 secs) (<= secs max-run-seconds)))
           (fail (str "seconds must be more than 0 and at most " max-run-seconds))
+          (and (some? hs) (not (and (sequential? hs) (<= 1 (count hs) 3) (every? some? herd))))
+          (fail "herd is one to three points, like [{\"x\": 0.33, \"y\": 0.5}]")
+          (and herd (not (every? in-dish? herd)))
+          (fail "a herd point is outside the dish: it's the circle of radius 0.47 round (0.5, 0.5)")
+          :else
           (with-dish ctx pic?
             (fn [b]
               (if-not (= :live (:mode b))
                 {:error (str "the dish isn't running (" (name (:mode b)) "): rewind or start a new dish")}
-                (let [r (run-locked b secs (true? (:until_goal args)))]
+                (let [r (run-locked b secs (true? (:until_goal args)) herd)]
                   (if (= ::busy r)
                     {:error "the server is busy running another dish: try again in a few seconds"}
                     (run-result r))))))))
