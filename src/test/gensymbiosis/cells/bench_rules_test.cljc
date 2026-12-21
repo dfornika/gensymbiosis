@@ -116,3 +116,51 @@
         (is (< alone 0.3))
         (is (> herded 0.35))
         (is (> herded (* 1.5 alone)))))))
+
+(deftest the-four-moves-do-what-they-say
+  (let [rich  #(assoc % :store 1000.0)
+        mv    (fn [b m] (rules/make-move cfg (rich b) m))
+        speed #(:speed (:reading %))
+        b     (run (mv (rules/fresh cfg 4) [:gather]) 3)]
+    (is (< 0.9 (:clumping (:reading b))) "Gather: the mist forms clumps within seconds")
+    ;; and let them come to rest before tilting
+    (let [b (run b 7)]
+      (let [tilted (run (mv b [:tilt 0.5]) 3)]
+        (is (< 0.5 (rules/read-any (:genome tilted) [:chase])))
+        (is (< (* 4 (speed b)) (speed tilted)) "Tilt: the clumps start moving within seconds")
+        (let [settled (run (mv tilted [:settle]) 3)]
+        ;; (the genome drifts a little every second after)
+          (is (< (Math/abs (double (rules/read-any (:genome settled) [:chase]))) 0.02)
+              "Settle: every pull mutual")
+          (is (< (* 4 (speed settled)) (speed tilted)) "and they come to rest"))))
+    (testing "a move reaches every cell at once"
+      (let [w      (:world b)
+            gene   #(aget ^doubles (:genes (:world %)) 1)
+            before (gene b)
+            b'     (mv b [:tilt 0.8])]
+        (is (< 0.3 (Math/abs (- (gene b') before))))
+        (is (identical? w (:world b')))))
+    (testing "a kick turns every pull inside out for a moment"
+      (let [k (mv b [:kick])]
+        (is (rules/kicking k))
+        (is (< (:store k) 1000.0) "and costs energy")
+        (is (nil? (rules/kicking (run k 2))))))
+    (testing "refused while paused or unaffordable"
+      (is (nil? (rules/make-move cfg (assoc b :mode :scrub :store 1000.0) [:kick])))
+      (is (nil? (rules/make-move cfg (assoc b :store 0.0) [:kick]))))))
+
+(deftest moves-replay-after-a-rewind
+  (let [b0    (run (rules/fresh cfg 8) 2)
+        b1    (-> (rules/make-move cfg (assoc b0 :store 1000.0) [:gather])
+                  (run 1)
+                  (as-> b (rules/make-move cfg b [:kick]))
+                  (run 1)
+                  (as-> b (rules/make-move cfg b [:tilt 0.6]))
+                  (run 2))
+        after (sim/snapshot (:world b1))
+        t     (rules/clock b1)
+        i     (last (keep-indexed (fn [i f] (when (< (:t f) 1.5) i)) (:frames b1)))
+        b3    (let [b2 (rules/resume cfg (assoc b1 :mode :scrub :scrub i))]
+                (run b2 (- t (rules/clock b2))))]
+    (is (sim/same-state? (:world b3) after) "gather, kick and tilt replay at their moments")
+    (is (= (:genome b1) (:genome b3)))))

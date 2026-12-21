@@ -6,7 +6,9 @@
   colony, travel as a group) each teaches one lever and unlocks the next.
   Levers are coarse readings of the matrix (gensymbiosis.cells.levers);
   tapping the dish leaves a scent cells drift toward; gauges show what each
-  change did (gensymbiosis.cells.gauges).
+  change did (gensymbiosis.cells.gauges). The Moves tab, open first, has
+  four controls with one visible job each (Gather, Settle, Kick and Tilt;
+  see gensymbiosis.cells.bench), which reach every cell at once.
 
   The dish keeps its last ten seconds. Rewind pauses it so you can scrub
   back and forth, and resume from any moment. Because the dish draws all
@@ -76,6 +78,12 @@
 
 (defn undo! [] (put! (rules/undo (cfg) (bench))))
 
+(defn move!
+  "Make one of the four moves ([:gather], [:settle], [:tilt v] or [:kick];
+  see gensymbiosis.cells.bench). True if paid."
+  [m]
+  (put! (rules/make-move (cfg) (bench) m)))
+
 (defn scents-ready [b] (rules/scents-ready (cfg) b))
 
 (defn scent! [pt] (put! (rules/scent (cfg) (bench) pt)))
@@ -130,6 +138,7 @@
               :unlocked (sort (map name (:unlocked b))) :store (:store b)
               :frames (count (:frames b)) :ghost (count (:ghost b)) :divergence (:divergence b)
               :mode (name (:mode b)) :fps (:fps @!fps)
+              :chase (levers/read-lever (:genome b) [:chase]) :kicking (rules/kicking b)
               :scents (count (:scents b)) :scents-ready (scents-ready b) :tools-used (:tools-used b)
               :reading (dissoc r :occ)})))
 
@@ -356,9 +365,11 @@
        ($ :input {:ref ref :type "range" :min lo :max hi :step 0.01 :data-testid testid
                   :value (or draft value)
                   :on-change (fn [e]
-                               (let [v (js/parseFloat (.. e -target -value))]
-                                 (set-draft! v)
-                                 (reset! !preview (first (moved (:genome (bench)) {lever v})))))}))))
+                               ;; only while dragging (see tilt-slider)
+                               (when (= "input" (.. e -nativeEvent -type))
+                                 (let [v (js/parseFloat (.. e -target -value))]
+                                   (set-draft! v)
+                                   (reset! !preview (first (moved (:genome (bench)) {lever v}))))))}))))
 
 (def lever-names
   "Every lever a pad axis can drive, with its name and range."
@@ -436,6 +447,61 @@
           "Up: " (string/lower-case yn) " " ($ :b (fmt py 2)) " · Right: " (string/lower-case xn) " " ($ :b (fmt px 2))
           (when draft ($ :span {:class (if (> cost (:store b)) "bad" "")} " · costs " (fmt cost 1)))))))
 
+(def move-defs
+  [[:gather "Gather" "each colour clumps with its own"]
+   [:settle "Settle" "everything comes to rest"]
+   [:kick "Kick" "scatter, and let them re-form"]])
+
+(defui tilt-slider
+  "Tilt: the lopsided part of the matrix (the chase lever), set on release."
+  [{:keys [b]}]
+  (let [[draft set-draft!] (uix/use-state nil)
+        ref        (uix/use-ref nil)
+        value      (levers/read-lever (:genome b) [:chase])
+        v          (or draft value)
+        cost       (rules/move-cost (cfg) b [:tilt v])
+        on-release (uix/use-callback
+                    (fn [v] (move! [:tilt v]) (set-draft! nil) (reset! !preview nil))
+                    [])]
+    (use-release ref on-release)
+    ($ :label {:class "bench-lever bench-tilt"}
+       ($ :span {:class "bench-lever-label"} "Tilt " ($ :b (fmt v 2))
+          ($ :span {:class "muted"} " spin and swim")
+          (when draft ($ :span {:class (if (> cost (:store b)) "bad" "muted")} " costs " (fmt cost 1))))
+       ($ :span {:class "bench-tilt-row"}
+          ($ :span {:class "muted"} "◀")
+          ($ :input {:ref ref :type "range" :min -1 :max 1 :step 0.01 :data-testid "move-tilt"
+                     :value v
+                     :on-change (fn [e]
+                                  ;; only while dragging: React passes on the
+                                  ;; release too, which would leave a draft
+                                  ;; behind when the matrix's limits stop the
+                                  ;; tilt short of where it was let go
+                                  (when (= "input" (.. e -nativeEvent -type))
+                                    (let [v (js/parseFloat (.. e -target -value))]
+                                      (set-draft! v)
+                                      (reset! !preview (levers/set-lever (:genome (bench)) [:chase] v)))))})
+          ($ :span {:class "muted"} "▶")))))
+
+(defui moves-panel
+  "The four moves: fewer controls, each with one job you can see, and each
+  reaching every cell at once."
+  [{:keys [b]}]
+  (let [live? (= :live (:mode b))
+        kick  (rules/kicking b)]
+    ($ :<>
+       ($ :div {:class "bench-moves"}
+          (for [[k label means] move-defs]
+            (let [cost (rules/move-cost (cfg) b [k])]
+              ($ :button {:key (name k) :class (str "bench-move" (when (and (= k :kick) kick) " on"))
+                          :data-testid (str "move-" (name k))
+                          :disabled (or (not live?) (> cost (:store b)))
+                          :on-click #(move! [k])}
+                 ($ :b label)
+                 ($ :span {:class "bench-move-means"} means)
+                 ($ :span {:class "bench-move-cost"} "⚡" (fmt cost 1))))))
+       ($ tilt-slider {:b b}))))
+
 (def gauge-defs
   [[:clumping "Clumping" pct "share of cells in a colony"]
    [:colonies "Colonies" str "groups of 5 or more"]
@@ -492,7 +558,8 @@
 (def tab-defs
   ;; [id label open?-fn where]: :both shows in portrait and landscape,
   ;; :portrait only upright (sideways has the goal and gauges on the right)
-  [[:matrix "Matrix" (constantly true) :both]
+  [[:moves "Moves" (constantly true) :both]
+   [:matrix "Matrix" (constantly true) :both]
    [:drive "Drive" (constantly true) :both]
    [:shape "Shape" #(contains? % :cohesion) :both]
    [:gauges "Gauges" (constantly true) :portrait]
@@ -553,7 +620,7 @@
                "Kill " (dot t)))))))
 
 (defui control-strip [{:keys [b]}]
-  (let [[tab set-tab!] (uix/use-state :matrix)
+  (let [[tab set-tab!] (uix/use-state :moves)
         [part set-part!] (uix/use-state :row)
         [goals? set-goals!] (uix/use-state false)
         unlocked (:unlocked b)
@@ -638,6 +705,7 @@
           (if-not (open? tab)
             ($ :p {:class "muted"} (unlock-note tab))
             (case tab
+              :moves  ($ moves-panel {:b b})
               :matrix ($ :<>
                          ($ :div {:class "bench-switch" :role "radiogroup" :aria-label "Which part of the matrix"}
                             (for [[k label] parts]

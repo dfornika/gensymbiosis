@@ -7,6 +7,7 @@
   A ladder of goals (stick together, reach the food, split in two, spin a
   colony, travel as a group) each teaches one lever and unlocks the next.
   Levers are coarse readings of the matrix (gensymbiosis.cells.levers);
+  four moves (Gather, Settle, Tilt, Kick) do one visible thing each;
   a scent dropped on the dish draws the cells near it; gauges show what
   each change did (gensymbiosis.cells.gauges). Every change costs energy
   from a store that refills slowly.
@@ -76,7 +77,8 @@
 (defn- frame
   "A moment of the timeline: the dish and everything that steers it."
   [b]
-  (assoc (select-keys b [:genome :tuned-at :next-tick :scents :goal :held :unlocked :history :patch-at])
+  (assoc (select-keys b [:genome :tuned-at :next-tick :scents :goal :held :unlocked :history :patch-at
+                         :kick-until])
          :t (sim/clock (:world b))
          :snap (sim/snapshot (:world b))))
 
@@ -88,9 +90,13 @@
   (sim/transmute! (:world b) cfg [(:genome b)] ty x y (:turn-count cfg) (:turn-reach cfg))
   b)
 
-(defn- apply-input [cfg b {:keys [genome scent add turn t]}]
+(defn- apply-input [cfg b {:keys [genome hurry scent add turn kick t]}]
+  ;; a move's change reaches every cell at once, not over a few seconds
+  (when (and genome hurry)
+    (sim/shift-genes! (:world b) cfg [(:genome b)] [genome]))
   (let [b (cond-> b
             genome (assoc :genome genome :tuned-at t)
+            kick   (assoc :kick-until (+ t (:kick-seconds cfg)))
             scent  (update :scents #(->> (conj % {:x (first scent) :y (second scent) :t t})
                                          (take-last (:scents-max cfg))
                                          vec)))]
@@ -108,8 +114,10 @@
         ;; replay changes from the old run that are due
         [due later] (split-with #(<= (:t %) (+ t 1e-9)) (:pending b))
         b  (reduce #(apply-input cfg %1 %2) (assoc b :pending (vec later)) due)
-        g  (:genome b)]
-    (sim/step! w cfg [g] (live-scents cfg (:scents b) t))
+        g  (:genome b)
+        ;; a kick turns every pull inside out for a moment
+        cfg' (cond-> cfg (< t (or (:kick-until b) -1.0)) (assoc :invert true))]
+    (sim/step! w cfg' [g] (live-scents cfg (:scents b) t))
     (let [t' (sim/clock w)
           b  (update b :steps inc)
           b  (if (>= t' (:next-tick b))
@@ -275,6 +283,71 @@
           (update :store #(min (:store-max cfg) (+ % cost)))
           (assoc :undo nil)))))
 
+;; ---------------------------------------------------------------------------
+;; The four moves: fewer controls, each with one job you can see.
+;; - Gather: each colour keeps to its own kind and the pulls between
+;;   colours are about zero (cohesion and spread from (:gather cfg)), so
+;;   the mist forms clumps.
+;; - Settle: every pull made mutual (the matrix made symmetric). Mutual
+;;   pulls can't keep anything moving, so whatever has formed comes to rest.
+;; - Tilt: the lopsided part, round the cycle 1→2→3 (the chase lever).
+;;   Clumps spin and swim; tilted the other way, they turn the other way.
+;; - Kick: every pull inside out for a moment, which scatters the clumps;
+;;   they re-form, mixed differently.
+;; Gather, Settle and Tilt reach every cell at once (sim/shift-genes!)
+;; instead of over the few seconds a lever takes. (Heat, every cell
+;; jostled at random, was tried too: clumps shrugged it off.)
+
+(defn settled
+  "Genome `g` with every pull between its own types made mutual: each pair
+  meets halfway."
+  [g]
+  (let [m (:within g)]
+    (sim/clamp-genome
+     (assoc g :within (mapv (fn [i] (mapv (fn [j] (* 0.5 (+ (get-in m [i j]) (get-in m [j i]))))
+                                          (range 3)))
+                            (range 3))))))
+
+(defn gathered
+  "Genome `g` with cohesion and spread set to (:gather cfg)."
+  [cfg g]
+  (let [{:keys [cohesion spread]} (:gather cfg)]
+    (-> g (levers/set-lever [:cohesion] cohesion) (levers/set-lever [:spread] spread))))
+
+(defn- moved-genome [cfg g [kind v]]
+  (case kind
+    :gather (gathered cfg g)
+    :settle (settled g)
+    :tilt   (levers/set-lever g [:chase] v)
+    nil))
+
+(defn move-cost
+  "What `move` ([:gather], [:settle], [:tilt v] or [:kick]) costs on bench
+  `b`: the first three are priced like levers, by how far they move the
+  matrix; Kick costs a fixed amount."
+  [cfg b move]
+  (let [g (:genome b)]
+    (if-let [g' (moved-genome cfg g move)]
+      (levers/cost cfg (* 3.0 (sim/genome-distance g g')))
+      (:kick-cost cfg))))
+
+(defn make-move
+  "Make `move` ([:gather], [:settle], [:tilt v] or [:kick]). Nil if the
+  dish is paused or the store can't pay."
+  [cfg b move]
+  (let [cost (move-cost cfg b move)
+        g'   (moved-genome cfg (:genome b) move)]
+    (when (and (= :live (:mode b)) (>= (:store b) cost))
+      (-> (note-change cfg b (if g' {:genome g' :hurry true} {:kick true}))
+          (update :store - cost)
+          (assoc :undo nil)))))
+
+(defn kicking
+  "Seconds left of a kick on bench `b`, or nil."
+  [b]
+  (let [left (- (or (:kick-until b) -1.0) (clock b))]
+    (when (pos? left) left)))
+
 (defn scents-ready
   "How many scent drops you can make right now: (:scent-charges cfg), less
   each one dropped in the last (:scent-recharge cfg) seconds of dish time."
@@ -364,7 +437,9 @@
           (aset ys c (+ (aget ys c) (* e (- (* 2 (rand)) 1)))))))
     (-> b
         ;; goals and the count graph go back in time too
-        (merge (select-keys f [:genome :tuned-at :next-tick :scents :goal :held :unlocked :history :patch-at]))
+        (merge {:kick-until nil}
+               (select-keys f [:genome :tuned-at :next-tick :scents :goal :held :unlocked :history :patch-at
+                               :kick-until]))
         (assoc :mode :live
                :frames (subvec fs 0 (inc i))
                :ghost (vec (subvec fs (inc i)))

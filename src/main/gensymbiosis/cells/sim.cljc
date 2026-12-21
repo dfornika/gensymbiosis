@@ -250,10 +250,12 @@
 (defn compute-forces!
   "Cell-to-cell forces into :fxs/:fys, and neighbour counts (all, and own
   side) into :nbrs/:kins. A same-side pair gets an extra pull when its
-  side's drive leans toward staying together."
+  side's drive leans toward staying together. With (:invert cfg), every
+  pull is turned inside out (a kick)."
   [world cfg ^doubles bonus]
   (let [{:keys [k xs ys types genes fxs fys nbrs kins cell-of order]} world
-        {:keys [r-max beta per-side]} cfg
+        {:keys [r-max beta per-side invert]} cfg
+        sign   (if invert -1.0 1.0)
         n      (live-count world)
         g      (grid-size r-max)
         starts (build-grid! world g)]
@@ -284,7 +286,7 @@
                             (if (and (> r 0.0) (< r r-max))
                               (let [tj   (aget ^ints types j)
                                     own? (== si (quot tj per-side))
-                                    a    (+ (aget ^doubles genes (+ gi tj)) (if own? bi 0.0))
+                                    a    (* sign (+ (aget ^doubles genes (+ gi tj)) (if own? bi 0.0)))
                                     f    (force-kernel (/ r r-max) a beta)]
                                 (recur (inc s) (+ fx (* (/ rx r) f)) (+ fy (* (/ ry r) f))
                                        (inc nb) (if own? (inc kn) kn)))
@@ -637,6 +639,23 @@
      world)))
 
 (defn clock [world] (aget ^doubles (:clock world) 0))
+
+(defn shift-genes!
+  "Every cell's genes moved at once by the change from genomes `before` to
+  `after` (one per side), instead of drifting there at (:uptake cfg): each
+  cell keeps its own difference from its side's genome."
+  [world cfg before after]
+  (let [k     (:k world)
+        old   (target-matrix cfg before)
+        new   (target-matrix cfg after)
+        {:keys [genes types]} world]
+    (dotimes [i (live-count world)]
+      (let [gi (* k i) row (* k (aget ^ints types i))]
+        (dotimes [c k]
+          (let [v (+ (aget ^doubles genes (+ gi c))
+                     (- (aget ^doubles new (+ row c)) (aget ^doubles old (+ row c))))]
+            (aset ^doubles genes (+ gi c) (double (clamp-unit v)))))))
+    world))
 
 (defn togetherness
   "For each side, the mean number of own-side neighbours per cell in the

@@ -152,7 +152,11 @@
           ;; a colony with more than this share of its cells within rim-band
           ;; of the wall doesn't count as spinning
           :rim-band 0.07 :spin-rim-max 0.2
-          :travel-share 0.2 :travel-speed 0.008}))
+          :travel-share 0.2 :travel-speed 0.008
+          ;; the four moves (see gensymbiosis.cells.bench): Gather sets
+          ;; cohesion and spread to these; a kick lasts kick-seconds
+          :gather {:cohesion 0.5 :spread -0.17}
+          :kick-seconds 1.5 :kick-cost 15.0}))
 
 (def bench-start
   "The bench's starting genome: barely sticky, so the cells start as a mist."
