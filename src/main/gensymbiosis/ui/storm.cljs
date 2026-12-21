@@ -1,10 +1,20 @@
 (ns gensymbiosis.ui.storm
   "Storm: fly a small ship through the cells (gensymbiosis.cells.storm).
 
-  Touch: put a thumb down anywhere on the stage and drag. A short drag
-  points the ship, a longer one drives it, and it fires while the thumb is
-  down. The same works with a mouse. Keys: left and right (or A and D)
-  turn, up (or W) thrusts, space fires, and P pauses.
+  Mouse: the ship turns to the cursor, the right button thrusts and the
+  left one fires.
+
+  Touch: a thumb put down on the left half of the stage flies the ship the
+  way it's dragged; one on the right half aims and fires. With no thumb on
+  the right it points where it flies.
+
+  Keys: left and right (or A and D) turn, up (or W) thrusts, space fires,
+  and P pauses.
+
+  Gamepad: the left stick flies, the right stick aims and fires, so the
+  ship can back away from what it's shooting at. With the right stick at
+  rest it points where it flies, and a trigger, bumper or A fires. Start
+  or A begins a run, and Start pauses.
 
   The game steps at its own fixed rate; what's drawn is carried forward by
   the bit of time left over, so it moves smoothly at any frame rate."
@@ -31,34 +41,97 @@
 ;; Input
 
 (defonce !keys (atom #{}))
-(defonce !stick
-  ;; nil, or where the thumb went down and where it is now, in CSS pixels
-  ;; relative to the stage: {:id :x0 :y0 :x :y}
+(defonce !thumbs
+  ;; the thumbs down on the stage, by the job each has (:fly, :aim): where
+  ;; it went down and where it is now, in CSS pixels from the stage's
+  ;; corner, {:id :x0 :y0 :x :y}
+  (atom {}))
+
+(defonce !mouse
+  ;; the cursor in field units and the buttons held, {:x :y :fire? :thrust?};
+  ;; nil until it moves over the stage, and again once a turn key is pressed
   (atom nil))
 
-;; pixels of drag before the ship turns to it, before it thrusts, and for
-;; full thrust
-(def stick-point 10)
-(def stick-push 28)
-(def stick-full 75)
+;; pixels of drag before a thumb counts, and for full thrust
+(def thumb-rest 8)
+(def thumb-full 55)
 
-(defn stick-input
-  "What a thumb dragged dx, dy pixels asks of the ship."
-  [dx dy]
-  (let [d (js/Math.sqrt (+ (* dx dx) (* dy dy)))]
-    {:fire?  true
-     :aim    (when (> d stick-point) (js/Math.atan2 dy dx))
-     :thrust (-> (/ (- d stick-push) (- stick-full stick-push)) (max 0) (min 1))}))
+(defn- drag
+  "A thumb's [angle strength], or nil while it's still where it went down."
+  [{:keys [x0 y0 x y]}]
+  (when x
+    (let [dx (- x x0) dy (- y y0)
+          d  (js/Math.sqrt (+ (* dx dx) (* dy dy)))]
+      (when (> d thumb-rest)
+        [(js/Math.atan2 dy dx) (min 1 (/ (- d thumb-rest) (- thumb-full thumb-rest)))]))))
+
+(defn thumbs-input
+  "What the thumbs on the stage ask of the ship."
+  [{:keys [fly aim]}]
+  (let [[move thrust] (drag fly)
+        [aimed]       (drag aim)]
+    {:move move :thrust (or thrust 0) :aim (or aimed move) :fire? (some? aimed)}))
+
+(defn mouse-input
+  "What the mouse asks of `ship`: point at the cursor (unless it's on top
+  of the ship, where there's no telling which way that is), and thrust and
+  fire with the buttons."
+  [{:keys [x y fire? thrust?]} ship]
+  (let [dx (- x (:x ship)) dy (- y (:y ship))]
+    {:aim    (when (> (js/Math.sqrt (+ (* dx dx) (* dy dy))) 0.02) (js/Math.atan2 dy dx))
+     :thrust (if thrust? 1 0)
+     :fire?  (boolean fire?)}))
 
 (defn- keys-input [ks]
   {:turn   (- (if (ks :right) 1 0) (if (ks :left) 1 0))
    :thrust (if (ks :up) 1 0)
    :fire?  (boolean (ks :fire))})
 
+(def pad-rest
+  "How far a gamepad's stick can sit off centre and still be at rest."
+  0.2)
+
+(defn pad-stick
+  "A stick's [angle strength] from its two axes, or nil at rest. Strength
+  runs from 0 at the edge of rest to 1."
+  [x y]
+  (let [d (js/Math.sqrt (+ (* x x) (* y y)))]
+    (when (> d pad-rest)
+      [(js/Math.atan2 y x) (min 1 (/ (- d pad-rest) (- 1 pad-rest)))])))
+
+(defn pad-input
+  "What a gamepad asks of the ship, from its stick axes and the set of
+  buttons held (numbers of the browser's standard layout). Nil when it's
+  at rest, so the keys still work with one plugged in."
+  [[lx ly rx ry] held]
+  (let [[move thrust] (pad-stick (or lx 0) (or ly 0))
+        [aim]         (pad-stick (or rx 0) (or ry 0))
+        trigger?      (boolean (some held [0 4 5 6 7]))]
+    (when (or move aim trigger?)
+      {:move move :thrust (or thrust 0) :aim (or aim move)
+       :fire? (or (some? aim) trigger?)})))
+
+(defonce !pad
+  ;; the gamepad as read this frame: {:axes :held}, nil without one
+  (atom nil))
+
+(defn- read-pad []
+  (when (.-getGamepads js/navigator)
+    (let [pads (filter #(and % (.-connected ^js %)) (array-seq (.getGamepads js/navigator)))]
+      (when-let [^js p (or (first (filter #(= "standard" (.-mapping ^js %)) pads)) (first pads))]
+        {:axes (vec (.-axes p))
+         :held (into #{} (keep-indexed (fn [i ^js b] (when (or (.-pressed b) (> (.-value b) 0.3)) i))) (.-buttons p))}))))
+
 (defn- input []
-  (if-let [{:keys [x0 y0 x y]} @!stick]
-    (stick-input (- x x0) (- y y0))
-    (keys-input @!keys)))
+  (let [ks @!keys
+        kb (keys-input ks)]
+    (or (when (seq @!thumbs) (thumbs-input @!thumbs))
+        (when-let [{:keys [axes held]} @!pad] (pad-input axes held))
+        ;; the thrust and fire keys work along with the mouse
+        (when-let [m @!mouse]
+          (let [i (mouse-input m (:ship (game)))]
+            (assoc i :thrust (max (:thrust i) (:thrust kb)) :fire? (or (:fire? i) (:fire? kb)))))
+        kb)))
 
 (def key-names
   {"ArrowLeft" :left "KeyA" :left "ArrowRight" :right "KeyD" :right
@@ -76,6 +149,17 @@
 
 (defn- toggle-pause! []
   (when (= :playing (:phase (game))) (swap! !paused? not)))
+
+(defn- poll-pad!
+  "Read the gamepad for this frame, and act on Start and A as they go down."
+  []
+  (let [was  (:held @!pad)
+        pad  (reset! !pad (read-pad))
+        down (fn [b] (and (contains? (:held pad) b) (not (contains? was b))))
+        flying? (= :playing (:phase (game)))]
+    (cond
+      (and flying? (or (down 9) (and @!paused? (down 0)))) (toggle-pause!)
+      (and (not flying?) (or (down 9) (down 0)))           (begin!))))
 
 ;; ---------------------------------------------------------------------------
 ;; Running
@@ -116,7 +200,7 @@
           oy (cond (< y m) [0 1] (> y (- 1 m)) [0 -1] :else [0])]
     (f (+ x ox) (+ y oy))))
 
-(defn- draw-ship! [^js ctx px dpr {:keys [ship touching]} thrust t lead]
+(defn- draw-ship! [^js ctx px dpr {:keys [ship touching]} {:keys [thrust move]} t lead]
   (let [{:keys [x y vx vy heading]} ship
         r (* px (:hull cfg))]
     (wrapped
@@ -124,15 +208,18 @@
      (fn [x y]
        (.save ctx)
        (.translate ctx (* px x) (* px y))
-       (.rotate ctx heading)
-       ;; the flame
+       ;; the flame, behind the way it's being driven
        (when (pos? thrust)
+         (.save ctx)
+         (.rotate ctx (or move heading))
          (set! (.-fillStyle ctx) "#8fd8ff")
          (.beginPath ctx)
          (.moveTo ctx (* -0.55 r) (* 0.4 r))
          (.lineTo ctx (- (* r (+ 0.8 (* thrust (+ 0.6 (* 0.3 (js/Math.sin (* 60 t)))))))) 0)
          (.lineTo ctx (* -0.55 r) (* -0.4 r))
-         (.fill ctx))
+         (.fill ctx)
+         (.restore ctx))
+       (.rotate ctx heading)
        (set! (.-fillStyle ctx) (if (pos? touching) "#ff5566" "#0b1626"))
        (set! (.-strokeStyle ctx) "#ffffff")
        (set! (.-lineWidth ctx) (* 1.6 dpr))
@@ -163,7 +250,7 @@
         (.lineTo ctx (- x (* len wx)) (- y (* len wy)))))
     (.stroke ctx)))
 
-(defn- draw! [^js canvas {:keys [world bolts blasts weather forecast phase] :as g} lead thrust]
+(defn- draw! [^js canvas {:keys [world bolts blasts weather forecast phase] :as g} lead asked]
   (let [ctx  (.getContext canvas "2d")
         px   (.-width canvas)
         dpr  (or js/window.devicePixelRatio 1)
@@ -211,7 +298,7 @@
     ;; the ship blinks while nothing can hurt it, and is gone once it's lost
     (when (and (not (and (= :over phase) (not (:won? g))))
                (or (not= :playing phase) (> t (:grace cfg)) (< (mod t 0.3) 0.2)))
-      (draw-ship! ctx px dpr g thrust t lead))))
+      (draw-ship! ctx px dpr g asked t lead))))
 
 (defui field
   "The canvas, running and drawing the game every animation frame."
@@ -227,9 +314,10 @@
                          (when (and (pos? px) (not= px (.-width canvas)))
                            (set! (.-width canvas) px)
                            (set! (.-height canvas) px)))
+                       (poll-pad!)
                        (advance! now)
                        (draw! canvas (game) (if @!paused? 0 (:owed @!clock))
-                              (if (= :playing (:phase (game))) (:thrust (input)) 0))
+                              (if (= :playing (:phase (game))) (input) {:thrust 0}))
                        (js/requestAnimationFrame frame)))]
          (swap! !clock assoc :last nil)
          (js/requestAnimationFrame frame)
@@ -259,6 +347,7 @@
                   (when-not (or (typing? e) (.-ctrlKey e) (.-metaKey e) (.-altKey e))
                     (when-let [k (key-names (.-code e))]
                       (.preventDefault e)
+                      (when (#{:left :right} k) (reset! !mouse nil))
                       (swap! !keys conj k))
                     (when-not (.-repeat e)
                       (case (.-code e)
@@ -267,7 +356,7 @@
                         nil))))
            up   (fn [^js e] (when-let [k (key-names (.-code e))] (swap! !keys disj k)))
            ;; no key or thumb is held down once the page is out of sight
-           away (fn [] (reset! !keys #{}) (reset! !stick nil)
+           away (fn [] (reset! !keys #{}) (reset! !thumbs {}) (reset! !mouse nil)
                   (when (= :playing (:phase (game))) (reset! !paused? true)))
            hid  (fn [] (when js/document.hidden (away)))]
        (js/addEventListener "keydown" down)
@@ -320,34 +409,55 @@
          :else
          ($ :<>
             ($ :p (str "Last " (mm-ss (:run-seconds cfg)) " among the cells. They sting while they touch you, and they can smell you. Bolts are worth more when they burst several at once."))
-            ($ :p {:class "muted storm-for-touch"} "Drag anywhere to steer and fire. Drag further to thrust. Let go to recharge.")
-            ($ :p {:class "muted storm-for-keys"} "Arrows or WAD to fly, space to fire, P to pause. Or drag with the mouse.")))
+            (when @!pad
+              ($ :p {:data-testid "storm-pad-help"} "Gamepad: left stick flies, right stick aims and fires. A or Start to begin."))
+            ($ :p {:class "muted storm-for-touch"} "Left thumb: drag to fly. Right thumb: drag to aim and fire, let go to recharge.")
+            ($ :p {:class "muted storm-for-keys"} "Mouse: point to aim, left button fires, right button thrusts. Or arrows or WAD and space. P pauses.")))
        ($ :button {:class "storm-go" :data-testid "storm-go"
                    :on-click #(if paused? (reset! !paused? false) (begin!))}
           (cond paused? "Carry on" over? "Again" :else "Fly")))))
 
 (defn- stage-handlers
-  "Pointer handlers that turn a drag anywhere on the stage into the stick."
+  "Pointer handlers for the whole stage: thumbs and the mouse."
   [ref]
-  (let [at (fn [^js e] (let [r (.getBoundingClientRect ^js @ref)]
-                         [(- (.-clientX e) (.-left r)) (- (.-clientY e) (.-top r))]))
-        up (fn [^js e] (when (= (.-pointerId e) (:id @!stick)) (reset! !stick nil)))]
+  (let [at     (fn [^js e] (let [r (.getBoundingClientRect ^js @ref)]
+                             [(- (.-clientX e) (.-left r)) (- (.-clientY e) (.-top r)) (.-width r)]))
+        mouse? (fn [^js e] (= "mouse" (.-pointerType e)))
+        mouse! (fn [^js e]
+                 ;; a second button going down or up arrives as a move, so
+                 ;; every event says which are held
+                 (let [r (.getBoundingClientRect (.querySelector ^js @ref ".storm-field"))
+                       b (.-buttons e)]
+                   (reset! !mouse {:x (/ (- (.-clientX e) (.-left r)) (.-width r))
+                                   :y (/ (- (.-clientY e) (.-top r)) (.-height r))
+                                   :fire? (bit-test b 0) :thrust? (bit-test b 1)})))
+        job    (fn [^js e] (some (fn [[k v]] (when (= (.-pointerId e) (:id v)) k)) @!thumbs))
+        up     (fn [^js e]
+                 (if (mouse? e)
+                   (when @!mouse (mouse! e))
+                   (when-let [k (job e)] (swap! !thumbs dissoc k))))]
     {:on-pointer-down (fn [^js e]
-                        (when (and (nil? @!stick) (= :playing (:phase (game))) (not @!paused?)
+                        (when (and (= :playing (:phase (game))) (not @!paused?)
                                    (not (.closest (.-target e) "button")))
                           (.setPointerCapture (.-currentTarget e) (.-pointerId e))
-                          (let [[x y] (at e)]
-                            (reset! !stick {:id (.-pointerId e) :x0 x :y0 y :x x :y y}))))
+                          (if (mouse? e)
+                            (mouse! e)
+                            (let [[x y w] (at e)
+                                  k (if (< x (/ w 2)) :fly :aim)]
+                              (when-not (@!thumbs k)
+                                (swap! !thumbs assoc k {:id (.-pointerId e) :x0 x :y0 y :x x :y y}))))))
      :on-pointer-move (fn [^js e]
-                        (when (= (.-pointerId e) (:id @!stick))
-                          (let [[x y] (at e)
-                                {:keys [x0 y0]} @!stick
-                                dx (- x x0) dy (- y y0)
-                                d  (js/Math.sqrt (+ (* dx dx) (* dy dy)))
-                                ;; dragged past full, the stick's middle follows,
-                                ;; so turning back is always a short way
-                                k  (if (> d stick-full) (- 1 (/ stick-full d)) 0)]
-                            (swap! !stick assoc :x x :y y :x0 (+ x0 (* k dx)) :y0 (+ y0 (* k dy))))))
+                        (if (mouse? e)
+                          (mouse! e)
+                          (when-let [k (job e)]
+                            (let [[x y] (at e)
+                                  {:keys [x0 y0]} (@!thumbs k)
+                                  dx (- x x0) dy (- y y0)
+                                  d  (js/Math.sqrt (+ (* dx dx) (* dy dy)))
+                                  ;; dragged past full, the middle follows, so
+                                  ;; turning back is always a short way
+                                  f  (if (> d thumb-full) (- 1 (/ thumb-full d)) 0)]
+                              (swap! !thumbs update k assoc :x x :y y :x0 (+ x0 (* f dx)) :y0 (+ y0 (* f dy)))))))
      :on-pointer-up up
      :on-pointer-cancel up
      :on-lost-pointer-capture up}))
@@ -356,7 +466,7 @@
   (let [g       (use-game)
         paused? @!paused?
         ref     (uix/use-ref nil)
-        stick   @!stick
+        thumbs  @!thumbs
         playing? (= :playing (:phase g))]
     (use-keys)
     ($ :main (merge {:class "storm-view" :data-testid "storm" :ref ref
@@ -375,11 +485,11 @@
              ($ field)
              (when playing? ($ sky {:g g}))
              (when (or paused? (not playing?)) ($ cover {:g g :paused? paused?})))
-          (when (and playing? (not paused?) (not stick))
-            ($ :p {:class "storm-pad muted"} "drag here or anywhere")))
-       (when stick
-         ($ :div {:class "storm-stick" :style {:left (:x0 stick) :top (:y0 stick)}}
-            ($ :i {:style {:transform (str "translate(" (- (:x stick) (:x0 stick)) "px," (- (:y stick) (:y0 stick)) "px)")}}))))))
+          (when (and playing? (not paused?))
+            ($ :div {:class "storm-pad muted"} ($ :span "fly") ($ :span "aim and fire"))))
+       (for [[k {:keys [x0 y0 x y]}] thumbs]
+         ($ :div {:key (name k) :class "storm-stick" :style {:left x0 :top y0}}
+            ($ :i {:style {:transform (str "translate(" (- x x0) "px," (- y y0) "px)")}}))))))
 
 (defn ^:export debug
   "For the screenshot script: the numbers of the game."

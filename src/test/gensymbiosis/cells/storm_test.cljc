@@ -49,6 +49,10 @@
     (is (< (Math/abs (:vy (:ship b))) (Math/abs (:vy (:ship a)))) "slowing")
     (is (pos? (:vx (:ship (fly (fly g 0.35 {:turn 1}) 0.3 {:thrust 1})))) "a right turn goes right")
     (is (near? 0.0 (:heading (:ship (fly g 1 {:aim 0.0})))) "it turns to where the stick points"))
+  (testing "it can fly one way and point another"
+    (let [ship (:ship (fly (cells-at! (playing 1) 1 0.1 0.1) 0.5 {:thrust 1.0 :move 0.0 :aim Math/PI}))]
+      (is (pos? (:vx ship)))
+      (is (near? -1.0 (Math/cos (:heading ship))))))
   (let [ship (:ship (fly (cells-at! (playing 1) 1 0.1 0.5) 3 {:thrust 1.0}))]
     (is (and (<= 0.0 (:x ship)) (< (:x ship) 1.0) (<= 0.0 (:y ship)) (< (:y ship) 1.0)))))
 
