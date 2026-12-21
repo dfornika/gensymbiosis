@@ -11,10 +11,12 @@
   Keys: left and right (or A and D) turn, up (or W) thrusts, space fires,
   and P pauses.
 
-  Gamepad: the left stick flies, the right stick aims and fires, so the
-  ship can back away from what it's shooting at. With the right stick at
-  rest it points where it flies, and a trigger, bumper or A fires. Start
-  or A begins a run, and Start pauses.
+  Gamepad: a trigger, bumper or A fires, and the sticks work one of two
+  ways, which Y swaps. In `:aim` the left stick flies and the right one
+  points the ship; without the right one it points where it flies. In
+  `:strafe` they work as in a first-person shooter: the left stick moves
+  the ship forward, back and sideways from where it points, and the right
+  one turns it. Start or A begins a run, and Start pauses.
 
   The game steps at its own fixed rate; what's drawn is carried forward by
   the bit of time left over, so it moves smoothly at any frame rate."
@@ -99,21 +101,59 @@
     (when (> d pad-rest)
       [(js/Math.atan2 y x) (min 1 (/ (- d pad-rest) (- 1 pad-rest)))])))
 
+(def stick-ways
+  "The ways the sticks can work: what each is called, and what to say of it."
+  {:aim    ["Aim" "Left stick flies, right stick points the ship."]
+   :strafe ["Strafe" "Left stick moves ahead, back and sideways from where the ship points, right stick turns it."]})
+
+(def sticks-key "gensymbiosis-storm-sticks")
+
+(defonce !sticks
+  ;; there's no localStorage where the tests run
+  (atom (if (= "strafe" (some-> js/globalThis .-localStorage (.getItem sticks-key))) :strafe :aim)))
+
+(defn- swap-sticks! []
+  (.setItem js/localStorage sticks-key (name (swap! !sticks {:aim :strafe :strafe :aim}))))
+
+(defn- turn-of
+  "How hard a stick pushed `x` sideways turns the ship, -1 to 1: finer near
+  the middle, for keeping something in the sights."
+  [x]
+  (let [d (abs x)]
+    (if (> d pad-rest)
+      (* (js/Math.sign x) (js/Math.pow (min 1 (/ (- d pad-rest) (- 1 pad-rest))) 1.5))
+      0)))
+
 (defn pad-input
-  "What a gamepad asks of the ship, from its stick axes and the set of
-  buttons held (numbers of the browser's standard layout). Nil when it's
-  at rest, so the keys still work with one plugged in."
-  [[lx ly rx ry] held]
+  "What a gamepad asks of the ship, from the way its sticks work (a key of
+  stick-ways), its axes, the set of buttons held (numbers of the browser's
+  standard layout) and the ship's heading. With `hold?` the ship keeps
+  pointing as it is rather than where it flies. Nil when the pad's at
+  rest, so the keys still work with one plugged in."
+  [way [lx ly rx ry] held heading hold?]
   (let [[move thrust] (pad-stick (or lx 0) (or ly 0))
-        [aim]         (pad-stick (or rx 0) (or ry 0))
-        trigger?      (boolean (some held [0 4 5 6 7]))]
-    (when (or move aim trigger?)
-      {:move move :thrust (or thrust 0) :aim (or aim move)
-       :fire? (or (some? aim) trigger?)})))
+        thrust  (or thrust 0)
+        fire?   (boolean (some held [0 4 5 6 7]))]
+    (if (= :strafe way)
+      (let [turn (turn-of (or rx 0))]
+        (when (or move fire? (not (zero? turn)))
+          ;; the stick's up is the ship's ahead
+          {:move (when move (+ heading move (/ js/Math.PI 2))) :thrust thrust :turn turn :fire? fire?}))
+      (let [[aim] (pad-stick (or rx 0) (or ry 0))]
+        (when (or move aim fire?)
+          {:move move :thrust thrust :aim (or aim (when-not hold? move)) :fire? fire?})))))
 
 (defonce !pad
-  ;; the gamepad as read this frame: {:axes :held}, nil without one
+  ;; the gamepad as read this frame, nil without one: {:axes :held :hold?}.
+  ;; Once the right stick has pointed the ship it stays pointed (:hold?)
+  ;; until the left stick is let go too, so it never swings round by itself.
   (atom nil))
+
+(defn holding?
+  "Whether the ship should hold where it points, given whether it was."
+  [was? [lx ly rx ry]]
+  (boolean (or (pad-stick (or rx 0) (or ry 0))
+               (and was? (pad-stick (or lx 0) (or ly 0))))))
 
 (defn- read-pad []
   (when (.-getGamepads js/navigator)
@@ -126,7 +166,8 @@
   (let [ks @!keys
         kb (keys-input ks)]
     (or (when (seq @!thumbs) (thumbs-input @!thumbs))
-        (when-let [{:keys [axes held]} @!pad] (pad-input axes held))
+        (when-let [{:keys [axes held hold?]} @!pad]
+          (pad-input @!sticks axes held (:heading (:ship (game))) hold?))
         ;; the thrust and fire keys work along with the mouse
         (when-let [m @!mouse]
           (let [i (mouse-input m (:ship (game)))]
@@ -151,12 +192,18 @@
   (when (= :playing (:phase (game))) (swap! !paused? not)))
 
 (defn- poll-pad!
-  "Read the gamepad for this frame, and act on Start and A as they go down."
+  "Read the gamepad for this frame, and act on Start, A and Y as they go
+  down."
   []
-  (let [was  (:held @!pad)
-        pad  (reset! !pad (read-pad))
+  (let [{was :held hold? :hold?} @!pad
+        pad  (reset! !pad (when-let [p (read-pad)] (assoc p :hold? (holding? hold? (:axes p)))))
         down (fn [b] (and (contains? (:held pad) b) (not (contains? was b))))
         flying? (= :playing (:phase (game)))]
+    ;; a cursor left lying on the field mustn't turn the ship whenever the
+    ;; pad's at rest, so using the pad puts the mouse aside until it moves
+    (when (and pad (or (seq (:held pad)) (pad-input :aim (:axes pad) #{} 0 false)))
+      (reset! !mouse nil))
+    (when (down 3) (swap-sticks!))
     (cond
       (and flying? (or (down 9) (and @!paused? (down 0)))) (toggle-pause!)
       (and (not flying?) (or (down 9) (down 0)))           (begin!))))
@@ -410,9 +457,13 @@
          ($ :<>
             ($ :p (str "Last " (mm-ss (:run-seconds cfg)) " among the cells. They sting while they touch you, and they can smell you. Bolts are worth more when they burst several at once."))
             (when @!pad
-              ($ :p {:data-testid "storm-pad-help"} "Gamepad: left stick flies, right stick aims and fires. A or Start to begin."))
+              ($ :p {:data-testid "storm-pad-help"} "Gamepad: triggers and bumpers fire. A or Start to begin."))
             ($ :p {:class "muted storm-for-touch"} "Left thumb: drag to fly. Right thumb: drag to aim and fire, let go to recharge.")
             ($ :p {:class "muted storm-for-keys"} "Mouse: point to aim, left button fires, right button thrusts. Or arrows or WAD and space. P pauses.")))
+       (when @!pad
+         (let [[label say] (stick-ways @!sticks)]
+           ($ :p {:class "muted" :data-testid "storm-sticks"}
+              ($ :b (str "Sticks: " label)) (str ". " say " Y swaps."))))
        ($ :button {:class "storm-go" :data-testid "storm-go"
                    :on-click #(if paused? (reset! !paused? false) (begin!))}
           (cond paused? "Carry on" over? "Again" :else "Fly")))))
