@@ -29,6 +29,11 @@ With `GENSYMBIOSIS_OTEL=true`, the standard OpenTelemetry variables apply:
   `gensymbiosis.jvm.cpu_pct` and the rest).
 - **Logs:** every log line, as an OpenTelemetry log record.
 
+If nothing is listening at the endpoint, the app runs as usual and drops the
+telemetry. It says so in one line, at most every 10 minutes, and starts
+sending by itself once the collector is up, so the order you start them in
+doesn't matter.
+
 To look at it locally, start Grafana's all-in-one OpenTelemetry image
 ([grafana/otel-lgtm](https://github.com/grafana/docker-otel-lgtm): Grafana,
 Prometheus, Tempo, Loki and a collector in one container, meant for
