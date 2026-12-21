@@ -589,7 +589,7 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
   main.bench-view { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "dish" "strip"; padding: .3rem .4rem; gap: .35rem; }
   /* the strip has a fixed height (head, goal line, tabs, a switch and three
      one-line sliders); the dish takes whatever is left above it */
-  .bench-strip { height: min(17.5rem, calc(var(--bench-h) * .6)); }
+  .bench-strip { height: min(19.5rem, calc(var(--bench-h) * .62)); }
   .bench-center { min-height: 0; overflow: hidden; }
   /* --dish is measured from the space .bench-center has (see use-fit) */
   .bench-dish { width: var(--dish, min(100%, 18rem)); }
@@ -694,3 +694,12 @@ main.watch-view { display: block; padding: .4rem .8rem .8rem; color: #dfe6f0; bo
 
 /* Why a goal isn't done yet: one line a player can act on */
 .bench-not-yet, .watch-not-yet { margin: .2rem 0; font-size: .82rem; color: #b9c4d8; font-style: italic; }
+/* the goal panel keeps three lines for its hint, so the gauges under it
+   don't jump as hints come and go */
+.bench-goals .bench-not-yet { min-height: calc(3 * 1.35 * .82rem); line-height: 1.35; }
+/* under the goal in the strip: a slot of fixed height (the goal line and a
+   hint cut to two lines), so the tabs and sliders below never move */
+.bench-status { flex-shrink: 0; height: 3.2rem; overflow: hidden; }
+.bench-status .bench-goal-short, .bench-status .bench-done { margin: 0; line-height: 1.2rem; }
+.bench-status .bench-not-yet { margin: 0; font-size: .78rem; line-height: 1rem; cursor: pointer;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }

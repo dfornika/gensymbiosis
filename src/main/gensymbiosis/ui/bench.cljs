@@ -478,7 +478,8 @@
             ($ :li {:key (str id) :class (cond (< k i) "done" (= k i) "now" :else "later")}
                (cond (< k i) "✓ " (= k i) "▸ " :else "") name)))
        ($ :p {:class "bench-hint"} (if g (:hint g) "All five done. Next round: more ways to steer."))
-       (when-let [n (gauges/not-yet g (:reading b) (cfg))] ($ :p {:class "bench-not-yet"} n))
+       ;; always there, so the gauges below stay put as hints come and go
+       ($ :p {:class "bench-not-yet"} (or (gauges/not-yet g (:reading b) (cfg)) ""))
        ($ :p {:class "muted bench-hint"} "Tap the dish to leave a scent.")
        ($ :div {:class "bench-row"}
           ($ :button {:class "quiet" :on-click new-dish!} "New dish")))))
@@ -596,16 +597,22 @@
                         :disabled (not live?) :aria-hidden (not live?) :tab-index (if live? 0 -1)
                         :on-click undo!}
                "Undo +" (fmt (if live? cost 0) 1))))
-       (if-let [[d t] (and (:just-done b) (< (- (clock) (second (:just-done b))) 8) (:just-done b))]
-         ($ :p {:class "bench-done" :data-testid "bench-done"} "✓ " d " done."
-            (when (some #(not= :cells %) (:unlocks (first (filter (fn [g] (= d (:name g))) gauges/goals))))
-              " New controls unlocked."))
-         (let [gl (get gauges/goals (:goal b))]
-           ($ :<>
-              ($ :p {:class "bench-goal-short" :data-testid "bench-goal-short"}
-                 (if gl (:short gl) "Next round: more ways to steer."))
-              (when-let [n (gauges/not-yet gl (:reading b) (cfg))]
-                ($ :p {:class "bench-not-yet" :data-testid "bench-not-yet"} n)))))
+       ;; a slot of fixed height, so the controls below don't jump when a
+       ;; hint comes, goes or changes length; a long hint is cut to two
+       ;; lines, and tapping it opens the goal list, which has it whole
+       ($ :div {:class "bench-status"}
+          (if-let [[d t] (and (:just-done b) (< (- (clock) (second (:just-done b))) 8) (:just-done b))]
+            ($ :p {:class "bench-done" :data-testid "bench-done"} "✓ " d " done."
+               (when (some #(not= :cells %) (:unlocks (first (filter (fn [g] (= d (:name g))) gauges/goals))))
+                 " New controls unlocked."))
+            (let [gl (get gauges/goals (:goal b))]
+              ($ :<>
+                 ($ :p {:class "bench-goal-short" :data-testid "bench-goal-short"}
+                    (if gl (:short gl) "Next round: more ways to steer."))
+                 (when-let [n (gauges/not-yet gl (:reading b) (cfg))]
+                   ($ :p {:class "bench-not-yet" :data-testid "bench-not-yet" :title n
+                          :on-click #(set-goals! true)}
+                      n))))))
        (when goals?
          ($ :div {:class "bench-goals-pop" :data-testid "bench-goals-pop"}
             ($ goal-panel {:b b})))
