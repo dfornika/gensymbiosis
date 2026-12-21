@@ -609,6 +609,19 @@ main.bench-view { --bench-h: calc(100dvh - 5.2rem); height: var(--bench-h); disp
   .bench-g-means { display: none; }
 }
 /* round 4: the matrix switch, losing, and the dev panel */
+/* the four moves */
+.bench-moves { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+.bench-move { display: flex; flex-direction: column; align-items: center; gap: .1rem; padding: .45rem .3rem; min-height: 4.2rem; line-height: 1.15;
+  background: #1b2234; border: 1px solid #2e3a56; color: #e8ecf6; border-radius: .6rem; }
+.bench-move:active:not(:disabled) { background: #263048; }
+.bench-move b { font-size: .95rem; }
+.bench-move-means { font-size: .72rem; color: #aab4c8; text-align: center; }
+.bench-move-cost { font-size: .7rem; color: #8892a6; }
+.bench-move.on { background: #3a2f5a; border-color: #b07bff; }
+.bench-move:disabled { opacity: .45; }
+.bench-tilt { margin-top: .5rem; }
+.bench-tilt-row { display: flex; align-items: center; gap: .35rem; }
+.bench-tilt-row input { flex: 1; }
 .bench-switch { display: flex; gap: 0; border: 1px solid #263048; border-radius: .5rem; overflow: hidden; flex-shrink: 0; }
 .bench-switch-opt { flex: 1; background: transparent; color: #aab4c8; border: 0; border-right: 1px solid #263048; border-radius: 0; min-height: 2rem; padding: .1rem .3rem; font-size: .82rem; }
 .bench-switch-opt:last-child { border-right: 0; }
