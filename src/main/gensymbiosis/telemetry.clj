@@ -267,6 +267,52 @@
                  (.build))})
 
 ;; ---------------------------------------------------------------------------
+;; A collector that isn't up
+;;
+;; The SDK tries to export every few seconds and logs a whole stack trace
+;; each time it can't connect. It carries on by itself once the collector is
+;; there, so one line now and then says all there is to say.
+
+(def ^:private unreachable-every-ms (* 10 60 1000))
+
+(defn- unreachable?
+  "Is this signal an OpenTelemetry exporter failing to reach its collector?
+  (One that was reached and refused the data is left alone.)"
+  [{:keys [ns error]}]
+  (and (str/starts-with? (str ns) "io.opentelemetry.exporter")
+       (instance? java.io.IOException error)))
+
+(defn- echo?
+  "The metric reader's bare \"Exporter failed\", which follows every failure
+  the exporter has already explained."
+  [{:keys [ns msg_]}]
+  (and (= "io.opentelemetry.sdk.metrics.export.PeriodicMetricReader" (str ns))
+       (= "Exporter failed" (force msg_))))
+
+(defn quiet-unreachable
+  "Returns (fn [signal]) for a handler's :xfn: an exporter that can't reach
+  its collector gets one line, then silence for ten minutes. Every other
+  signal passes through as it is. `now-ms` gives the time (for tests)."
+  ([] (quiet-unreachable #(quot (System/nanoTime) 1000000)))
+  ([now-ms]
+   (let [last-said (atom nil)]
+     (fn [signal]
+       (cond
+         (echo? signal) nil
+         (not (unreachable? signal)) signal
+         :else
+         (let [now (now-ms)
+               [before after] (swap-vals! last-said
+                                          #(if (or (nil? %) (>= (- now %) unreachable-every-ms)) now %))]
+           (when (not= before after)
+             (-> signal
+                 (assoc :level :warn
+                        :msg_ (str "Can't reach the OpenTelemetry collector (" (ex-message (:error signal))
+                                   "), so telemetry is dropped until it's up. Still trying;"
+                                   " not saying so again for 10 minutes."))
+                 (dissoc :error)))))))))
+
+;; ---------------------------------------------------------------------------
 ;; Starting and stopping
 
 (defn start!
@@ -286,7 +332,7 @@
     (tel/remove-handler! :default/console)
     (tel/add-handler! :gensymbiosis/stdout
                       (tel/handler:console {:output-fn (output-fn s)})
-                      (cond-> {:async nil}
+                      (cond-> {:async nil :xfn (quiet-unreachable)}
                         (not requests) (assoc :id-filter {:disallow #{:http/request}})))
     (when otel?
       (when-let [h (requiring-resolve 'taoensso.telemere.open-telemetry/handler:open-telemetry)]

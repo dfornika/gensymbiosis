@@ -52,3 +52,23 @@
       (let [s (tel/with-signal (h {:request-method :post :uri "/x/y"}))]
         (is (= :http/request (:id s)))
         (is (= "POST /x/y" (force (:msg_ s))))))))
+
+(deftest a-missing-collector-is-mentioned-once
+  (let [now  (atom 0)
+        f    (t/quiet-unreachable #(deref now))
+        fail {:ns "io.opentelemetry.exporter.otlp.internal.HttpExporter" :level :error
+              :msg_ "Failed to export 92 metrics."
+              :error (java.net.ConnectException. "Failed to connect to localhost/127.0.0.1:4318")}
+        said (f fail)]
+    (is (= :warn (:level said)))
+    (is (str/includes? (:msg_ said) "localhost/127.0.0.1:4318"))
+    (is (nil? (:error said)) "no stack trace")
+    (is (nil? (f fail)) "the next one is dropped")
+    (reset! now (* 11 60 1000))
+    (is (some? (f fail)) "and it's mentioned again later")
+    (is (nil? (f {:ns "io.opentelemetry.sdk.metrics.export.PeriodicMetricReader"
+                  :level :warn :msg_ "Exporter failed"})))
+    (testing "everything else passes through"
+      (is (= signal (f signal)))
+      (let [refused (dissoc fail :error)] (is (= refused (f refused))))
+      (let [ours (assoc fail :ns "gensymbiosis.system")] (is (= ours (f ours)))))))
