@@ -90,3 +90,29 @@
       (let [r' (assoc r :cols [{:n 9 :spin 0.8 :turn 0.01 :rim 0.0 :speed 0.0}
                                {:n 120 :spin 0.1 :turn 0.001 :rim 0.0 :speed 0.0}])]
         (is (re-find #"9-cell colony is whirling" (gauges/not-yet (nth gauges/goals 3) r' cfg)))))))
+
+(deftest herding-gathers-clumps
+  (let [g  {:within [[0.5 0.2 0.2] [0.2 0.5 0.2] [0.2 0.2 0.5]] :rival [0.0 0.0 0.0] :drive 0.0}
+        ;; a fresh dish each time: a bench's world is changed in place
+        b0 #(assoc (rules/fresh cfg 1) :genome g)
+        ;; the biggest colony's best share of the cells, from 10 to 30 seconds in
+        share (fn [herd?]
+                (loop [b (run (b0) 10) i 0 best 0.0]
+                  (if (= i 40)
+                    best
+                    (let [b (run (if herd? (rules/herd cfg b [[0.5 0.5]]) b) 0.5)
+                          w (:world b)]
+                      (recur b (inc i) (max best (/ (:n (first (sim/colonies w cfg))) (sim/live-count w))))))))]
+    (testing "no targets, no change"
+      (let [b (b0)] (is (= b (rules/herd cfg b [])))))
+    (testing "a drop lands between a colony and its target"
+      (let [b (run (b0) 5)
+            h (rules/herd cfg b [[0.5 0.5]])
+            {:keys [x y]} (last (:scents h))]
+        (is (= (inc (count (:scents b))) (count (:scents h))))
+        (is (< (Math/hypot (- x 0.5) (- y 0.5)) 0.47))))
+    (testing "clumps left alone stay small; herded, one holds a big share of the cells"
+      (let [alone (share false) herded (share true)]
+        (is (< alone 0.3))
+        (is (> herded 0.35))
+        (is (> herded (* 1.5 alone)))))))

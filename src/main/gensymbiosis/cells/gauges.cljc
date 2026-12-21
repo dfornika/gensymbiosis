@@ -165,9 +165,9 @@
       (not (ok-wall best)) (str "Your best spinner (" (:n best) " cells) is pressed against the wall: "
                                 "draw it into open water.")
       (not (ok-spin best))
-      (str "Your best spinner (" (:n best) " cells) is " (f2 (:spin best)) " of " (f2 (:spin-min cfg))
-           " spin: its cells churn more than they circle."
-           (when (> (:n best) 80) " Big colonies churn; a smaller one (15 to 60 cells) whirls more easily."))
+      (str "Your best spinner (" (:n best) " cells) is " (f2 (:spin best)) " of " (f2 (:spin-min cfg)) " spin. "
+           (when (> (:n best) 80) "Big colonies churn. ")
+           "Spinners keep each colour to its own kind and chasing the next: cohesion 0.5, spread -0.17, chase 0.5.")
       (not (ok-turn best)) (str "Your best spinner (" (:n best) " cells) circles but too slowly: "
                                 (f3 (:turn best)) " of " (f3 (:turn-speed cfg)) ". Chase drives the turning.")
       :else "Spinning! Hold it there.")))
@@ -179,23 +179,23 @@
   (when (and g r (not ((:test g) r cfg)))
     (case (:id g)
       :stick (str "Order is " (f2 (/ (Math/floor (* 100.0 (:order r))) 100.0)) " of " (f2 (:stick-order cfg))
-                  ": the cells are still too spread out. Make them like each other more.")
+                  ": the cells are still too spread out. Raise every row a little (to about 0.3).")
       :food  (str (pct-down (:at-food r)) " of your cells are on the patch; " (pct (:food-share cfg))
                   " need to be. Scents just ahead of a clump lead it in.")
       :split (let [need (* (:split-share cfg) (:n r))
                    [a b] (map :n (:cols r))]
                (str "Each of two colonies needs " (Math/round (double need)) " cells (" (pct (:split-share cfg))
                     "). The biggest now: " (or a 0) (when b (str " and " b)) ". "
-                    "Try making one colour shun the others and keep to its own kind."))
+                    "Clumps stop growing at about 60 cells: herd them into two piles with scents just beyond the strays."))
       :spin  (not-yet-spin r cfg)
       :travel (let [need (* (:travel-share cfg) (:n r))
                     big  (filter #(>= (:n %) need) (:cols r))
                     best (first (sort-by #(- (:speed %)) big))]
                 (if best
                   (str "Your " (:n best) "-cell colony is moving at " (f3 (:speed best)) " of "
-                       (f3 (:travel-speed cfg)) ". Chase sets groups moving.")
-                  (str "No colony holds a quarter of your cells (" (Math/round (double need))
-                       ") yet. Gather them into one first.")))
+                       (f3 (:travel-speed cfg)) ". Lead it with scents just ahead of it.")
+                  (str "No colony holds a fifth of your cells (" (Math/round (double need))
+                       ") yet. Herd them into one pile with scents just beyond the strays.")))
       nil)))
 
 (def goals
@@ -213,7 +213,7 @@
     :hold 3 :unlocks [:chase]}
    {:id :split  :name "Split in two"
     :short "two big colonies at once"
-    :hint "Make two colonies that each hold almost a third of your cells."
+    :hint "Make two colonies that each hold a quarter of your cells."
     :test (fn [r _] (>= (:split r) 2))
     :hold 5 :unlocks [:cells]}
    {:id :spin   :name "Spin a colony"
@@ -223,6 +223,6 @@
     :hold 4 :unlocks []}
    {:id :travel :name "Travel as a group"
     :short "a big colony on the move"
-    :hint "Move a colony holding a quarter of your cells across the dish."
+    :hint "Move a colony holding a fifth of your cells across the dish."
     :test (fn [r _] (boolean (:travelling r)))
     :hold 5 :unlocks []}])
