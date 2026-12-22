@@ -11,6 +11,9 @@
   Keys: left and right (or A and D) turn, up (or W) thrusts, space fires,
   and P pauses.
 
+  An agent can steer the storm meanwhile, and talk with the pilot in the log
+  beside the field (gensymbiosis.ui.storm-log); T goes there to type.
+
   Gamepad: a trigger, bumper or A fires, and the sticks work one of two
   ways, which Y swaps. In `:aim` the left stick flies and the right one
   points the ship; without the right one it points where it flies. In
@@ -23,6 +26,7 @@
   (:require [gensymbiosis.cells.sim :as sim]
             [gensymbiosis.cells.storm :as storm]
             [gensymbiosis.ui.cells :as cells]
+            [gensymbiosis.ui.storm-log :as storm-log]
             [uix.core :as uix :refer [defui $]]))
 
 (def cfg storm/cfg)
@@ -251,44 +255,52 @@
 
 (defonce ember (delay (cells/glow "#ff2a3c" cells/sprite-px)))
 
-(defn- draw-eye!
-  "A hunter's eye, in its middle, looking where it means to go. It opens
-  as the hunter wakes, narrows to a slit as it coils, with a ring closing
-  in to show how long is left, and droops while it's spent."
+(defn- draw-core!
+  "A hunter's glowing core, in its middle, with a pointer on the side it's
+  heading for. It swells and brightens as the hunter wakes; as it coils a
+  ring closes in to show how long is left; it streaks out along a lunge,
+  and is a dim, hollow ring while it's spent."
   [^js ctx px dpr {:keys [x y n mood since dir]} t]
-  (let [age   (- t since)
-        part  (fn [k] (max 0 (min 1 (/ age (k cfg)))))
-        r     (* px (+ 0.013 (* 0.00025 n)))
-        open  (case mood
-                :waking (let [w (part :wake)] (* w w))
-                :spent  0.35
-                1)
-        slit  (case mood :coil (- 1 (* 0.65 (part :coil))) :lunge 0.35 1)
-        angry (contains? #{:coil :lunge} mood)
+  (let [age     (- t since)
+        part    (fn [k] (max 0 (min 1 (/ age (k cfg)))))
+        r       (* px (+ 0.011 (* 0.0002 n)))
+        angry   (contains? #{:coil :lunge} mood)
+        size    (case mood
+                  :waking (part :wake)
+                  :coil   (+ 1 (* 0.35 (part :coil)))
+                  1)
         [dx dy] dir]
     (wrapped
-     x y 0.06
+     x y 0.08
      (fn [x y]
        (.save ctx)
        (.translate ctx (* px x) (* px y))
        (when (= :coil mood)
-         (set! (.-strokeStyle ctx) "rgba(255,90,90,0.8)")
+         (set! (.-strokeStyle ctx) "rgba(255,140,90,0.85)")
          (set! (.-lineWidth ctx) (* 2 dpr))
          (.beginPath ctx)
          (.arc ctx 0 0 (* r (- 5.5 (* 3.5 (part :coil)))) 0 (* 2 js/Math.PI))
          (.stroke ctx))
-       (set! (.-fillStyle ctx) (if angry "#ffd9a0" "#fff6e6"))
-       (set! (.-strokeStyle ctx) "#2a0408")
-       (set! (.-lineWidth ctx) (* 1.5 dpr))
+       (.rotate ctx (js/Math.atan2 dy dx))
+       (set! (.-fillStyle ctx) (if angry "#fff1c4" "#ffb347"))
+       (set! (.-strokeStyle ctx) "#ffb347")
+       (set! (.-lineWidth ctx) (* 2 dpr))
+       (when-not (= :spent mood)
+         (set! (.-shadowColor ctx) "#ff7a2f")
+         (set! (.-shadowBlur ctx) (* r (if angry 2 1.2))))
        (.beginPath ctx)
-       (.ellipse ctx 0 0 r (max 0.5 (* r 0.85 open)) 0 0 (* 2 js/Math.PI))
-       (.fill ctx)
-       (.stroke ctx)
-       (when (> open 0.3)
-         (set! (.-fillStyle ctx) (if angry "#d0001c" "#1a0508"))
+       (if (= :lunge mood)
+         (.ellipse ctx (* -0.5 r) 0 (* 1.7 r) (* 0.7 r) 0 0 (* 2 js/Math.PI))
+         (.arc ctx 0 0 (max 0.5 (* r size)) 0 (* 2 js/Math.PI)))
+       (if (= :spent mood)
+         (do (set! (.-globalAlpha ctx) 0.5) (.stroke ctx))
+         (.fill ctx))
+       ;; which way it's coming
+       (when (and (= :stalk mood) (> (+ (abs dx) (abs dy)) 0.2))
          (.beginPath ctx)
-         (.ellipse ctx (* 0.4 r dx) (* 0.4 r dy open) (* 0.45 r slit) (* 0.45 r (min 1 (* 1.3 open)))
-                   0 0 (* 2 js/Math.PI))
+         (.moveTo ctx (* 2.3 r) 0)
+         (.lineTo ctx (* 1.5 r) (* 0.6 r))
+         (.lineTo ctx (* 1.5 r) (* -0.6 r))
          (.fill ctx))
        (.restore ctx)))))
 
@@ -369,14 +381,27 @@
         (.lineTo ctx (- x (* len wx)) (- y (* len wy)))))
     (.stroke ctx)))
 
-(defn- draw! [^js canvas {:keys [world bolts blasts weather forecast phase chain hunters] :as g} lead asked]
+(defn- draw-lure!
+  "Where loose cells are being called to: rings closing in."
+  [^js ctx px dpr {:keys [x y until]} t]
+  (set! (.-lineWidth ctx) (* 1.5 dpr))
+  (dotimes [i 3]
+    (let [part (mod (+ (/ i 3) (* 0.5 t)) 1)]
+      (set! (.-strokeStyle ctx) (str "rgba(190,160,255," (* 0.55 part (min 1 (- until t))) ")"))
+      (wrapped x y 0.1
+               (fn [x y]
+                 (.beginPath ctx)
+                 (.arc ctx (* px x) (* px y) (* px 0.1 (- 1 part)) 0 (* 2 js/Math.PI))
+                 (.stroke ctx))))))
+
+(defn- draw! [^js canvas {:keys [world bolts blasts weather forecast phase chain hunters lure] :as g} lead asked]
   (let [ctx  (.getContext canvas "2d")
         px   (.-width canvas)
         dpr  (or js/window.devicePixelRatio 1)
         lead (if (= :playing phase) lead 0)
         t    (+ (storm/clock g) lead)
         size (* px cell-size)
-        {:keys [xs ys vxs vys types charged lit pack]} world
+        {:keys [xs ys vxs vys types charged lit pack dazed]} world
         sprites (:cells @cells/sprites)
         ;; how red each hunter's cells glow
         rage    (into {} (map (fn [{:keys [id mood since]}]
@@ -418,7 +443,8 @@
                 m (if @!paused? 0 (* 0.006 q q))
                 x (+ x (* m (- (js/Math.random) 0.5)))
                 y (+ y (* m (- (js/Math.random) 0.5)))]
-            (set! (.-globalAlpha ctx) 0.75)
+            ;; faint while it can't sting
+            (set! (.-globalAlpha ctx) (if (> (aget dazed i) t) 0.3 0.75))
             (stamp (nth sprites (aget types i)) x y size)
             (when-let [red (rage (aget pack i))]
               (set! (.-globalAlpha ctx) red)
@@ -456,7 +482,8 @@
       (.lineTo ctx (* px (- x (* 0.018 vx))) (* px (- y (* 0.018 vy)))))
     (.stroke ctx)
     (set! (.-globalCompositeOperation ctx) "source-over")
-    (doseq [h hunters] (draw-eye! ctx px dpr h t))
+    (when (and lure (< t (:until lure))) (draw-lure! ctx px dpr lure t))
+    (doseq [h hunters] (draw-core! ctx px dpr h t))
     ;; the ship blinks while nothing can hurt it, and is gone once it's lost
     (when (and (not (and (= :over phase) (not (:won? g))))
                (or (not= :playing phase) (> t (:grace cfg)) (< (mod t 0.3) 0.2)))
@@ -517,6 +544,8 @@
                       (case (.-code e)
                         "Enter" (when (not= :playing (:phase (game))) (.preventDefault e) (begin!))
                         "KeyP"  (toggle-pause!)
+                        ;; or the T would be the first thing typed
+                        "KeyT"  (when (storm-log/focus!) (.preventDefault e))
                         nil))))
            up   (fn [^js e] (when-let [k (key-names (.-code e))] (swap! !keys disj k)))
            ;; no key or thumb is held down once the page is out of sight
@@ -572,7 +601,7 @@
             ($ :p {:class "muted"} (str (:burst g) " cells burst, longest chain " (:best-chain g) ", hunters down " (:downed g))))
          :else
          ($ :<>
-            ($ :p (str "Last " (mm-ss (:run-seconds cfg)) " among the cells. They sting while they touch you, and they can smell you. A clump soaks up your bolts until it goes critical, and then it all goes. Keep back. A clump that opens an eye is hunting you: when it coils, get out of its way."))
+            ($ :p (str "Last " (mm-ss (:run-seconds cfg)) " among the cells. They sting while they touch you, and they can smell you. A clump soaks up your bolts until it goes critical, and then it all goes; what flies out of it can't hurt you. A clump with a glowing core is hunting you: when a ring closes in on it, get out of its way."))
             (when @!pad
               ($ :p {:data-testid "storm-pad-help"} "Gamepad: triggers and bumpers fire. A or Start to begin."))
             ($ :p {:class "muted storm-for-touch"} "Left thumb: drag to fly. Right thumb: drag to aim and fire, let go to recharge.")
@@ -606,7 +635,7 @@
                    (when-let [k (job e)] (swap! !thumbs dissoc k))))]
     {:on-pointer-down (fn [^js e]
                         (when (and (= :playing (:phase (game))) (not @!paused?)
-                                   (not (.closest (.-target e) "button")))
+                                   (not (.closest (.-target e) "button, .storm-log")))
                           (.setPointerCapture (.-currentTarget e) (.-pointerId e))
                           (if (mouse? e)
                             (mouse! e)
@@ -637,6 +666,12 @@
         thumbs  @!thumbs
         playing? (= :playing (:phase g))]
     (use-keys)
+    (storm-log/use-link
+     #(storm/snapshot cfg (game) @!paused?)
+     (fn [order]
+       (let [{g' :game :keys [error]} (storm/command cfg (game) order)]
+         (when g' (reset! !game g'))
+         error)))
     ($ :main (merge {:class "storm-view" :data-testid "storm" :ref ref
                      :on-context-menu #(.preventDefault ^js %)}
                     (stage-handlers ref))
@@ -655,6 +690,7 @@
              (when (or paused? (not playing?)) ($ cover {:g g :paused? paused?})))
           (when (and playing? (not paused?))
             ($ :div {:class "storm-pad muted"} ($ :span "fly") ($ :span "aim and fire"))))
+       ($ storm-log/panel {:flying? (and playing? (not paused?))})
        (for [[k {:keys [x0 y0 x y]}] thumbs]
          ($ :div {:key (name k) :class "storm-stick" :style {:left x0 :top y0}}
             ($ :i {:style {:transform (str "translate(" (- x x0) "px," (- y y0) "px)")}}))))))

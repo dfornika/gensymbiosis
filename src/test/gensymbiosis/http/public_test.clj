@@ -3,6 +3,7 @@
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [gensymbiosis.accounts :as accounts]
+            [gensymbiosis.cells.storm-link :as storm-link]
             [gensymbiosis.cells.tools :as cell-tools]
             [gensymbiosis.config :as config]
             [gensymbiosis.http.auth-api :as auth-api]
@@ -163,7 +164,8 @@
             (is (= 200 (:status init)))
             (is (= mcp/public-instructions (get-in init [:body :result :instructions]))))
           (let [names (set (map :name (get-in (agent-call sys boss-token (rpc "tools/list")) [:body :result :tools])))]
-            (is (= (-> mcp/public-tool-names (into pilot/tool-names) (into cell-tools/tool-names)) names))
+            (is (= (-> mcp/public-tool-names (into pilot/tool-names) (into cell-tools/tool-names)
+                       (into storm-link/tool-names)) names))
             (is (not-any? names ["eval" "define" "release" "cull" "life_params" "define_environment" "intervene"]))))
         (testing "it can look"
           (let [r (agent-call sys boss-token (rpc "tools/call" {:name "census" :arguments {}}))]
@@ -253,7 +255,7 @@
         (testing "but not the pages, or anything that changes the world"
           (is (= 302 (:status (script-get sys t "/ui/"))))
           (is (= 401 (:status (@(:handler sys) {:request-method :post :uri "/api/lab/release"
-                                                 :headers {"authorization" (str "Bearer " t)}})))))
+                                                :headers {"authorization" (str "Bearer " t)}})))))
         (testing "a Newick tree"
           (let [r (script-get sys t "/api/export/newick?kind=host&n=30")]
             (is (= 200 (:status r)))

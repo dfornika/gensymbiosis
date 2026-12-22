@@ -718,8 +718,8 @@ main.watch-view { display: block; padding: .4rem .8rem .8rem; color: #dfe6f0; bo
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 
 /* Storm: a small ship among the cells (gensymbiosis.ui.storm) */
-main.storm-view { position: relative; display: block; height: calc(100dvh - 3.4rem); padding: .5rem .8rem; box-sizing: border-box; overflow: hidden; background: #05050a; color: #dfe6f0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.storm-stage { --storm-side: min(100%, calc(100dvh - 7.4rem)); height: 100%; display: flex; flex-direction: column; align-items: center; gap: .4rem; }
+main.storm-view { position: relative; display: flex; gap: .8rem; height: calc(100dvh - 3.4rem); padding: .5rem .8rem; box-sizing: border-box; overflow: hidden; background: #05050a; color: #dfe6f0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.storm-stage { --storm-side: min(100%, calc(100dvh - 7.4rem)); flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; gap: .4rem; }
 .storm-top { width: var(--storm-side); display: flex; align-items: center; gap: .7rem; }
 .storm-bar { flex: 1; display: flex; align-items: center; gap: .4rem; font-size: .78rem; color: #8b95a8; }
 .storm-bar > div { flex: 1; height: .55rem; border-radius: .3rem; background: #1a2030; overflow: hidden; }
@@ -747,6 +747,23 @@ main.storm-view { position: relative; display: block; height: calc(100dvh - 3.4r
 .storm-stick { position: absolute; width: 0; height: 0; pointer-events: none; }
 .storm-stick::before { content: ""; position: absolute; left: -55px; top: -55px; width: 110px; height: 110px; box-sizing: border-box; border: 1px solid rgba(200,225,255,.35); border-radius: 50%; }
 .storm-stick i { position: absolute; left: -16px; top: -16px; width: 32px; height: 32px; border-radius: 50%; background: rgba(200,225,255,.35); }
+.storm-log { flex: 0 0 clamp(11rem, calc(100vw - 100dvh), 20rem); min-width: 0; height: 100%; display: flex; flex-direction: column; gap: .5rem; padding: .6rem .7rem; box-sizing: border-box; border: 1px solid #1f2738; border-radius: .4rem; background: #0a0d16; font-size: .88rem; touch-action: auto; user-select: text; -webkit-user-select: text; }
+.storm-log-who { color: #8b95a8; font-size: .78rem; }
+.storm-log-who.here { color: #ff8a94; }
+.storm-log ol { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: .45rem; overflow-wrap: anywhere; }
+.storm-log li { line-height: 1.35; color: #ffd9dc; }
+.storm-log li b { font-weight: 600; color: #ff8a94; }
+.storm-log li.pilot { color: #d6efff; }
+.storm-log li.pilot b { color: #8fd8ff; }
+.storm-log li.move { color: #8b95a8; font-size: .78rem; }
+.storm-log form { display: flex; gap: .4rem; margin: 0; }
+.storm-log input { flex: 1; min-width: 0; min-height: 2.2rem; box-sizing: border-box; background: #121828; color: #dfe6f0; border: 1px solid #263048; border-radius: .4rem; padding: 0 .5rem; }
+.storm-log button { min-height: 2.2rem; background: #1c2540; color: #dfe6f0; border: 1px solid #263048; border-radius: .4rem; }
+.storm-log .bad { font-size: .78rem; }
+/* thumbs fly through the log on a touch screen; it's typed in when paused */
+@media (pointer: coarse) { .storm-log.flying { pointer-events: none; } .storm-log.flying form { display: none; } }
+/* no room beside the field: along the bottom, over the thumbs' space */
+@media (orientation: portrait) { .storm-log { position: absolute; left: .4rem; right: .4rem; bottom: .4rem; height: max(6.5rem, calc(100dvh - 100vw - 8rem)); background: rgba(10,13,22,.6); } }
 .storm-for-touch { display: none; }
 @media (pointer: coarse) { .storm-for-touch { display: block; } .storm-for-keys { display: none; } }
 @media not ((orientation: portrait) and (pointer: coarse)) { .storm-pad { display: none; } }

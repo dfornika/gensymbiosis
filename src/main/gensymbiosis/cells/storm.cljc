@@ -9,7 +9,8 @@
   that it goes critical. So a lone cell goes at one bolt and a dense clump
   takes several. A critical cell is `lit`: its attractions turn inside out,
   so it's thrown away from the others, it lights every charged cell it
-  comes near, and a moment later it's gone. A well charged clump goes up
+  comes near, and a moment later it's gone. Nothing thrown out by a blast
+  hurts the ship. A well charged clump goes up
   all together, and pieces of it can set off the next.
 
   Now and then a dense clump wakes and becomes a hunter: one creature, made
@@ -22,7 +23,14 @@
   setting how the cells treat each other (boulders, swarms, a mist), and
   some doing more (a squall blows, hungry cells smell the ship). Each is
   forecast a few seconds ahead. `call-weather` is the one way weather gets
-  in, so whoever calls it, a script today, can be someone else later.
+  in, whoever calls it: the run's own script, or someone steering the storm
+  from outside.
+
+  `command` is how they do that (gensymbiosis.cells.storm-link brings an
+  agent's orders to the page): weather, waking a clump, a lure for loose
+  cells, and what each hunter should do. The pilot's warnings hold whoever
+  gives the orders: weather is forecast, and a hunter coils before it
+  lunges. Left alone, the script and the hunters carry on by themselves.
 
   A game is a map with one mutable part, its :world. `advance` moves it on
   by one step of (:dt cfg) with the pilot's input:
@@ -60,8 +68,9 @@
           :top-speed 0.42
           :hull 0.02          ;; a cell this close touches it
           :sting 9.0          ;; health per second for each touching cell
-          :sting-max 45.0     ;; and the most a crowd can take
+          :sting-max 22.0     ;; and the most a crowd can take: time to fight out
           :mire 0.6           ;; how much each touching cell slows it
+          :mire-most 3        ;; up to this many, so a crowd can't hold it
           :heal-after 4.0     ;; seconds untouched before it mends
           :heal 2.0           ;; health per second
           :grace 2.0          ;; seconds unharmed at the start
@@ -84,10 +93,10 @@
           :spark-reach 0.034  ;; and this close
           :fuse 0.05          ;; after this many seconds
           :burn 0.6           ;; and is gone after this many
-          :lit-stings 2       ;; as many times as another cell
           :flip -3.0          ;; how it's drawn to every other cell
           :blast-push 0.075   ;; as it's lit it shoves the cells this close
           :blast-force 0.35
+          :dazed 1.5          ;; and can't sting for this long
           :chain-gap 0.7      ;; seconds without a cell lit that end a chain
 
           ;; hunters
@@ -102,14 +111,27 @@
           :hunter-reach 0.06  ;; it takes in loose cells this near its middle
           :hunter-stray 0.16  ;; and loses its own beyond this
           :hunter-hold 2.0    ;; how fast strays are drawn back, per second
-          :wake 2.2           ;; seconds from its eye opening to moving
-          :stalk 0.16         ;; its speed
+          :wake 2.2           ;; seconds from its core lighting up to moving
+          :stalk 0.12         ;; its speed
           :stalk-least 1.3    ;; seconds between lunges, at least
           :lunge-from 0.3     ;; it coils once this near the ship
-          :coil 0.7           ;; seconds
-          :lunge 0.7 :lunge-speed 0.55 ;; far enough to carry it past
+          :coil 0.85          ;; seconds
+          :lunge 0.7 :lunge-speed 0.46 ;; just about reaching where it coiled from
           :spent 1.3          ;; seconds it lies still after a lunge
           :hunter-points 500
+          ;; what one told to can do
+          :sneak 0.16         ;; its speed flanking or falling back
+          :flank 0.22         ;; it goes round to this far from the ship
+          :flank-seconds 8.0  ;; and gives up trying after this long
+
+          ;; orders from outside
+          :called-first 8.0   ;; seconds before a clump can be woken
+          :called-rest 4.0    ;; and between one and the next
+          :called-extra 1     ;; hunters more than would come by themselves
+          :called-near 0.2    ;; how near the asked spot a clump must be
+          :weather-rest 5.0   ;; seconds a spell lasts before another's called
+          :lure-seconds 8.0
+          :lure-pull 1.5
 
           ;; the run
           :run-seconds 150.0
@@ -208,18 +230,20 @@
     ;; its slot may have been another cell's
     (aset ^doubles (:pack world) i 0.0)
     (aset ^doubles (:charged world) i 0.0)
-    (aset ^doubles (:lit world) i 0.0)))
+    (aset ^doubles (:lit world) i 0.0)
+    (aset ^doubles (:dazed world) i 0.0)))
 
 (defn- charging
   "The world with room for what a storm keeps about each cell: the charge
-  it holds, when it was lit (0 if it hasn't been) and the id of the hunter
-  it's part of (0 if none)."
+  it holds, when it was lit (0 if it hasn't been), the id of the hunter
+  it's part of (0 if none), and until when a blast has it dazed."
   [world]
   (let [zeros   (fn [] #?(:clj (double-array (:cap world)) :cljs (js/Float64Array. (:cap world))))
         charged (zeros)
         lit     (zeros)
-        pack    (zeros)]
-    (assoc world :charged charged :lit lit :pack pack :extra [charged lit pack])))
+        pack    (zeros)
+        dazed   (zeros)]
+    (assoc world :charged charged :lit lit :pack pack :dazed dazed :extra [charged lit pack dazed])))
 
 (defn- arrive!
   "Up to `m` new cells, shared among the types, along the edge the wind
@@ -270,6 +294,8 @@
       :hunters   []
       :hunter-id 0
       :hunter-at (:hunter-first cfg)
+      :called-at nil          ;; when a clump was last woken by order
+      :lure      nil          ;; {:x :y :until}, drawing loose cells
       :downed    0
       :weather   {:kind :mist :from :n :since 0.0}
       :forecast  nil
@@ -290,7 +316,7 @@
 
 (defn- fly
   "The ship moved by the pilot's input. Cells touching it drag on it."
-  [{:keys [dt turn-rate thrust glide top-speed mire]} {:keys [ship touching]} input]
+  [{:keys [dt turn-rate thrust glide top-speed mire mire-most]} {:keys [ship touching]} input]
   (let [{:keys [x y vx vy heading]} ship
         most    (* turn-rate dt)
         heading (if-let [aim (:aim input)]
@@ -300,7 +326,7 @@
         along   (or (:move input) heading)
         push    (* dt thrust (max 0.0 (min 1.0 (:thrust input 0.0))))
         keep    (* (Math/pow 0.5 (/ dt glide))
-                   (Math/exp (- (* mire dt (min 8 touching)))))
+                   (Math/exp (- (* mire dt (min mire-most touching)))))
         vx      (+ (* keep vx) (* push (Math/cos along)))
         vy      (+ (* keep vy) (* push (Math/sin along)))
         sp      (Math/sqrt (+ (* vx vx) (* vy vy)))
@@ -352,14 +378,16 @@
     (doseq [[_ i] in] (add! i (/ 1.0 (count in))))))
 
 (defn- shove!
-  "Push the cells round x, y away from it."
-  [world {:keys [blast-push blast-force]} x y]
-  (let [{:keys [xs ys vxs vys]} world]
+  "Push the cells round x, y away from it, dazed: what a blast throws at
+  the ship doesn't hurt it."
+  [world {:keys [blast-push blast-force dazed]} x y t]
+  (let [{:keys [xs ys vxs vys] until :dazed} world]
     (dotimes [i (sim/live-count world)]
       (let [dx (sim/wrap-delta (- (aget ^doubles xs i) x))
             dy (sim/wrap-delta (- (aget ^doubles ys i) y))
             d  (Math/sqrt (+ (* dx dx) (* dy dy)))]
         (when (< 1e-6 d blast-push)
+          (aset ^doubles until i (double (+ t dazed)))
           (let [p (/ (* blast-force (- 1.0 (/ d blast-push))) d)]
             (aset ^doubles vxs i (+ (aget ^doubles vxs i) (* p dx)))
             (aset ^doubles vys i (+ (aget ^doubles vys i) (* p dy)))))))))
@@ -370,7 +398,7 @@
   (let [{:keys [k xs ys genes lit]} world]
     (aset ^doubles lit i (double t))
     (dotimes [c k] (aset ^doubles genes (+ (* k i) c) (double flip)))
-    (shove! world cfg (aget ^doubles xs i) (aget ^doubles ys i))))
+    (shove! world cfg (aget ^doubles xs i) (aget ^doubles ys i) t)))
 
 (defn chain-worth
   "What the `n`th cell of a chain scores: more every few cells, up to a top."
@@ -430,22 +458,23 @@
    bolts))
 
 (defn- count-touching
-  "How many cells touch the ship, a lit one counting for more."
-  [world {:keys [hull lit-stings]} {:keys [x y]}]
-  (let [{:keys [xs ys]} world]
+  "How many cells touch the ship that can hurt it: not lit ones, nor any
+  dazed by a blast."
+  [world {:keys [hull]} {:keys [x y]} t]
+  (let [{:keys [xs ys dazed]} world]
     (loop [i 0 c 0]
       (if (< i (sim/live-count world))
         (recur (inc i)
                (if (and (< (distance (aget ^doubles xs i) (aget ^doubles ys i) x y) hull)
-                        (alive? world i))
-                 (+ c (if (lit? world i) lit-stings 1)) c))
+                        (alive? world i) (not (lit? world i)) (<= (aget ^doubles dazed i) t))
+                 (inc c) c))
         c))))
 
 (defn- suffer
   "Health lost to the cells touching the ship, or mended after a while
   without any."
   [{:keys [dt sting sting-max heal heal-after health grace] :as cfg} g t]
-  (let [c (count-touching (:world g) cfg (:ship g))
+  (let [c (count-touching (:world g) cfg (:ship g) t)
         g (cond-> (assoc g :touching c) (pos? c) (assoc :touched-at t))]
     (cond
       (< t grace) g
@@ -460,34 +489,40 @@
   (and (alive? world i) (not (lit? world i)) (zero? (aget ^doubles (:pack world) i))))
 
 (defn wake-hunter
-  "The densest clump well away from the ship becomes a hunter, waking. Nil
-  if there's no clump dense enough or the run isn't on."
-  [cfg {:keys [world ship] :as g}]
-  (let [{:keys [xs ys nbrs pack]} world
-        {:keys [hunter-crowd hunter-size hunter-clear r-max]} cfg
-        seed (reduce (fn [best i]
-                       (if (and (loose? world i)
-                                (>= (aget ^ints nbrs i) (if best (inc (aget ^ints nbrs best)) hunter-crowd))
-                                (> (distance (aget ^doubles xs i) (aget ^doubles ys i) (:x ship) (:y ship))
-                                   hunter-clear))
-                         i best))
-                     nil (range (sim/live-count world)))]
-    (when (and seed (= :playing (:phase g)))
-      (let [x  (aget ^doubles xs seed) y (aget ^doubles ys seed)
-            id (inc (:hunter-id g))
-            in (->> (range (sim/live-count world))
-                    (keep (fn [i] (let [d (distance (aget ^doubles xs i) (aget ^doubles ys i) x y)]
-                                    (when (and (< d r-max) (loose? world i)) [d i]))))
-                    sort
-                    (take hunter-size))]
-        (doseq [[_ i] in] (aset ^doubles pack i (double id)))
-        (-> g
-            (assoc :hunter-id id)
-            (update :hunters conj {:id id :x x :y y :n (count in) :mood :waking
-                                   :since (clock g) :dir [0.0 0.0]}))))))
+  "The densest clump well away from the ship becomes a hunter, waking: the
+  densest near [x y], if that's given. Nil if there's no clump dense
+  enough or the run isn't on."
+  ([cfg g] (wake-hunter cfg g nil))
+  ([cfg {:keys [world ship] :as g} [near-x near-y]]
+   (let [{:keys [xs ys nbrs pack]} world
+         {:keys [hunter-crowd hunter-size hunter-clear r-max]} cfg
+         seed (reduce (fn [best i]
+                        (if (and (loose? world i)
+                                 (>= (aget ^ints nbrs i) (if best (inc (aget ^ints nbrs best)) hunter-crowd))
+                                 (> (distance (aget ^doubles xs i) (aget ^doubles ys i) (:x ship) (:y ship))
+                                    hunter-clear)
+                                 (or (nil? near-x)
+                                     (< (distance (aget ^doubles xs i) (aget ^doubles ys i) near-x near-y)
+                                        (:called-near cfg))))
+                          i best))
+                      nil (range (sim/live-count world)))]
+     (when (and seed (= :playing (:phase g)))
+       (let [x  (aget ^doubles xs seed) y (aget ^doubles ys seed)
+             id (inc (:hunter-id g))
+             in (->> (range (sim/live-count world))
+                     (keep (fn [i] (let [d (distance (aget ^doubles xs i) (aget ^doubles ys i) x y)]
+                                     (when (and (< d r-max) (loose? world i)) [d i]))))
+                     sort
+                     (take hunter-size))]
+         (doseq [[_ i] in] (aset ^doubles pack i (double id)))
+         (-> g
+             (assoc :hunter-id id)
+             (update :hunters conj {:id id :x x :y y :n (count in) :mood :waking
+                                    :since (clock g) :dir [0.0 0.0]})))))))
 
 (defn- toward
-  "The unit vector the short way from x, y to the ship, and how far it is."
+  "The unit vector the short way from x, y to the ship (or anything with an
+  :x and :y), and how far it is."
   [{:keys [x y]} ship]
   (let [dx (sim/wrap-delta (- (:x ship) x)) dy (sim/wrap-delta (- (:y ship) y))
         d  (max 1e-6 (Math/sqrt (+ (* dx dx) (* dy dy))))]
@@ -496,13 +531,13 @@
 (defn- drive!
   "Move each hunter's cells as one: along its way at the speed of its mood,
   and drawn in to its middle, hard while it coils."
-  [world {:keys [dt friction-half-life stalk lunge-speed hunter-hold]} hunters]
+  [world {:keys [dt friction-half-life stalk sneak lunge-speed hunter-hold]} hunters]
   (let [{:keys [xs ys vxs vys pack]} world
         f    (Math/pow 0.5 (/ dt friction-half-life))
         ;; enough push each step to hold a speed against friction
         push (/ (- 1.0 f) f)]
-    (doseq [{:keys [id x y mood dir]} hunters]
-      (let [speed (case mood :stalk stalk :lunge lunge-speed 0.0)
+    (doseq [{:keys [id x y mood dir order]} hunters]
+      (let [speed (case mood :stalk (if (#{:flank :retreat} (:how order)) sneak stalk) :lunge lunge-speed 0.0)
             hold  (if (= :coil mood) (* 3.0 hunter-hold) hunter-hold)
             wx    (* speed (first dir)) wy (* speed (second dir))]
         (dotimes [i (sim/live-count world)]
@@ -517,36 +552,75 @@
   of strays and taken in loose cells it's passing over."
   [world {:keys [hunter-reach hunter-stray hunter-most]} {:keys [id x y n mood] :as h}]
   (let [{:keys [xs ys pack]} world
-        grows? (and (not= :waking mood) (< n hunter-most))]
-    (loop [i 0 m 0 sx 0.0 sy 0.0]
+        ;; how many more it has room for: in a big clump there may be a
+        ;; hundred in reach at once
+        room   (if (= :waking mood) 0 (- hunter-most n))]
+    (loop [i 0 m 0 sx 0.0 sy 0.0 room room]
       (if (< i (sim/live-count world))
         (let [own? (and (== id (aget ^doubles pack i)) (alive? world i) (not (lit? world i)))]
-          (if (or own? (and grows? (loose? world i)))
+          (if (or own? (and (pos? room) (loose? world i)))
             (let [dx (sim/wrap-delta (- (aget ^doubles xs i) x))
                   dy (sim/wrap-delta (- (aget ^doubles ys i) y))
                   d  (Math/sqrt (+ (* dx dx) (* dy dy)))]
               (if (< d (if own? hunter-stray hunter-reach))
                 (do (aset ^doubles pack i (double id))
-                    (recur (inc i) (inc m) (+ sx dx) (+ sy dy)))
+                    (recur (inc i) (inc m) (+ sx dx) (+ sy dy) (if own? room (dec room))))
                 (do (aset ^doubles pack i 0.0)
-                    (recur (inc i) m sx sy))))
-            (recur (inc i) m sx sy)))
+                    (recur (inc i) m sx sy room))))
+            (recur (inc i) m sx sy room)))
         (if (zero? m)
           (assoc h :n 0)
           (assoc h :n m :x (sim/wrap-pos (+ x (/ sx m))) :y (sim/wrap-pos (+ y (/ sy m)))))))))
 
+(def sides
+  "The sides of the ship a hunter can come at, as angles from its heading."
+  {:ahead 0.0 :right (* 0.5 Math/PI) :behind Math/PI :left (* -0.5 Math/PI)})
+
+(defn- stalking
+  "Where a stalking hunter heads under its :order, and whether it's where
+  it wants to lunge from: [dir ready?]. A :dir shorter than 1 is slower."
+  [{:keys [lunge-from flank flank-seconds]} {:keys [order] :as h} ship t]
+  (let [[dir d] (toward h ship)
+        near?   (< d lunge-from)
+        ;; easing in to a spot rather than circling it
+        go      (fn [x y] (let [[[dx dy] far] (toward h {:x x :y y})
+                                k (min 1.0 (/ far 0.04))]
+                            [[(* k dx) (* k dy)] far]))]
+    (case (:how order)
+      :strike  [dir true]
+      :retreat [(mapv - dir) false]
+      :guard   [(first (go (:x order) (:y order))) near?]
+      :flank   (let [a (+ (:heading ship) (sides (:side order)))
+                     [way far] (go (+ (:x ship) (* flank (Math/cos a))) (+ (:y ship) (* flank (Math/sin a))))]
+                 (if (> (- t (:at order)) flank-seconds)
+                   [dir near?]
+                   [way (or (< far 0.05) (< d (* 0.5 flank)))]))
+      [dir near?])))
+
+(defn- aim
+  "The way hunter `h` lunges: at the ship, or, told to lead it, at where
+  it's going."
+  [{:keys [lunge lunge-speed]} {:keys [order] :as h} ship]
+  (let [[dir d] (toward h ship)
+        soon    (min lunge (/ d lunge-speed))]
+    (if (:lead? order)
+      (first (toward h {:x (+ (:x ship) (* soon (:vx ship))) :y (+ (:y ship) (* soon (:vy ship)))}))
+      dir)))
+
 (defn- mind
   "What a hunter does next."
-  [{:keys [wake stalk-least lunge-from coil lunge spent]} {:keys [mood since] :as h} ship t]
-  (let [[dir d] (toward h ship)
+  [{:keys [wake stalk-least coil lunge spent] :as cfg} {:keys [mood since order] :as h} ship t]
+  (let [[dir _] (toward h ship)
         age     (- t since)
         become  #(assoc h :mood % :since t :dir dir)]
     (case mood
       :waking (if (>= age wake) (become :stalk) h)
-      :stalk  (if (and (>= age stalk-least) (< d lunge-from)) (become :coil) (assoc h :dir dir))
+      :stalk  (let [[way ready?] (stalking cfg h ship t)]
+                (if (and ready? (>= age stalk-least)) (become :coil) (assoc h :dir way)))
       ;; it picks its line as it goes, and keeps to it
-      :coil   (if (>= age coil) (become :lunge) h)
-      :lunge  (if (>= age lunge) (become :spent) h)
+      :coil   (if (>= age coil) (assoc (become :lunge) :dir (aim cfg h ship)) h)
+      ;; a strike is one lunge, then it hunts as it likes
+      :lunge  (if (>= age lunge) (cond-> (become :spent) (= :strike (:how order)) (dissoc :order)) h)
       :spent  (if (>= age spent) (become :stalk) h))))
 
 (defn- disband! [world {:keys [id]}]
@@ -554,10 +628,15 @@
     (dotimes [i (sim/live-count world)]
       (when (== id (aget ^doubles pack i)) (aset ^doubles pack i 0.0)))))
 
+(defn- hunters-due
+  "How many hunters may be about at once, `t` seconds in."
+  [{:keys [hunters-by]} t]
+  (last (keep (fn [[from n]] (when (>= t from) n)) hunters-by)))
+
 (defn- hunt
   "One step of the hunters: each looks to its cells and its prey, one with
   too few cells left falls, and another wakes when it's time."
-  [{:keys [hunter-least hunter-rest hunters-by hunter-points chain-gap] :as cfg}
+  [{:keys [hunter-least hunter-rest hunter-points chain-gap] :as cfg}
    {:keys [world ship] :as g} t]
   (let [now   (mapv #(gather! world cfg %) (:hunters g))
         fell  (filter #(< (:n %) hunter-least) now)
@@ -573,7 +652,7 @@
                     (-> (update :downed + (count fell))
                         (update :score + (* hunter-points (count fell)))
                         (update :blasts into (map (fn [{:keys [x y]}] {:x x :y y :at t :kind :down})) fell))))
-        most  (last (keep (fn [[from n]] (when (>= t from) n)) hunters-by))]
+        most  (hunters-due cfg t)]
     (if (and (>= t (:hunter-at g)) (< (count (:hunters g)) most))
       ;; no clump will do just now: look again in a second
       (if-let [g' (wake-hunter cfg g)]
@@ -610,6 +689,111 @@
         (assoc g :weather {:kind kind :from from :since t} :forecast nil))
       g)))
 
+;; ---------------------------------------------------------------------------
+;; Orders from outside
+
+(defn- spot
+  "The [x y] of an order as a point of the field, or nil without one."
+  [{:keys [x y]}]
+  (when (and (number? x) (number? y) (<= 0 x 1) (<= 0 y 1))
+    [(double x) (double y)]))
+
+(defn- called-weather [cfg {:keys [forecast weather] :as g} {:keys [kind from]}]
+  (cond
+    (not (contains? spells (keyword kind))) {:error "there's no such weather"}
+    (and from (not (contains? compass (keyword from)))) {:error "wind comes from n, ne, e, se, s, sw, w or nw"}
+    (:called? forecast) {:error "you've already called the next spell"}
+    (< (- (clock g) (:since weather)) (:weather-rest cfg)) {:error "this spell has only just begun"}
+    :else {:game (assoc-in (call-weather cfg g (keyword kind) (keyword from)) [:forecast :called?] true)}))
+
+(defn- called-hunter [cfg {:keys [hunters called-at] :as g} order]
+  (let [t (clock g)]
+    (cond
+      (< t (:called-first cfg)) {:error "it's too early in the run to wake one"}
+      (and called-at (< (- t called-at) (:called-rest cfg))) {:error "you woke one a moment ago"}
+      (>= (count hunters) (+ (hunters-due cfg t) (:called-extra cfg))) {:error "as many are hunting as may be for now"}
+      :else (if-let [g' (wake-hunter cfg g (spot order))]
+              {:game (assoc g' :called-at t :hunter-at (max (:hunter-at g) (+ t (:hunter-rest cfg))))}
+              {:error (if (spot order)
+                        "no clump dense enough near there (or it's too close to the ship)"
+                        "no clump dense enough far enough from the ship")}))))
+
+(defn- laid-lure [cfg {:keys [ship] :as g} order]
+  (if-let [[x y] (spot order)]
+    (if (< (distance x y (:x ship) (:y ship)) (:clear cfg))
+      {:error "too close to the ship"}
+      {:game (assoc g :lure {:x x :y y :until (+ (clock g) (:lure-seconds cfg))})})
+    {:error "a lure needs x and y, each 0 to 1"}))
+
+(defn- told [g {:keys [id how side lead] :as order}]
+  (let [how (keyword how) side (keyword (or side "behind"))
+        its? #(or (nil? id) (= id (:id %)))]
+    (cond
+      (not (#{:hunt :flank :guard :retreat :strike} how)) {:error "there's no such order"}
+      (not (contains? sides side)) {:error "a side is ahead, behind, left or right"}
+      (and (= :guard how) (nil? (spot order))) {:error "guarding needs x and y, each 0 to 1"}
+      (not-any? its? (:hunters g)) {:error (if id (str "there's no hunter " id " now") "there are no hunters now")}
+      :else
+      (let [[x y] (spot order)
+            order {:how how :side side :x x :y y :lead? (true? lead) :at (clock g)}]
+        {:game (update g :hunters (partial mapv #(if (its? %) (assoc % :order order) %)))}))))
+
+(defn command
+  "Do what someone steering the storm asks. An order is a map as it comes
+  from JSON, its :do one of
+    \"weather\" a spell of :kind (of spells), blowing :from (of compass)
+    \"wake\"    wakes the densest clump, or the densest near :x :y
+    \"lure\"    draws loose cells to :x :y for a while
+    \"hunter\"  tells hunter :id, or all of them, :how to act: \"hunt\",
+              \"flank\" (to a :side of the ship), \"guard\" :x :y, \"retreat\"
+              or \"strike\" (coil now, wherever it is). With :lead, its
+              lunges go for where the ship is heading.
+  -> {:game g'}, or {:error why} for one that can't be done now."
+  [cfg g order]
+  (if (not= :playing (:phase g))
+    {:error "nobody is flying"}
+    (case (:do order)
+      "weather" (called-weather cfg g order)
+      "wake"    (called-hunter cfg g order)
+      "lure"    (laid-lure cfg g order)
+      "hunter"  (told g order)
+      {:error "there's no such order"})))
+
+(defn snapshot
+  "The game as plain data, small enough to send a few times a second: what
+  someone steering the storm sees. Cells are whole numbers, positions out
+  of 1000 and the charge each holds as a percentage of what it can."
+  [cfg {:keys [world ship hunters weather forecast lure] :as g} paused?]
+  (let [n     (sim/live-count world)
+        r3    #(/ (Math/round (* 1000.0 %)) 1000.0)
+        whole (fn [a k] (mapv #(Math/round (* k (aget ^doubles a %))) (range n)))]
+    {:phase   (name (:phase g))
+     :paused  (boolean paused?)
+     :won     (boolean (:won? g))
+     :time    (r3 (clock g))
+     :hull    (r3 (:health g))
+     :bolts   (r3 (:charge g))
+     :score   (:score g)
+     :touching (:touching g)
+     :downed  (:downed g)
+     :burst   (:burst g)
+     :best_chain (:best-chain g)
+     :ship    (update-vals (select-keys ship [:x :y :vx :vy :heading]) r3)
+     :hunters (mapv (fn [{:keys [id x y n mood order]}]
+                      {:id id :x (r3 x) :y (r3 y) :cells n :mood (name mood)
+                       :order (name (:how order :hunt))})
+                    hunters)
+     :weather  {:kind (name (:kind weather)) :from (name (:from weather))}
+     :forecast (when forecast {:kind (name (:kind forecast)) :from (name (:from forecast))
+                               :in (r3 (- (:at forecast) (clock g)))})
+     :lure    (when lure {:x (r3 (:x lure)) :y (r3 (:y lure))})
+     :xs      (whole (:xs world) 1000.0)
+     :ys      (whole (:ys world) 1000.0)
+     :types   (mapv #(aget ^ints (:types world) %) (range n))
+     :charged (whole (:charged world) (/ 100.0 (:holds cfg)))}))
+
+;; ---------------------------------------------------------------------------
+
 (defn- finish [cfg g t]
   (cond
     (<= (:health g) 0.0)
@@ -625,7 +809,7 @@
   "The game one step on. Before the start and after the end the cells go on
   living, but nothing else moves."
   [cfg g input]
-  (let [{:keys [world weather ship]} g
+  (let [{:keys [world weather ship lure]} g
         {:keys [genome smell burst wind]} (spells (:kind weather))
         t0       (clock g)
         playing? (= :playing (:phase g))
@@ -633,12 +817,14 @@
     (when (and wind playing?) (blow! world cfg weather t0))
     (when playing? (drive! world cfg (:hunters g)))
     (sim/step! world (cond-> cfg flung? (assoc :invert true)) [genome]
-               (when playing? [[(:x ship) (:y ship) smell]]))
+               (when playing? (cond-> [[(:x ship) (:y ship) smell]]
+                                lure (conj [(:x lure) (:y lure) (:lure-pull cfg)]))))
     ;; the clock only counts the run
     (if-not playing?
       (do (aset ^doubles (:clock world) 0 (double t0)) g)
       (let [t (clock g)
             g (assoc g :ship (fly cfg g input)
+                     :lure (when (and lure (< t (:until lure))) lure)
                      :blasts (filterv #(< (- t (:at %)) 0.7) (:blasts g)))
             g (update g :charge #(min (:charge cfg) (+ % (* (:dt cfg) (:recharge cfg)))))
             g (shoot cfg g t (:fire? input))

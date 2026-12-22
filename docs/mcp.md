@@ -172,3 +172,25 @@ experiment, including downloads of trees and genomes (see
 [Scripts and exports](api.md#scripts-and-exports-on-a-public-server)); it
 doesn't sign anyone in to the pages, and the limits count both together. The server's own admin token, and the full set of
 tools, stay off on a public server.
+
+## Steering the storm
+
+Storm (the Storm tab) runs in the player's browser, and their agent can be
+the storm. The page and the agent meet on the server
+(`gensymbiosis.cells.storm-link`): a few times a second the page posts how
+the game stands to `/api/storm/link` and gets back the agent's orders and
+the log. An agent reaches only its own player's game, so with sign-in on,
+its access token must come from the account that's flying.
+
+- `storm_look` shows the ship, the hunters, the biggest clumps, the weather
+  and any news, with a picture.
+- `storm_act` does the rest in one call: call `weather`, lay a `lure` for
+  loose cells, `wake` a clump as a hunter, tell `hunters` to hunt, flank,
+  guard, retreat or strike, `say` a line in the log beside the field, and
+  `wait` (up to 20 seconds). The wait ends early when the pilot writes back,
+  a run begins or ends, a hunter is destroyed or the hull runs low.
+
+The pilot's warnings hold for an agent too: weather is forecast 4 seconds
+ahead and a hunter coils before it lunges. Hunters keep to their orders
+between calls, and the run's own script carries on if the agent goes quiet.
+`node e2e/storm.mjs` plays a little of a run both ways.
