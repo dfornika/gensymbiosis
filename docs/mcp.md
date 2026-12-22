@@ -191,6 +191,6 @@ its access token must come from the account that's flying.
   a run begins or ends, a hunter is destroyed or the hull runs low.
 
 The pilot's warnings hold for an agent too: weather is forecast 4 seconds
-ahead and a hunter coils before it lunges. Hunters keep to their orders
-between calls, and the run's own script carries on if the agent goes quiet.
+ahead, a hunter coils before it lunges, and only one lunges at a time.
+Hunters keep to their orders between calls, and the run's own script carries on if the agent goes quiet.
 `node e2e/storm.mjs` plays a little of a run both ways.
