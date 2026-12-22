@@ -362,3 +362,60 @@
     (is (= [:flank :right true] ((juxt :how :side :lead?) (:order (first (:hunters (:game (woken {:how "flank" :side "right" :lead true}))))))))
     (is (< (Math/abs (- 0.5 (:x (:order (first (:hunters (:game (woken {:how "guard"})))))))) 0.05) "it guards where it woke")
     (is (:error (woken {:how "dance"})))))
+
+(defn- echoing
+  "A game with nothing in it but the ship's echo, formed."
+  []
+  (let [late (assoc cfg :echo-first 0.0 :clear 0.05)
+        g    (assoc (clump! (playing 2) 40 0.5 0.08) :script [] :hunter-at 1e9)]
+    (-> (:game (storm/command late g {:do "echo"}))
+        (fly (+ (:echo-forms cfg) 0.1) {:thrust 1 :move 0.0})
+        (assoc :health (:health cfg)))))
+
+(defn- echo-gap [{{:keys [dx dy]} :echo}] (Math/sqrt (+ (* dx dx) (* dy dy))))
+
+(deftest an-echo-is-refused-when-it-cannot-be
+  (is (:error (storm/command cfg (playing 2) {:do "echo"})) "too soon")
+  (let [late (assoc cfg :echo-first 0.0)]
+    (is (:error (storm/command late (cells-at! (playing 2) 5 0.1 0.1) {:do "echo"})) "too few cells")
+    (is (:error (storm/command late (echoing) {:do "echo"})) "one at a time")))
+
+(deftest an-echo-flies-as-the-ship-does
+  (let [g (echoing)
+        d (echo-gap g)
+        g (fly g 2 {:thrust 1 :move 1.0 :aim 1.0})]
+    (is (>= (echo-gap g) (- d 0.01)) "it keeps off while the ship flies")
+    (is (< (Math/abs (- 1.0 (:heading (:echo g)))) 0.1) "and points as it points")
+    (is (zero? (- (:health cfg) (:health g))))))
+
+(deftest an-echo-comes-for-a-ship-that-stands-still
+  (let [g  (assoc-in (assoc-in (echoing) [:ship :vx] 0.0) [:ship :vy] 0.0)
+        g1 (fly g 1.5 {})
+        g2 (fly g1 5 {})]
+    (is (< (echo-gap g1) (- (echo-gap g) 0.15)))
+    (is (nil? (:echo g2)) "it breaks up once it's there")
+    (is (every? #(zero? (aget ^doubles (:pack (:world g2)) %)) (range (sim/live-count (:world g2)))) "and lets its cells go")
+    (is (< 60.0 (:health g2) (:health cfg)) "having hurt a little")))
+
+(deftest an-echo-can-be-shot
+  (let [g (echoing)]
+    (dotimes [i 40] (aset ^doubles (:charged (:world g)) i 1.0))
+    (let [score (:score g) g (fly g 0.3 {})]
+      (is (nil? (:echo g)))
+      (is (> (:score g) (+ score (:echo-points cfg)))))))
+
+(deftest an-echo-throws-everything-clear-as-it-bursts
+  (let [g     (assoc-in (assoc-in (echoing) [:ship :vx] 0.0) [:ship :vy] 0.0)
+        g     (first (drop-while :echo (iterate #(fly % 0.02 {}) g)))
+        world (:world g)
+        near  (fn [r] (count (filter #(< (Math/sqrt (+ (Math/pow (sim/wrap-delta (- (aget ^doubles (:xs world) %) (:x (:ship g)))) 2)
+                                                       (Math/pow (sim/wrap-delta (- (aget ^doubles (:ys world) %) (:y (:ship g)))) 2)))
+                                         r)
+                                     (range (sim/live-count world)))))
+        before (near 0.08)
+        hull   (:health g)
+        dazed  (count (filter #(> (aget ^doubles (:dazed world) %) (+ (storm/clock g) 2.0)) (range (sim/live-count world))))]
+    (is (<= (:echo-slots cfg) dazed) "none of its cells can sting for a while")
+    (let [g (fly g 0.4 {})]
+      (is (< (near 0.08) (/ before 2)) "and they leave a gap")
+      (is (<= hull (:health g)) "so it does no more harm"))))

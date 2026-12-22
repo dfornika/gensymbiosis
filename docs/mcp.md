@@ -186,7 +186,9 @@ its access token must come from the account that's flying.
   and any news, with a picture.
 - `storm_act` does the rest in one call: call `weather`, lay a `lure` for
   loose cells, `wake` a clump as a hunter, tell `hunters` to hunt, flank,
-  guard, retreat or strike, `say` a line in the log beside the field, and
+  guard, retreat or strike, raise an `echo` (loose cells in the shape of the
+  ship, which fly as it flies but come for it while it stands still, hold it a
+  moment and burst), `say` a line in the log beside the field, and
   `wait` (up to 20 seconds). The wait ends early when the pilot writes back,
   a run begins or ends, a hunter is destroyed or the hull runs low.
 

@@ -254,6 +254,8 @@
                                     :lead {:type "boolean"}}
                                    spot-schema)
                 :description "Wake a dense clump as a hunter: the densest, or the densest within 0.2 of x, y. It needs a crowd, 0.28 or more from the ship. Give it a `how` here: hunters don't live long."}
+      :echo    {:type "boolean"
+                :description "Loose cells take the shape of the pilot's own ship, some way off. For 26 seconds it flies as they fly and turns as they turn, but while they stand still it faces them and comes closer; if it arrives it holds them a moment and bursts. Needs 36 loose cells, from 10 seconds in. The pilot isn't told what it is."}
       :hunters {:type "array" :maxItems 8
                 :description "Orders for hunters. hunt: stalk and lunge at will. flank: go round to a `side` of the ship and lunge from there. guard: wait at x, y and lunge at the ship if it comes near. retreat: fall back, gathering cells. strike: coil and lunge now, once, from wherever it is (a lunge carries about 0.3). A hunter always coils for most of a second first, and the pilot sees it. Only one coils or lunges at a time; the others wait their turn. Without orders, the nearest hunts and the rest go round behind."
                 :items {:type "object"
@@ -276,11 +278,12 @@
   "The orders in `storm_act`'s arguments, as storm/command takes them, each
   with what the log says of it. What the hunters are told stays between
   them and the agent."
-  [{:keys [weather lure wake hunters]}]
+  [{:keys [weather lure wake hunters echo]}]
   (cond-> []
     weather (conj [(assoc weather :do "weather") (str "calls " (spell-words {:kind (:kind weather) :from (:from weather "n")}))])
     lure    (conj [(assoc lure :do "lure") "gathers its cells"])
     wake    (conj [(assoc wake :do "wake") "wakes a clump"])
+    (true? echo) (conj [{:do "echo"} nil])
     true    (into (map (fn [h] [(assoc h :do "hunter") nil])) hunters)))
 
 (defn- await-storm

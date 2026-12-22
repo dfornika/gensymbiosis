@@ -449,6 +449,10 @@
             (when-let [red (rage (aget pack i))]
               (set! (.-globalAlpha ctx) red)
               (stamp @ember x y (* size 1.35)))
+            ;; the echo's are pale
+            (when (neg? (aget pack i))
+              (set! (.-globalAlpha ctx) 0.5)
+              (stamp @spark x y (* size 0.9)))
             (when (> q 0.04)
               (set! (.-globalAlpha ctx) (* 0.8 q))
               (stamp @spark x y (* size (+ 0.7 (* 0.5 q)))))))))
