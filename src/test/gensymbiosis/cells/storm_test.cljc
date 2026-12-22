@@ -128,6 +128,54 @@
       (is (false? (:won? g)))
       (is (= g (assoc (fly g 0.1 {:fire? true}) :world (:world g))) "and after that nothing moves"))))
 
+(defn- hunter
+  "A game with nothing in it but a waking hunter of `m` cells at x, y."
+  [m x y]
+  (let [g (-> (clump! (playing 2) m x y) (assoc :script [] :hunter-at 1e9))]
+    ;; a step, for the cells to have counted their neighbours
+    (storm/wake-hunter cfg (fly g 0.02 {}))))
+
+(defn- to-ship [g]
+  (let [{:keys [x y]} (first (:hunters g))]
+    (Math/sqrt (+ (Math/pow (- x (:x (:ship g))) 2) (Math/pow (- y (:y (:ship g))) 2)))))
+
+(defn- moods
+  "The moods the first hunter goes through in `secs`, with nobody flying."
+  [g secs]
+  (->> (iterate #(fly % 0.02 {}) g)
+       (take (Math/round (/ secs 0.02)))
+       (map (comp :mood first :hunters))
+       dedupe))
+
+(deftest a-clump-wakes-and-hunts
+  (let [g (hunter 24 0.5 0.05)
+        d (to-ship g)]
+    (is (= 1 (count (:hunters g))))
+    (is (= 24 (:n (first (:hunters g)))))
+    (let [g (fly g (- (:wake cfg) 0.1) {})]
+      (is (< (Math/abs (- d (to-ship g))) 0.02) "it gives fair warning first")
+      (is (< (to-ship (fly g 1.2 {})) (- d 0.1)) "then it comes"))
+    (is (= [:waking :stalk :coil :lunge :spent :stalk] (take 6 (moods (hunter 24 0.5 0.05) 8)))))
+  (is (nil? (storm/wake-hunter cfg (fly (assoc (cells-at! (playing 2) 4 0.5 0.05) :script []) 0.02 {})))
+      "a few cells aren't a clump")
+  (is (nil? (hunter 24 0.5 0.4)) "none wakes next to the ship"))
+
+(deftest a-lunge-can-be-sidestepped
+  (let [coiled (fn [] (first (drop-while #(not= :lunge (:mood (first (:hunters %))))
+                                         (iterate #(fly % 0.02 {}) (hunter 24 0.5 0.05)))))
+        hurt   (fn [input] (- 100.0 (:health (fly (coiled) (:lunge cfg) input))))]
+    (is (< 5.0 (hurt {}) 50.0) "staying put hurts, but it's no one-hit kill")
+    (is (zero? (hurt {:thrust 1 :move 0.0})))))
+
+(deftest a-hunter-falls-to-a-chain
+  (let [g (fly (hunter 24 0.5 0.1) 0.5 {})]
+    (dotimes [i 24] (aset ^doubles (:charged (:world g)) i 1.0))
+    (let [score (:score g)
+          g (fly g 0.2 {})]
+      (is (empty? (:hunters g)))
+      (is (= 1 (:downed g)))
+      (is (> (:score g) (+ score (:hunter-points cfg)))))))
+
 (deftest weather-is-forecast-then-arrives
   (let [g  (storm/call-weather cfg (cells-at! (playing 5) 3 0.1 0.1) :squall :e)
         n  (sim/live-count (:world g))

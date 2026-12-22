@@ -249,6 +249,49 @@
 
 (defonce spark (delay (cells/glow "#e8f6ff" cells/sprite-px)))
 
+(defonce ember (delay (cells/glow "#ff2a3c" cells/sprite-px)))
+
+(defn- draw-eye!
+  "A hunter's eye, in its middle, looking where it means to go. It opens
+  as the hunter wakes, narrows to a slit as it coils, with a ring closing
+  in to show how long is left, and droops while it's spent."
+  [^js ctx px dpr {:keys [x y n mood since dir]} t]
+  (let [age   (- t since)
+        part  (fn [k] (max 0 (min 1 (/ age (k cfg)))))
+        r     (* px (+ 0.013 (* 0.00025 n)))
+        open  (case mood
+                :waking (let [w (part :wake)] (* w w))
+                :spent  0.35
+                1)
+        slit  (case mood :coil (- 1 (* 0.65 (part :coil))) :lunge 0.35 1)
+        angry (contains? #{:coil :lunge} mood)
+        [dx dy] dir]
+    (wrapped
+     x y 0.06
+     (fn [x y]
+       (.save ctx)
+       (.translate ctx (* px x) (* px y))
+       (when (= :coil mood)
+         (set! (.-strokeStyle ctx) "rgba(255,90,90,0.8)")
+         (set! (.-lineWidth ctx) (* 2 dpr))
+         (.beginPath ctx)
+         (.arc ctx 0 0 (* r (- 5.5 (* 3.5 (part :coil)))) 0 (* 2 js/Math.PI))
+         (.stroke ctx))
+       (set! (.-fillStyle ctx) (if angry "#ffd9a0" "#fff6e6"))
+       (set! (.-strokeStyle ctx) "#2a0408")
+       (set! (.-lineWidth ctx) (* 1.5 dpr))
+       (.beginPath ctx)
+       (.ellipse ctx 0 0 r (max 0.5 (* r 0.85 open)) 0 0 (* 2 js/Math.PI))
+       (.fill ctx)
+       (.stroke ctx)
+       (when (> open 0.3)
+         (set! (.-fillStyle ctx) (if angry "#d0001c" "#1a0508"))
+         (.beginPath ctx)
+         (.ellipse ctx (* 0.4 r dx) (* 0.4 r dy open) (* 0.45 r slit) (* 0.45 r (min 1 (* 1.3 open)))
+                   0 0 (* 2 js/Math.PI))
+         (.fill ctx))
+       (.restore ctx)))))
+
 (def ^:private calm?
   "Whether this person has asked for less motion: then nothing shakes."
   (delay (.-matches (js/matchMedia "(prefers-reduced-motion: reduce)"))))
@@ -326,15 +369,23 @@
         (.lineTo ctx (- x (* len wx)) (- y (* len wy)))))
     (.stroke ctx)))
 
-(defn- draw! [^js canvas {:keys [world bolts blasts weather forecast phase chain] :as g} lead asked]
+(defn- draw! [^js canvas {:keys [world bolts blasts weather forecast phase chain hunters] :as g} lead asked]
   (let [ctx  (.getContext canvas "2d")
         px   (.-width canvas)
         dpr  (or js/window.devicePixelRatio 1)
         lead (if (= :playing phase) lead 0)
         t    (+ (storm/clock g) lead)
         size (* px cell-size)
-        {:keys [xs ys vxs vys types charged lit]} world
+        {:keys [xs ys vxs vys types charged lit pack]} world
         sprites (:cells @cells/sprites)
+        ;; how red each hunter's cells glow
+        rage    (into {} (map (fn [{:keys [id mood since]}]
+                                [id (case mood
+                                      :waking (* 0.6 (min 1 (/ (- t since) (:wake cfg))))
+                                      (:coil :lunge) 1
+                                      :spent 0.3
+                                      0.6)]))
+                      hunters)
         shake   (* px (if @!paused? 0 (jolt chain t)))
         stamp   (fn [sprite x y s]
                   (.drawImage ctx sprite (- (* px x) (/ s 2)) (- (* px y) (/ s 2)) s s))]
@@ -369,14 +420,25 @@
                 y (+ y (* m (- (js/Math.random) 0.5)))]
             (set! (.-globalAlpha ctx) 0.75)
             (stamp (nth sprites (aget types i)) x y size)
+            (when-let [red (rage (aget pack i))]
+              (set! (.-globalAlpha ctx) red)
+              (stamp @ember x y (* size 1.35)))
             (when (> q 0.04)
               (set! (.-globalAlpha ctx) (* 0.8 q))
               (stamp @spark x y (* size (+ 0.7 (* 0.5 q)))))))))
     (set! (.-globalAlpha ctx) 1.0)
+    ;; a hunter falls: one wide red ring
+    (doseq [{:keys [x y at kind]} blasts
+            :let [age (/ (- t at) 0.7)] :when (and (= :down kind) (< age 1))]
+      (set! (.-strokeStyle ctx) (str "rgba(255,120,110," (* 0.9 (- 1 age)) ")"))
+      (set! (.-lineWidth ctx) (* 5 dpr (- 1 age)))
+      (.beginPath ctx)
+      (.arc ctx (* px x) (* px y) (* px 0.28 (js/Math.sqrt (max 0 age))) 0 (* 2 js/Math.PI))
+      (.stroke ctx))
     ;; a ring closes in where a bolt soaks in, and one spreads from a cell
     ;; as it's lit, faint because a clump has many
     (doseq [{:keys [x y at kind]} blasts
-            :let [age (/ (- t at) 0.3) soak? (= :soak kind)] :when (< age 1)]
+            :let [age (/ (- t at) 0.3) soak? (= :soak kind)] :when (and (not= :down kind) (< age 1))]
       (set! (.-strokeStyle ctx) (str "rgba(170,225,255," (* (- 1 age) (if soak? 0.7 0.22)) ")"))
       (set! (.-lineWidth ctx) (* 2 dpr))
       (.beginPath ctx)
@@ -394,6 +456,7 @@
       (.lineTo ctx (* px (- x (* 0.018 vx))) (* px (- y (* 0.018 vy)))))
     (.stroke ctx)
     (set! (.-globalCompositeOperation ctx) "source-over")
+    (doseq [h hunters] (draw-eye! ctx px dpr h t))
     ;; the ship blinks while nothing can hurt it, and is gone once it's lost
     (when (and (not (and (= :over phase) (not (:won? g))))
                (or (not= :playing phase) (> t (:grace cfg)) (< (mod t 0.3) 0.2)))
@@ -506,10 +569,10 @@
          ($ :<>
             ($ :p {:class "storm-score"} (:score g))
             ($ :p (cond (:new-best? g) "Your best yet" (pos? (best)) (str "Your best: " (best)) :else nil))
-            ($ :p {:class "muted"} (str (:burst g) " cells burst, longest chain " (:best-chain g))))
+            ($ :p {:class "muted"} (str (:burst g) " cells burst, longest chain " (:best-chain g) ", hunters down " (:downed g))))
          :else
          ($ :<>
-            ($ :p (str "Last " (mm-ss (:run-seconds cfg)) " among the cells. They sting while they touch you, and they can smell you. A clump soaks up your bolts until it goes critical, and then it all goes. Keep back."))
+            ($ :p (str "Last " (mm-ss (:run-seconds cfg)) " among the cells. They sting while they touch you, and they can smell you. A clump soaks up your bolts until it goes critical, and then it all goes. Keep back. A clump that opens an eye is hunting you: when it coils, get out of its way."))
             (when @!pad
               ($ :p {:data-testid "storm-pad-help"} "Gamepad: triggers and bumpers fire. A or Start to begin."))
             ($ :p {:class "muted storm-for-touch"} "Left thumb: drag to fly. Right thumb: drag to aim and fire, let go to recharge.")
