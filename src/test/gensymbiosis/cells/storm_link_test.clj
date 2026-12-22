@@ -67,6 +67,17 @@
     (testing "someone else's agent sees none of it"
       (is (false? (:page_open (:data (link/call {:account (account)} "storm_look" {}))))))))
 
+(deftest an-echo-is-ordered-quietly
+  (let [acct  (account)
+        !game (atom (flown (storm/start (storm/fresh cfg 3)) 10.5))
+        link  (page (:sub acct) !game "a")]
+    (link)
+    (let [r (act acct link {:echo true :wait 1})]
+      (is (= [{:order "echo" :ok true}] (:done r)))
+      (is (= (:echo-slots cfg) (:cells (:echo r))))
+      (is (malli/validate storm-api/snapshot (storm/snapshot cfg @!game false)))
+      (is (empty? (filter #(= "move" (:kind %)) (:log (link)))) "the pilot isn't told"))))
+
 (deftest the-page-being-flown-gets-the-orders
   (let [acct (account)
         a    (page (:sub acct) (atom (storm/fresh cfg 1)) "a")

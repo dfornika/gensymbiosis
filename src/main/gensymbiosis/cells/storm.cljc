@@ -131,6 +131,24 @@
           :called-extra 1     ;; hunters more than would come by themselves
           :called-near 0.2    ;; how near the asked spot a clump must be
           :weather-rest 5.0   ;; seconds a spell lasts before another's called
+          ;; the echo: loose cells in the shape of the ship
+          :echo-first 10.0    ;; seconds before there can be one
+          :echo-rest 15.0     ;; and between one going and the next
+          :echo-slots 36      ;; cells in it
+          :echo-size 0.11
+          :echo-off 0.42      ;; how far from the ship it keeps
+          :echo-forms 2.5     ;; seconds it takes to form
+          :echo-lasts 26.0
+          :echo-still 0.07    ;; a ship slower than this is standing still
+          :echo-creep 0.13    ;; and it comes this fast
+          :echo-shy 0.12      ;; and goes back this fast once the ship moves
+          :echo-holds 0.8     ;; seconds from reaching the ship to breaking up
+          :echo-sting 1       ;; all its cells together sting like this many
+          :echo-clear 0.22    ;; as it breaks up it throws clear all this near
+          :echo-throw 2.4     ;; this hard
+          :echo-dazes 2.5     ;; and they can't sting for this long
+          :echo-least 14      ;; fewer cells than this and it falls apart
+          :echo-points 1000
           :lure-seconds 8.0
           :lure-pull 1.5
 
@@ -301,6 +319,10 @@
       :hunter-at (:hunter-first cfg)
       :called-at nil          ;; when a clump was last woken by order
       :lure      nil          ;; {:x :y :until}, drawing loose cells
+      ;; {:dx :dy} from the ship to its echo, with its :heading, how many
+      ;; cells it has (:n), when it began (:since) and :caught the ship
+      :echo      nil
+      :echo-at   0.0          ;; when there may next be one
       :trickle-at 0.0         ;; when more cells may next drift in
       :downed    0
       :weather   {:kind :mist :from :n :since 0.0}
@@ -465,16 +487,16 @@
 
 (defn- count-touching
   "How many cells touch the ship that can hurt it: not lit ones, nor any
-  dazed by a blast."
-  [world {:keys [hull]} {:keys [x y]} t]
-  (let [{:keys [xs ys dazed]} world]
-    (loop [i 0 c 0]
-      (if (< i (sim/live-count world))
-        (recur (inc i)
-               (if (and (< (distance (aget ^doubles xs i) (aget ^doubles ys i) x y) hull)
-                        (alive? world i) (not (lit? world i)) (<= (aget ^doubles dazed i) t))
-                 (inc c) c))
-        c))))
+  dazed by a blast, and the echo's only count for a few."
+  [world {:keys [hull echo-sting]} {:keys [x y]} t]
+  (let [{:keys [xs ys dazed pack]} world]
+    (loop [i 0 c 0 e 0]
+      (cond
+        (>= i (sim/live-count world)) (+ c (min e echo-sting))
+        (and (< (distance (aget ^doubles xs i) (aget ^doubles ys i) x y) hull)
+             (alive? world i) (not (lit? world i)) (<= (aget ^doubles dazed i) t))
+        (if (neg? (aget ^doubles pack i)) (recur (inc i) c (inc e)) (recur (inc i) (inc c) e))
+        :else (recur (inc i) c e)))))
 
 (defn- suffer
   "Health lost to the cells touching the ship, or mended after a while
@@ -651,6 +673,137 @@
     (dotimes [i (sim/live-count world)]
       (when (== id (aget ^doubles pack i)) (aset ^doubles pack i 0.0)))))
 
+;; ---------------------------------------------------------------------------
+;; The echo
+
+;; Loose cells take the shape of the ship, some way off. It flies as the
+;; ship flies and turns as it turns, keeping its distance, but while the
+;; ship stands still it turns to face it and comes closer, and the other
+;; cells lose the ship's scent. If it gets there it closes on the ship a
+;; moment and then bursts, throwing every loose cell near it clear. Its cells have their
+;; place in it in :pack, as -1 less the number of the place, so hunters
+;; leave them alone.
+
+(defn- echo-places
+  "Where each cell of the echo goes, round the outline of a ship heading
+  along x, its middle at 0, 0."
+  [{:keys [echo-slots echo-size]}]
+  (let [corners [[1.1 0.0] [-0.8 0.75] [-0.45 0.0] [-0.8 -0.75] [1.1 0.0]]
+        sides   (map (fn [[ax ay] [bx by]] [ax ay bx by (Math/sqrt (+ (* (- bx ax) (- bx ax)) (* (- by ay) (- by ay))))])
+                     corners (rest corners))
+        total   (reduce + (map peek sides))]
+    (mapv (fn [j]
+            (loop [along (/ (* total j) echo-slots) [[ax ay bx by len] & more] sides]
+              (if (and (> along len) more)
+                (recur (- along len) more)
+                (let [k (/ along len)]
+                  [(* echo-size (+ ax (* k (- bx ax)))) (* echo-size (+ ay (* k (- by ay))))]))))
+          (range echo-slots))))
+
+(defn- echo-spot
+  "Where place [px py] of `echo` is on the field."
+  [{:keys [dx dy heading]} ship [px py]]
+  (let [c (Math/cos heading) s (Math/sin heading)]
+    [(sim/wrap-pos (+ (:x ship) dx (- (* c px) (* s py))))
+     (sim/wrap-pos (+ (:y ship) dy (+ (* s px) (* c py))))]))
+
+(defn- echo-place
+  "The number of cell `i`'s place in the echo, or nil if it's not in it."
+  [world i]
+  (let [p (aget ^doubles (:pack world) i)]
+    (when (neg? p) (int (- (- p) 1.0)))))
+
+(defn- called-echo [cfg {:keys [world ship echo echo-at] :as g}]
+  (let [{:keys [xs ys pack]} world
+        t     (clock g)
+        far   (fn [i x y] (distance (aget ^doubles xs i) (aget ^doubles ys i) x y))
+        free  (filterv #(and (loose? world %) (> (far % (:x ship) (:y ship)) (:clear cfg))) (range (sim/live-count world)))
+        off   (:echo-off cfg)
+        ;; where most of them are already
+        way   (fn [a] [(* off (Math/cos a)) (* off (Math/sin a))])
+        about (fn [a] (let [[dx dy] (way a) x (sim/wrap-pos (+ (:x ship) dx)) y (sim/wrap-pos (+ (:y ship) dy))]
+                        (count (filter #(< (far % x y) 0.2) free))))]
+    (cond
+      echo {:error "there's one already"}
+      (< t (max (:echo-first cfg) echo-at)) {:error "it's too soon"}
+      (< (count free) (:echo-slots cfg)) {:error "not enough loose cells"}
+      :else
+      (let [[dx dy] (way (apply max-key about (map #(* 0.25 Math/PI %) (range 8))))
+            echo    {:dx dx :dy dy :heading (:heading ship) :n (:echo-slots cfg) :since t}]
+        (loop [free (set free) [[j place] & more] (map-indexed vector (echo-places cfg))]
+          (when j
+            (let [[x y] (echo-spot echo ship place)
+                  i     (apply min-key #(far % x y) (sort free))]
+              (aset ^doubles pack i (double (- (inc j))))
+              (recur (disj free i) more))))
+        {:game (assoc g :echo echo)}))))
+
+(defn- drive-echo!
+  "Move the echo's cells to their places, which move as the ship does."
+  [world {:keys [dt friction-half-life] :as cfg} {:keys [caught] :as echo} {:keys [vx vy] :as ship}]
+  (let [{:keys [xs ys vxs vys]} world
+        f      (Math/pow 0.5 (/ dt friction-half-life))
+        places (echo-places cfg)
+        vx     (if caught 0.0 vx) vy (if caught 0.0 vy)]
+    (dotimes [i (sim/live-count world)]
+      (when-let [j (and (not (lit? world i)) (echo-place world i))]
+        (let [[x y] (echo-spot echo ship (nth places j))
+              dx (sim/wrap-delta (- x (aget ^doubles xs i)))
+              dy (sim/wrap-delta (- y (aget ^doubles ys i)))
+              d  (max 1e-6 (Math/sqrt (+ (* dx dx) (* dy dy))))
+              ;; quicker the further it has to go, up to a top
+              k  (/ (min 0.6 (* 9.0 d)) d)]
+          (aset ^doubles vxs i (double (/ (+ vx (* k dx)) f)))
+          (aset ^doubles vys i (double (/ (+ vy (* k dy)) f))))))))
+
+(defn- end-echo
+  "The echo lets go of its cells. If it `bursts?`, they and every other
+  loose cell near it are thrown clear, dazed."
+  [{:keys [echo-rest echo-clear echo-throw echo-dazes]} {:keys [world ship echo] :as g} t bursts?]
+  (let [{:keys [xs ys vxs vys pack dazed]} world
+        x (sim/wrap-pos (+ (:x ship) (:dx echo))) y (sim/wrap-pos (+ (:y ship) (:dy echo)))]
+    (dotimes [i (sim/live-count world)]
+      (when (echo-place world i) (aset ^doubles pack i 0.0))
+      (when (and bursts? (loose? world i))
+        (let [dx (sim/wrap-delta (- (aget ^doubles xs i) x)) dy (sim/wrap-delta (- (aget ^doubles ys i) y))
+              d  (max 1e-3 (Math/sqrt (+ (* dx dx) (* dy dy))))]
+          (when (< d echo-clear)
+            (aset ^doubles dazed i (double (+ t echo-dazes)))
+            (aset ^doubles vxs i (double (/ (* echo-throw dx) d)))
+            (aset ^doubles vys i (double (/ (* echo-throw dy) d)))))))
+    (assoc g :echo nil :echo-at (+ t echo-rest))))
+
+(defn- echo
+  "One step of the echo, if there is one."
+  [{:keys [dt echo-forms echo-lasts echo-still echo-creep echo-shy echo-off echo-holds echo-least echo-points chain-gap] :as cfg}
+   {:keys [world ship] :as g} t]
+  (if-let [{:keys [dx dy heading since caught] :as e} (:echo g)]
+    (let [n      (count (filter #(and (echo-place world %) (alive? world %) (not (lit? world %))) (range (sim/live-count world))))
+          age    (- t since)
+          d      (Math/sqrt (+ (* dx dx) (* dy dy)))
+          still? (< (Math/sqrt (+ (* (:vx ship) (:vx ship)) (* (:vy ship) (:vy ship)))) echo-still)
+          formed? (>= age echo-forms)
+          d'     (cond (or caught (not formed?)) d
+                       still? (max 0.0 (- d (* dt echo-creep)))
+                       :else  (min echo-off (+ d (* dt echo-shy))))
+          k      (if (pos? d) (/ d' d) 1.0)
+          to     (if (and still? formed?) (Math/atan2 (- dy) (- dx)) (:heading ship))
+          e'     (assoc e :n n :dx (* k dx) :dy (* k dy)
+                        :heading (if caught heading (turn-toward heading to (* 3.0 dt)))
+                        :caught (or caught (when (< d' 0.03) t))
+                        :closing? (or (some? caught) (and still? formed?)))]
+      (cond
+        (< n echo-least)
+        (let [shot? (< (- t (:at (:chain g))) chain-gap)]
+          (cond-> (end-echo cfg (assoc g :echo e') t false)
+            shot? (-> (update :score + echo-points)
+                      (update :blasts conj {:x (sim/wrap-pos (+ (:x ship) (:dx e'))) :y (sim/wrap-pos (+ (:y ship) (:dy e')))
+                                            :at t :kind :down}))))
+        (and caught (> (- t caught) echo-holds)) (end-echo cfg (assoc g :echo e') t true)
+        (and (not caught) (> age echo-lasts))    (end-echo cfg (assoc g :echo e') t true)
+        :else (assoc g :echo e')))
+    g))
+
 (defn- hunters-due
   "How many hunters may be about at once, `t` seconds in."
   [{:keys [hunters-by]} t]
@@ -786,6 +939,8 @@
               \"flank\" (to a :side of the ship), \"guard\" :x :y, \"retreat\"
               or \"strike\" (coil now, wherever it is). With :lead, its
               lunges go for where the ship is heading.
+    \"echo\"    loose cells take the ship's shape and fly as it flies, but
+              come for it while it stands still
   -> {:game g'}, or {:error why} for one that can't be done now."
   [cfg g order]
   (if (not= :playing (:phase g))
@@ -795,13 +950,14 @@
       "wake"    (called-hunter cfg g order)
       "lure"    (laid-lure cfg g order)
       "hunter"  (told g order (clock g))
+      "echo"    (called-echo cfg g)
       {:error "there's no such order"})))
 
 (defn snapshot
   "The game as plain data, small enough to send a few times a second: what
   someone steering the storm sees. Cells are whole numbers, positions out
   of 1000 and the charge each holds as a percentage of what it can."
-  [cfg {:keys [world ship hunters weather forecast lure] :as g} paused?]
+  [cfg {:keys [world ship hunters weather forecast lure echo] :as g} paused?]
   (let [n     (sim/live-count world)
         r3    #(/ (Math/round (* 1000.0 %)) 1000.0)
         whole (fn [a k] (mapv #(Math/round (* k (aget ^doubles a %))) (range n)))]
@@ -825,6 +981,8 @@
      :forecast (when forecast {:kind (name (:kind forecast)) :from (name (:from forecast))
                                :in (r3 (- (:at forecast) (clock g)))})
      :lure    (when lure {:x (r3 (:x lure)) :y (r3 (:y lure))})
+     :echo    (when echo {:cells (:n echo) :from_ship (r3 (Math/sqrt (+ (* (:dx echo) (:dx echo)) (* (:dy echo) (:dy echo)))))
+                          :caught (boolean (:caught echo))})
      :xs      (whole (:xs world) 1000.0)
      :ys      (whole (:ys world) 1000.0)
      :types   (mapv #(aget ^ints (:types world) %) (range n))
@@ -854,8 +1012,9 @@
         flung?   (and burst (< (- t0 (:since weather)) (:burst-seconds cfg)))]
     (when (and wind playing?) (blow! world cfg weather t0))
     (when playing? (drive! world cfg (:hunters g) t0))
+    (when (and playing? (:echo g)) (drive-echo! world cfg (:echo g) ship))
     (sim/step! world (cond-> cfg flung? (assoc :invert true)) [genome]
-               (when playing? (cond-> [[(:x ship) (:y ship) smell]]
+               (when playing? (cond-> [[(:x ship) (:y ship) (if (:closing? (:echo g)) 0.0 smell)]]
                                 lure (conj [(:x lure) (:y lure) (:lure-pull cfg)]))))
     ;; the clock only counts the run
     (if-not playing?
@@ -869,6 +1028,7 @@
             g (move-bolts cfg g t)
             g (burn cfg g t)
             g (hunt cfg g t)
+            g (echo cfg g t)
             g (suffer cfg g t)
             g (turn-weather cfg g t)
             g (restock cfg g t)]

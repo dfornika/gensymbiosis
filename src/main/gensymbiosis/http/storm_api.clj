@@ -22,6 +22,7 @@
    [:weather [:map [:kind word] [:from word]]]
    [:forecast [:maybe [:map [:kind word] [:from word] [:in number?]]]]
    [:lure [:maybe [:map [:x number?] [:y number?]]]]
+   [:echo [:maybe [:map [:cells :int] [:from_ship number?] [:caught :boolean]]]]
    [:xs whole-numbers] [:ys whole-numbers] [:types whole-numbers] [:charged whole-numbers]])
 
 (defn routes [_]
