@@ -7,6 +7,7 @@
   notification. gensymbiosis.http.mcp-api puts it on POST /mcp
   (MCP's Streamable HTTP transport, plain JSON responses only)."
   (:require [clojure.string]
+            [gensymbiosis.cells.storm-link :as storm]
             [gensymbiosis.cells.tools :as cells]
             [gensymbiosis.environments :as environments]
             [gensymbiosis.evolve :as evolve]
@@ -65,7 +66,7 @@
        "There are several environments, each its own world with its own numbers and food, defined by a "
        "small Clojure namespace you can rewrite (`environments`, `environment`, `define_environment`), "
        "joined by links that carry organisms between them (`link_environments`). The life tools take an "
-       "optional `env` (default home, the world the pages see)." cells/instructions))
+       "optional `env` (default home, the world the pages see)." cells/instructions storm/instructions))
 
 ;; ---------------------------------------------------------------------------
 ;; Tools
@@ -479,14 +480,16 @@
 
 (def tools
   "The tools, with an optional `env` on every one that looks at or changes
-  a world of hosts and viruses, and the cells bench's (gensymbiosis.cells.tools)."
+  a world of hosts and viruses, the cells bench's (gensymbiosis.cells.tools) and
+  Storm's (gensymbiosis.cells.storm-link)."
   (-> (mapv (fn [t]
               (if (life-tools (:name t))
                 (assoc-in t [:inputSchema :properties :env]
                           {:type "string" :description "Which environment (default home); see `environments`."})
                 t))
             base-tools)
-      (into cells/tools)))
+      (into cells/tools)
+      (into storm/tools)))
 
 (def public-tool-names
   "What an agent may use on a public server, acting for a signed-in person:
@@ -503,7 +506,8 @@
 
 (def public-tools
   "The tools a public server lists: the public tools, the pilot's
-  (gensymbiosis.pilot) and the cells bench's (gensymbiosis.cells.tools)."
+  (gensymbiosis.pilot), the cells bench's (gensymbiosis.cells.tools) and
+  Storm's (gensymbiosis.cells.storm-link)."
   (-> (into []
             (comp (filter (comp public-tool-names :name))
                   (map (fn [t]
@@ -512,7 +516,8 @@
                            t))))
             tools)
       (into pilot/tools)
-      (into cells/tools)))
+      (into cells/tools)
+      (into storm/tools)))
 
 (def public-instructions
   (str "gensymbiosis is an artificial-life game on a shared server: worlds of robots (hosts) and computer "
@@ -535,7 +540,7 @@
        "the macros a world has learnt; `watch` shows the monitoring centre. The life tools take an optional "
        "`env` (default home). Your player's agents share " (:calls limits/public-limits) " requests a minute, "
        (:in-flight limits/public-limits) " at a time, across every tool; past that a request is turned away "
-       "with HTTP 429 and you can try again a few seconds later." pilot/instructions cells/instructions))
+       "with HTTP 429 and you can try again a few seconds later." pilot/instructions cells/instructions storm/instructions))
 
 (defn- tool-result
   "Wrap a tool's data in an MCP CallToolResult. `encode` turns data into a
@@ -641,6 +646,7 @@
                (update :ticks #(min public-max-wait-ticks (if (integer? %) % 20))))]
     (cond
       (cells/tool-names tool-name) (cells/call ctx tool-name args)
+      (storm/tool-names tool-name) (storm/call ctx tool-name args)
       (and (:public? ctx) (pilot/tool-names tool-name)) (pilot/call ctx tool-name args)
       (and (:public? ctx) (not (public-tool-names tool-name))) ::unknown
       (not (and (life-tools tool-name) (some? env))) (call-tool* ctx tool-name args)

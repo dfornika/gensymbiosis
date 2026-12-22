@@ -105,6 +105,21 @@
       (is (> (spread g) (* 2 before)))
       (is (zero? (sim/live-count (:world (fly g 0.4 {}))))))))
 
+(deftest nothing-from-a-blast-hurts
+  (doseq [lit [12 24]
+          :let [g (-> (clump! (playing 2) 24 0.5 0.38) (assoc :script [] :hunter-at 1e9))]]
+    (aset ^doubles (:clock (:world g)) 0 3.0)
+    (dotimes [i lit] (aset ^doubles (:charged (:world g)) i 1.0))
+    (let [g (fly g 0.9 {})]
+      (is (>= (:burst g) lit))
+      (is (== (:health cfg) (:health g)) (str lit " of 24 lit"))))
+  (testing "but a dazed cell comes round"
+    (let [g (assoc (cells-at! (playing 2) 6 0.5 0.5) :script [])]
+      (aset ^doubles (:clock (:world g)) 0 3.0)
+      (dotimes [i 6] (aset ^doubles (:dazed (:world g)) i 3.2))
+      (is (== (:health cfg) (:health (fly g 0.1 {}))))
+      (is (< (:health (fly g 0.4 {})) (:health cfg))))))
+
 (deftest a-long-chain-is-worth-more
   (is (= (:cell-points cfg) (storm/chain-worth cfg 1)))
   (is (= (* (:chain-top cfg) (:cell-points cfg)) (storm/chain-worth cfg 1000)))
@@ -160,12 +175,32 @@
       "a few cells aren't a clump")
   (is (nil? (hunter 24 0.5 0.4)) "none wakes next to the ship"))
 
+(deftest a-hunter-only-grows-so-big
+  (let [sizes (->> (iterate #(fly % 0.02 {})
+                            ;; weather that holds a clump together
+                            (assoc-in (hunter 130 0.5 0.05) [:weather :kind] :boulders))
+                   (take 200)
+                   (map (comp :n first :hunters)))]
+    (is (= (:hunter-size cfg) (first sizes)))
+    (is (= (:hunter-most cfg) (apply max sizes)) "however many are in reach")))
+
+(deftest a-ship-caught-in-a-hunter-can-get-out
+  (let [g      (fly (hunter 45 0.5 0.15) (:wake cfg) {})
+        h      (first (:hunters g))
+        caught (update g :ship assoc :x (:x h) :y (:y h))
+        left   (fn [input] (:health (fly caught 3 input)))
+        flee   (left {:thrust 1 :move 0.0 :aim 0.0})
+        fight  (left {:thrust 1 :move 0.0 :aim Math/PI :fire? true})]
+    (is (< 40 flee 95) "flying out costs, but not the ship")
+    (is (> fight flee) "shooting back on the way out is better")))
+
 (deftest a-lunge-can-be-sidestepped
   (let [coiled (fn [] (first (drop-while #(not= :lunge (:mood (first (:hunters %))))
                                          (iterate #(fly % 0.02 {}) (hunter 24 0.5 0.05)))))
-        hurt   (fn [input] (- 100.0 (:health (fly (coiled) (:lunge cfg) input))))]
+        hurt   (fn [input] (- 100.0 (:health (fly (coiled) (+ (:lunge cfg) 0.3) input))))]
     (is (< 5.0 (hurt {}) 50.0) "staying put hurts, but it's no one-hit kill")
-    (is (zero? (hurt {:thrust 1 :move 0.0})))))
+    (is (zero? (hurt {:thrust 1 :move 0.0})))
+    (is (zero? (hurt {:thrust 1 :move (/ Math/PI 2)})) "backing off works too")))
 
 (deftest a-hunter-falls-to-a-chain
   (let [g (fly (hunter 24 0.5 0.1) 0.5 {})]
@@ -205,3 +240,70 @@
     (is (= (dissoc a :world) (dissoc b :world)))
     (is (sim/same-state? (:world a) (:world b)))
     (is (= (charge-held a) (charge-held b)))))
+
+(defn- ordered
+  "The game after `order` is carried out, or the reason it wasn't."
+  [g order]
+  (let [{:keys [game error]} (storm/command cfg g order)] (or error game)))
+
+(deftest orders-keep-the-warnings
+  (testing "nothing happens unless someone is flying"
+    (is (:error (storm/command cfg (storm/fresh cfg 5) {:do "weather" :kind "squall"}))))
+  (testing "called weather is forecast like any other, one spell at a time"
+    (let [g (fly (cells-at! (playing 5) 3 0.1 0.1) 5.5 {})
+          g (ordered g {:do "weather" :kind "hungry" :from "e"})]
+      (is (= [:hungry :e] ((juxt :kind :from) (:forecast g))))
+      (is (= :mist (:kind (:weather g))))
+      (is (string? (ordered g {:do "weather" :kind "squall"})))))
+  (testing "nonsense is refused"
+    (doseq [order [{:do "weather" :kind "frogs"} {:do "weather" :kind "squall" :from "up"} {:do "win"} {}
+                   {:do "lure"} {:do "lure" :x 7 :y 0.5} {:do "lure" :x 0.5 :y 0.5} {:do "hunter" :how "hunt"}]]
+      (is (string? (ordered (fly (playing 5) 5.5 {}) order)) (pr-str order)))))
+
+(deftest a-clump-is-woken-by-order
+  (let [ready #(-> (clump! (playing 2) 24 0.5 0.05) (assoc :script [] :hunter-at 1e9) (fly 0.02 {}))
+        late  (assoc cfg :called-first 0.0)]
+    (is (string? (ordered (ready) {:do "wake"})) "not in the first seconds")
+    (is (:error (storm/command late (ready) {:do "wake" :x 0.1 :y 0.5})) "nor where there's no clump")
+    (let [{g :game} (storm/command late (ready) {:do "wake" :x 0.5 :y 0.1})]
+      (is (= [:waking] (map :mood (:hunters g))))
+      (is (:error (storm/command late g {:do "wake"})) "nor two at once"))))
+
+(deftest a-lure-draws-loose-cells
+  (let [g     (assoc (cells-at! (playing 2) 1 0.2 0.2) :script [])
+        lured (ordered g {:do "lure" :x 0.1 :y 0.1})
+        g     (fly lured 2 {})]
+    (is (< (aget ^doubles (:xs (:world g)) 0) 0.17))
+    (is (nil? (:lure (fly g (:lure-seconds cfg) {}))) "for a while")))
+
+(deftest hunters-do-as-they-are-told
+  (let [stalking #(fly (hunter 24 0.5 0.05) (+ (:wake cfg) 0.1) {})
+        told     (fn [order] (ordered (stalking) (assoc order :do "hunter")))]
+    (testing "falling back"
+      (let [g (assoc-in (told {:how "retreat"}) [:ship :y] 0.4)]
+        (is (> (to-ship (fly g 0.4 {})) (to-ship g)))))
+    (testing "guarding a spot"
+      (let [{:keys [x y]} (first (:hunters (fly (told {:how "guard" :x 0.8 :y 0.05}) 4 {})))]
+        (is (< (Math/abs (- x 0.8)) 0.05))
+        (is (< (Math/abs (- y 0.05)) 0.05))))
+    (testing "flanking comes round to the side asked for"
+      (let [g (first (drop-while #(= :stalk (:mood (first (:hunters %))))
+                                 (iterate #(fly % 0.02 {}) (told {:how "flank" :side "right"}))))]
+        (is (= :coil (:mood (first (:hunters g)))))
+        (is (> (:x (first (:hunters g))) 0.6) "the ship points up, so its right is x's way")))
+    (testing "a strike still coils first, then it hunts as it likes"
+      (let [g (told {:how "strike"})]
+        (is (= [:stalk :coil :lunge :spent] (take 4 (moods g 5))))
+        (is (nil? (:order (first (:hunters (fly g 4 {}))))))))
+    (testing "leading goes for where the ship will be"
+      (let [across (fn [order] (-> (iterate #(fly % 0.02 {}) (assoc-in (told order) [:ship :vx] 0.3))
+                                   (->> (drop-while #(not= :lunge (:mood (first (:hunters %))))))
+                                   first :hunters first :dir first))]
+        (is (> (across {:how "strike" :lead true}) (across {:how "strike"})))))))
+
+(deftest a-snapshot-is-plain-and-small
+  (let [s (storm/snapshot cfg (fly (hunter 24 0.5 0.05) 1 {}) false)]
+    (is (= "playing" (:phase s)))
+    (is (= 24 (count (:xs s)) (count (:ys s)) (count (:types s)) (count (:charged s))))
+    (is (every? integer? (concat (:xs s) (:ys s))))
+    (is (= [{:id 1 :mood "waking" :order "hunt"}] (map #(select-keys % [:id :mood :order]) (:hunters s))))))

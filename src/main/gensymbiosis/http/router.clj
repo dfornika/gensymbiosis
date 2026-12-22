@@ -9,6 +9,7 @@
             [gensymbiosis.http.handlers :as handlers]
             [gensymbiosis.http.mcp-api :as mcp-api]
             [gensymbiosis.http.page-api :as page-api]
+            [gensymbiosis.http.storm-api :as storm-api]
             [gensymbiosis.http.export-api :as export-api]
             [gensymbiosis.http.lab-api :as lab-api]
             [gensymbiosis.http.watch-api :as watch-api]
@@ -80,6 +81,7 @@
            (export-api/routes system)
            (watch-api/routes system)
            (cells-api/routes system)
+           (storm-api/routes system)
            (mcp-api/routes system))))
 
 (defn routes
