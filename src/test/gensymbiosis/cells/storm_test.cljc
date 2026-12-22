@@ -4,7 +4,9 @@
             [gensymbiosis.cells.sim :as sim]
             [gensymbiosis.cells.storm :as storm]))
 
-(def cfg storm/cfg)
+(def cfg
+  ;; no cells drifting in, for games with only the cells a test puts there
+  (assoc storm/cfg :sparse 0))
 
 (defn- fly
   "Play `secs` of game `g`, holding `input`."
@@ -307,3 +309,56 @@
     (is (= 24 (count (:xs s)) (count (:ys s)) (count (:types s)) (count (:charged s))))
     (is (every? integer? (concat (:xs s) (:ys s))))
     (is (= [{:id 1 :mood "waking" :order "hunt"}] (map #(select-keys % [:id :mood :order]) (:hunters s))))))
+
+(deftest the-dish-never-stays-empty
+  (let [g   (assoc (cells-at! (playing 5) 3 0.1 0.1) :script [])
+        run (fn [g secs] (reduce (fn [g _] (storm/advance storm/cfg g {})) g (range (Math/round (/ secs (:dt cfg))))))
+        g'  (run g 1.0)]
+    (is (= (+ 3 (:trickle cfg)) (sim/live-count (:world g'))) "a few at a time")
+    (is (<= (:sparse storm/cfg) (sim/live-count (:world (run g 12.0))) (+ (:sparse storm/cfg) (:trickle cfg)))
+        "until there are enough")))
+
+(deftest later-spells-bring-more
+  (let [arrivals (fn [t]
+                   (let [g (assoc (cells-at! (playing 5) 3 0.1 0.1) :script [])]
+                     (aset ^doubles (:clock (:world g)) 0 (double t))
+                     (sim/live-count (:world (fly (storm/call-weather cfg g :boulders :e) (+ (:warning cfg) 0.1) {})))))]
+    (is (> (arrivals 120) (* 1.5 (arrivals 5))))))
+
+(defn- pack!
+  "Game `g` with `m` more cells in a clump at x, y, awake as another hunter."
+  [g m x y]
+  (let [{:keys [xs ys n energy nbrs pack] :as world} (:world g)
+        from (sim/live-count world)]
+    (aset ^ints n 0 (int (+ from m)))
+    (dotimes [j m]
+      (let [i (+ from j) a (* 2.4 j) r (* 0.035 (Math/sqrt (/ (+ j 0.5) m)))]
+        (aset ^doubles energy i 1.0)
+        (aset ^ints nbrs i (int 20))
+        (aset ^doubles pack i 0.0)
+        (aset ^doubles xs i (double (+ x (* r (Math/cos a)))))
+        (aset ^doubles ys i (double (+ y (* r (Math/sin a)))))))
+    (storm/wake-hunter cfg g [x y])))
+
+(deftest hunters-take-turns
+  (let [two   #(pack! (hunter 24 0.2 0.5) 24 0.8 0.5)
+        moods (->> (iterate #(fly % 0.02 {}) (assoc (two) :health 1e6))
+                   (take 600)
+                   (map #(map :mood (:hunters %))))]
+    (is (= 2 (count (first moods))))
+    (is (some #(some #{:lunge} %) moods))
+    (is (every? #(<= (count (filter #{:coil :lunge} %)) 1) moods) "never two at once")
+    (testing "even when all are told to strike"
+      (let [g (ordered (fly (two) (+ (:wake cfg) 0.1) {}) {:do "hunter" :how "strike"})
+            moods (->> (iterate #(fly % 0.02 {}) (assoc g :health 1e6)) (take 300) (map #(map :mood (:hunters %))))]
+        (is (every? #(<= (count (filter #{:coil :lunge} %)) 1) moods))))))
+
+(deftest a-hunter-can-wake-with-orders
+  (let [late  (assoc cfg :called-first 0.0)
+        ready (-> (clump! (playing 2) 24 0.5 0.05) (assoc :script [] :hunter-at 1e9) (fly 0.02 {}))
+        woken (fn [order] (storm/command late (-> (clump! (playing 2) 24 0.5 0.05) (assoc :script [] :hunter-at 1e9) (fly 0.02 {}))
+                                         (assoc order :do "wake")))]
+    (is (nil? (:order (first (:hunters (:game (storm/command late ready {:do "wake"})))))))
+    (is (= [:flank :right true] ((juxt :how :side :lead?) (:order (first (:hunters (:game (woken {:how "flank" :side "right" :lead true}))))))))
+    (is (< (Math/abs (- 0.5 (:x (:order (first (:hunters (:game (woken {:how "guard"})))))))) 0.05) "it guards where it woke")
+    (is (:error (woken {:how "dance"})))))

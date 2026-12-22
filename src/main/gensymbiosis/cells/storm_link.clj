@@ -247,10 +247,15 @@
                 :required ["kind"]}
       :lure    {:type "object" :properties spot-schema :required ["x" "y"]
                 :description "Draw the cells within 0.4 of this spot to it for 8 seconds, to build a clump there. The pilot sees it."}
-      :wake    {:type "object" :properties spot-schema
-                :description "Wake a dense clump as a hunter: the densest, or the densest within 0.2 of x, y. It needs a crowd, 0.28 or more from the ship."}
+      :wake    {:type "object"
+                :properties (merge {:how  {:type "string" :enum ["hunt" "flank" "guard" "retreat" "strike"]
+                                           :description "Orders for it from the start, as for `hunters` (guard: where it woke)."}
+                                    :side {:type "string" :enum ["ahead" "behind" "left" "right"]}
+                                    :lead {:type "boolean"}}
+                                   spot-schema)
+                :description "Wake a dense clump as a hunter: the densest, or the densest within 0.2 of x, y. It needs a crowd, 0.28 or more from the ship. Give it a `how` here: hunters don't live long."}
       :hunters {:type "array" :maxItems 8
-                :description "Orders for hunters. hunt: stalk and lunge at will. flank: go round to a `side` of the ship and lunge from there. guard: wait at x, y and lunge at the ship if it comes near. retreat: fall back, gathering cells. strike: coil and lunge now, once, from wherever it is (a lunge carries about 0.3). A hunter always coils for most of a second first, and the pilot sees it."
+                :description "Orders for hunters. hunt: stalk and lunge at will. flank: go round to a `side` of the ship and lunge from there. guard: wait at x, y and lunge at the ship if it comes near. retreat: fall back, gathering cells. strike: coil and lunge now, once, from wherever it is (a lunge carries about 0.3). A hunter always coils for most of a second first, and the pilot sees it. Only one coils or lunges at a time; the others wait their turn. Without orders, the nearest hunts and the rest go round behind."
                 :items {:type "object"
                         :properties (merge {:id   {:type "integer" :description "Which hunter; all of them without it."}
                                             :how  {:type "string" :enum ["hunt" "flank" "guard" "retreat" "strike"]}
