@@ -198,3 +198,12 @@ more clumps went from 2 a run to 4, and giant knots are about as tough.
 
 For later, only decoration: more glow and sparkle, and screen shake in
 proportion to the explosion (there's a little now, `jolt`, for chains over 5).
+
+### Touch (2026-12-22)
+
+The right thumb used to fire as soon as it moved, so keeping an aim ran the
+bolts dry and a power shot never had time to build (Dan). Now a short drag aims
+and a longer one (44 px, easing off at 34) fires. A round button by the right
+thumb swaps bolts as it's touched, and the same thumb goes on to aim; the old
+button needed a click, which a second finger never makes. Tablet first, since
+thumbs hide less of the field there. Checked by `e2e/storm_touch.mjs`.
