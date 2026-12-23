@@ -1,8 +1,11 @@
 (ns gensymbiosis.ui.storm
   "Storm: fly a small ship through the cells (gensymbiosis.cells.storm).
 
-  Mouse: the ship turns to the cursor, the right button thrusts and the
-  left one fires.
+  Mouse and keys: WASD or the arrow keys fire the engines, pushing the ship
+  up, down, left or right on the screen whichever way it points; the ship
+  turns to the cursor, and the left button (or space) fires. The right
+  button or the wheel swaps bolts. Without the mouse the ship points where
+  it flies.
 
   Touch: a thumb put down on the left half of the stage flies the ship the
   way it's dragged; one on the right half aims with a short drag and fires
@@ -10,8 +13,7 @@
   thumb on the right it points where it flies. Thumbs have enough to do, so
   each bolt loads itself to match what it's about to hit.
 
-  Keys: left and right (or A and D) turn, up (or W) thrusts, space fires,
-  and P pauses.
+  P pauses.
 
   A storm in stages has two kinds of bolt. On a gamepad the right trigger,
   the right bumper and A fire amber, and the left trigger and bumper blue;
@@ -79,8 +81,8 @@
   (atom {}))
 
 (defonce !mouse
-  ;; the cursor in field units and the buttons held, {:x :y :fire? :thrust?};
-  ;; nil until it moves over the stage, and again once a turn key is pressed
+  ;; the cursor in field units and the buttons held, {:x :y :fire? :right?};
+  ;; nil until it moves over the stage
   (atom nil))
 
 ;; pixels of drag before a thumb counts, and for full thrust
@@ -119,18 +121,25 @@
 
 (defn mouse-input
   "What the mouse asks of `ship`: point at the cursor (unless it's on top
-  of the ship, where there's no telling which way that is), and thrust and
-  fire with the buttons."
-  [{:keys [x y fire? thrust?]} ship]
+  of the ship, where there's no telling which way that is), and fire with
+  the left button."
+  [{:keys [x y fire?]} ship]
   (let [dx (- x (:x ship)) dy (- y (:y ship))]
-    {:aim    (when (> (js/Math.sqrt (+ (* dx dx) (* dy dy))) 0.02) (js/Math.atan2 dy dx))
-     :thrust (if thrust? 1 0)
-     :fire?  (boolean fire?)}))
+    {:aim   (when (> (js/Math.sqrt (+ (* dx dx) (* dy dy))) 0.02) (js/Math.atan2 dy dx))
+     :fire? (boolean fire?)}))
 
-(defn- keys-input [ks]
-  {:turn   (- (if (ks :right) 1 0) (if (ks :left) 1 0))
-   :thrust (if (ks :up) 1 0)
-   :fire?  (boolean (ks :fire))})
+(defn keys-input
+  "What the held keys ask: the engines push along the screen's directions
+  (two at once go diagonally), the ship points where it's pushed, and
+  space fires."
+  [ks]
+  (let [dx (- (if (ks :right) 1 0) (if (ks :left) 1 0))
+        dy (- (if (ks :down) 1 0) (if (ks :up) 1 0))
+        move (when (or (not (zero? dx)) (not (zero? dy))) (js/Math.atan2 dy dx))]
+    {:move   move
+     :aim    move
+     :thrust (if move 1 0)
+     :fire?  (boolean (ks :fire))}))
 
 (def pad-rest
   "How far a gamepad's stick can sit off centre and still be at rest."
@@ -211,10 +220,10 @@
     (or (when (seq @!thumbs) (thumbs-input @!thumbs))
         (when-let [{:keys [axes held hold?]} @!pad]
           (pad-input @!sticks axes held (:heading (:ship (game))) hold?))
-        ;; the thrust and fire keys work along with the mouse
+        ;; the engine and fire keys work along with the mouse, which aims
         (when-let [m @!mouse]
           (let [i (mouse-input m (:ship (game)))]
-            (assoc i :thrust (max (:thrust i) (:thrust kb)) :fire? (or (:fire? i) (:fire? kb)))))
+            (assoc kb :aim (or (:aim i) (:aim kb)) :fire? (or (:fire? i) (:fire? kb)))))
         kb)))
 
 (defn pad-bolt
@@ -272,7 +281,7 @@
 
 (def key-names
   {"ArrowLeft" :left "KeyA" :left "ArrowRight" :right "KeyD" :right
-   "ArrowUp" :up "KeyW" :up "Space" :fire})
+   "ArrowUp" :up "KeyW" :up "ArrowDown" :down "KeyS" :down "Space" :fire})
 
 (defn- typing? [^js e]
   (contains? #{"INPUT" "TEXTAREA" "SELECT"} (some-> e .-target .-tagName)))
@@ -867,7 +876,6 @@
                   (when-not (or (typing? e) (.-ctrlKey e) (.-metaKey e) (.-altKey e))
                     (when-let [k (key-names (.-code e))]
                       (.preventDefault e)
-                      (when (#{:left :right} k) (reset! !mouse nil))
                       (swap! !keys conj k))
                     (when-not (.-repeat e)
                       (case (.-code e)
@@ -966,7 +974,7 @@
             (when @!pad
               ($ :p {:data-testid "storm-pad-help"} "Gamepad: triggers and bumpers fire. In three stages the right ones fire amber, the left ones blue; in four colours, the two you pick."))
             ($ :p {:class "muted storm-for-touch"} "Left thumb flies. Right thumb aims, and fires when you push out. Ease back to recharge. Bolts match what you aim at.")
-            ($ :p {:class "muted storm-for-keys"} "Mouse: point to aim, left button fires, right button thrusts. Or arrows or WAD and space. E swaps bolts. P pauses.")))
+            ($ :p {:class "muted storm-for-keys" :data-testid "storm-keys-hint"} "WASD or arrows: engines. Mouse: aim, click to fire. Right click or wheel: swap bolts. P pauses.")))
        (when (and pad? (not between?) (not= :loading (:phase g)) (not (and over? stages?)))
          (let [[label say] (stick-ways @!sticks)]
            ($ :p {:class "muted" :data-testid "storm-sticks"}
@@ -981,6 +989,27 @@
                 ($ :button {:key (name mode) :class "storm-go other" :data-testid id :on-click #(begin! mode)}
                    (str label (when pad? (str " (" b ")")))))))))))
 
+(defn- use-wheel
+  "The mouse wheel over the stage swaps bolts, a notch at a time, without
+  scrolling the page while a storm is flown."
+  [ref]
+  (uix/use-effect
+   (fn []
+     (let [^js el @ref
+           last (atom 0)
+           f    (fn [^js e]
+                  (when (and (= :playing (:phase (game))) (not @!paused?)
+                             (not (.closest (.-target e) ".storm-log")))
+                    (.preventDefault e)
+                    ;; a trackpad sends a flurry of small ones for one flick
+                    (let [now (js/performance.now)]
+                      (when (and (> (js/Math.abs (.-deltaY e)) 0) (> (- now @last) 180))
+                        (reset! last now)
+                        (swap-bolt!)))))]
+       (when el (.addEventListener el "wheel" f #js {:passive false}))
+       #(when el (.removeEventListener el "wheel" f))))
+   [ref]))
+
 (defn- stage-handlers
   "Pointer handlers for the whole stage: thumbs and the mouse."
   [ref]
@@ -991,10 +1020,13 @@
                  ;; a second button going down or up arrives as a move, so
                  ;; every event says which are held
                  (let [r (.getBoundingClientRect (.querySelector ^js @ref ".storm-field"))
-                       b (.-buttons e)]
+                       b (.-buttons e)
+                       right? (bit-test b 1)]
+                   ;; the right button swaps bolts as it goes down
+                   (when (and right? (not (:right? @!mouse))) (swap-bolt!))
                    (reset! !mouse {:x (/ (- (.-clientX e) (.-left r)) (.-width r))
                                    :y (/ (- (.-clientY e) (.-top r)) (.-height r))
-                                   :fire? (bit-test b 0) :thrust? (bit-test b 1)})))
+                                   :fire? (bit-test b 0) :right? right?})))
         job    (fn [^js e] (some (fn [[k v]] (when (= (.-pointerId e) (:id v)) k)) @!thumbs))
         up     (fn [^js e]
                  (if (mouse? e)
@@ -1029,6 +1061,7 @@
         stage   (:stage g)
         tuned   (storm/tuned cfg g)]
     (use-keys)
+    (use-wheel ref)
     (storm-log/use-link
      #(storm/snapshot cfg (game) @!paused?)
      (fn [order]

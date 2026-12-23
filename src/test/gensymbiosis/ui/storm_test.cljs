@@ -50,9 +50,21 @@
 (deftest the-mouse-points-the-ship
   (let [ship {:x 0.5 :y 0.5}
         i (storm/mouse-input {:x 0.9 :y 0.5 :fire? true} ship)]
-    (is (= [0 0 true] [(:aim i) (:thrust i) (:fire? i)]))
-    (is (= 1 (:thrust (storm/mouse-input {:x 0.5 :y 0.1 :thrust? true} ship))))
+    (is (= [0 true] [(:aim i) (:fire? i)]))
+    (is (nil? (:thrust (storm/mouse-input {:x 0.5 :y 0.1 :right? true} ship))) "the mouse no longer thrusts")
     (is (nil? (:aim (storm/mouse-input {:x 0.505 :y 0.5} ship))) "a cursor on the ship turns it nowhere")))
+
+(deftest the-keys-fire-the-engines-along-the-screen
+  (let [at (fn [& ks] (storm/keys-input (set ks)))]
+    (is (= [nil 0 false] ((juxt :move :thrust :fire?) (at))) "nothing held, nothing pushes")
+    (is (= [0 1] ((juxt :move :thrust) (at :right))))
+    (is (= (/ js/Math.PI 2) (:move (at :down))) "down the screen")
+    (is (= (- (/ js/Math.PI 2)) (:move (at :up))))
+    (is (= js/Math.PI (:move (at :left))))
+    (is (< (abs (- (/ js/Math.PI 4) (:move (at :right :down)))) 1e-9) "two at once go diagonally")
+    (is (nil? (:move (at :left :right))) "opposites cancel")
+    (is (= (:move (at :up)) (:aim (at :up))) "without the mouse it points where it flies")
+    (is (:fire? (at :fire)))))
 
 (deftest two-thumbs-fly-and-aim-apart
   (let [right {:id 1 :x0 0 :y0 0 :x 60 :y 0}

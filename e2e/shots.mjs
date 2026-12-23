@@ -1098,6 +1098,60 @@ try {
     console.log(`bench shots failed: ${e.message.split('\n')[0]}`);
   }
 
+  // Storm with a keyboard and mouse, for a game night on laptops: WASD
+  // engines, the mouse aims, left click fires, right click and the wheel
+  // swap bolts.
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${base}/ui/index.html?view=storm`);
+    await page.getByTestId('storm-go').waitFor({ timeout: 20000 });
+    const sg = () => page.evaluate(() => gensymbiosis.ui.storm.debug());
+    console.log(`storm keys hint: ${await page.getByTestId('storm-keys-hint').innerText()}`);
+    await shot('27-storm-desktop-start', 'Storm on a PC: the start screen with the one-line key hint');
+    // the three-stage storm has two bolts to swap
+    let g = await sg();
+    const id = g.stage ? 'storm-go' : 'storm-go-other';
+    await page.getByTestId(id).click();
+    await page.waitForTimeout(1500);
+    g = await sg();
+    if (!g.stage) await page.getByTestId('storm-go-third').click().catch(() => {});
+    const field = await page.getByTestId('storm-field').boundingBox();
+    const fx = (x) => field.x + field.width * x, fy = (y) => field.y + field.height * y;
+    g = await sg();
+    console.log(`storm7 started: phase ${g.phase}, stage ${g.stage}, loaded ${g.loaded}, ship ${JSON.stringify(g.ship)}`);
+    // aim: the mouse to the right of the ship
+    await page.mouse.move(fx(Math.min(0.95, g.ship.x + 0.3)), fy(g.ship.y));
+    await page.waitForTimeout(600);
+    g = await sg();
+    console.log(`storm7 mouse to the right: heading ${g.ship.heading.toFixed(2)} (0 is right)`);
+    // engines: hold S, the ship should drift down the screen while still aiming right
+    const y0 = g.ship.y;
+    await page.keyboard.down('KeyS');
+    await page.waitForTimeout(700);
+    await page.keyboard.up('KeyS');
+    g = await sg();
+    console.log(`storm7 after S held: vy ${g.ship.vy.toFixed(3)}, y ${y0.toFixed(3)} -> ${g.ship.y.toFixed(3)}, heading ${g.ship.heading.toFixed(2)}`);
+    // swap with the right button, then with the wheel
+    const before = g.loaded;
+    await page.mouse.click(fx(0.7), fy(0.3), { button: 'right' });
+    await page.waitForTimeout(200);
+    const afterRight = (await sg()).loaded;
+    await page.mouse.wheel(0, 120);
+    await page.waitForTimeout(300);
+    const afterWheel = (await sg()).loaded;
+    console.log(`storm7 bolts: ${before} -> right click ${afterRight} -> wheel ${afterWheel}`);
+    // fire: hold the left button
+    await page.mouse.move(fx(0.7), fy(0.3));
+    await page.mouse.down();
+    await page.waitForTimeout(500);
+    await shot('27a-storm-desktop-firing', 'Storm on a PC: aiming with the mouse and firing with the left button');
+    await page.mouse.up();
+    g = await sg();
+    console.log(`storm7 after firing: shots ${JSON.stringify(g.shots)}, bolts in the air ${g.bolts ? g.bolts.length : 'n/a'}, phase ${g.phase}`);
+  } catch (e) {
+    console.log(`storm shots failed: ${e.message.split('\n')[0]}`);
+  }
+
 } finally {
   await browser.close();
 }
