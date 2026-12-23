@@ -1,6 +1,6 @@
 // Plays a little of a storm of four colours with two fingers, on a tablet
-// and a phone: aims without firing while the bolts refill, snipes, and swaps
-// bolts without letting go of the ship. Needs a running server and a built
+// and a phone: aims without firing while the bolts refill, snipes, and swings
+// round firing to see the bolts match what they hit. Needs a running server and a built
 // UI. Usage:
 //   BASE_URL=http://127.0.0.1:8080 SHOTS=shots node e2e/storm_touch.mjs
 import assert from 'node:assert/strict';
@@ -107,39 +107,34 @@ const play = async (browser, name, viewport) => {
   ok('easing back refills with the aim kept, and a push fires a power shot');
   await page.screenshot({ path: `${dir}/touch-${name}-power.png` });
 
-  // eased back and pushed straight out: the other bolt, with both thumbs down
-  await page.clock.runFor(500);
-  const first = (await debug()).loaded;
-  await drag(2, right[0], right[1] - 48);
-  await drag(2, right[0], right[1] - 95);
+  // swung round while firing, with nothing else to press: each bolt matches
+  // what it's going to hit
+  const before = (await debug()).shots;
+  const hits = new Map();
+  for (let i = 0; i < 50; i++) {
+    const a = i * 0.25;
+    await drag(2, right[0] + 60 * Math.sin(a), right[1] - 60 * Math.cos(a));
+    // looked at often, so the cell that was hit is still where it was
+    for (let j = 0; j < 4; j++) {
+      await page.clock.runFor(20);
+      const d = await debug();
+      for (const h of d.blasts) {
+        if (h.kind !== 'soak' || hits.has(`${h.at} ${h.x}`)) continue;
+        const near = (k) => Math.hypot(d.xs[k] - h.x, d.ys[k] - h.y);
+        const cell = d.xs.reduce((best, _, k) => (near(k) < near(best) ? k : best), 0);
+        hits.set(`${h.at} ${h.x}`, { matched: h.in > 1, could: d.types[cell] < 2 });
+      }
+    }
+  }
   g = await debug();
-  assert.notEqual(g.loaded, first, 'the pump swaps bolts');
-  assert.ok(Math.abs(g.ship.heading + Math.PI / 2) < 0.05, 'aiming the same way');
-  await drag(2, right[0], right[1] - 48);
-  await page.clock.runFor(600);
-  await drag(2, right[0], right[1] - 95);
-  assert.notEqual((await debug()).loaded, first, 'the slow one does not');
-  ok('a quick pump swaps bolts with neither thumb lifted, and a slow one does not');
-  await lift(2);
-
-  // the round button, while the other thumb flies
-  const b = await page.getByTestId('storm-thumb-swap').boundingBox();
-  assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.width <= viewport.width && b.y + b.height <= viewport.height, 'it is on the screen');
-  const [bx, by] = [b.x + b.width / 2, b.y + b.height / 2];
-  const was = (await debug()).loaded;
-  await put(2, bx, by);
-  assert.notEqual((await debug()).loaded, was, 'the button swaps bolts');
-  await drag(2, bx - 30, by);
-  await page.clock.runFor(500);
-  g = await debug();
-  assert.ok(Math.abs(Math.abs(g.ship.heading) - Math.PI) < 0.05, 'the same thumb aims');
-  assert.notEqual(g.loaded, was);
-  await lift(2);
-  await put(2, bx, by);
-  await lift(2);
-  assert.equal((await debug()).loaded, was);
-  assert.ok((await page.locator('.storm-stick.fly').count()) === 1, 'the left thumb never let go');
-  ok('the round button swaps bolts while the other thumb flies, and goes on to aim');
+  assert.ok(g.shots.amber > (before.amber ?? 0) && g.shots.blue > (before.blue ?? 0), 'both bolts are used');
+  // amber and blue are the first two types; nothing matches the others
+  const could = [...hits.values()].filter((h) => h.could);
+  const matched = could.filter((h) => h.matched).length;
+  assert.ok(could.length > 4 && matched / could.length > 0.65, `${matched} of ${could.length} hits that could match did`);
+  assert.equal(await page.locator('.storm-stick').count(), 2, 'neither thumb let go');
+  assert.equal(await page.locator('.storm-swap:visible').count(), 0, 'nothing to press');
+  ok(`bolts match what they hit by themselves (${matched} of the ${could.length} hits that could, of ${hits.size})`);
   assert.deepEqual(errors, []);
   await context.close();
 };

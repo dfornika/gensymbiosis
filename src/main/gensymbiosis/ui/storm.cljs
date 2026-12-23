@@ -7,9 +7,8 @@
   Touch: a thumb put down on the left half of the stage flies the ship the
   way it's dragged; one on the right half aims with a short drag and fires
   with a longer one, so the bolts can refill without losing the aim. With no
-  thumb on the right it points where it flies. Easing off and pushing
-  straight out again swaps bolts without lifting the thumb; so does the round
-  button, and the thumb that touched it can go on to aim.
+  thumb on the right it points where it flies. Thumbs have enough to do, so
+  each bolt loads itself to match what it's about to hit.
 
   Keys: left and right (or A and D) turn, up (or W) thrusts, space fires,
   and P pauses.
@@ -91,30 +90,16 @@
 ;; to stop: apart, so a thumb on the line doesn't stutter
 (def thumb-fire 32)
 (def thumb-ease 23)
-;; easing off and pushing out again the same way, within this many
-;; milliseconds and radians, swaps bolts
-(def pump-ms 300)
-(def pump-turn 0.8)
 
 (defn drag-to
-  "The thumb once it's moved to x, y, at `now` in milliseconds. Dragged past
-  full, its middle follows, so turning back, or easing off, is always a short
-  way. :pumps counts the times it was eased off and pushed straight out
-  again; swinging through the middle to aim the other way isn't one."
-  [{:keys [x0 y0 far? way eased pumps] :as thumb} x y now]
+  "The thumb once it's moved to x, y. Dragged past full, its middle follows,
+  so turning back, or easing off, is always a short way."
+  [{:keys [x0 y0 far?] :as thumb} x y]
   (let [dx (- x x0) dy (- y y0)
         d  (js/Math.sqrt (+ (* dx dx) (* dy dy)))
-        a  (js/Math.atan2 dy dx)
-        f  (if (> d thumb-full) (- 1 (/ thumb-full d)) 0)
-        out? (> d (if far? thumb-ease thumb-fire))
-        pump? (and out? (not far?) eased (< (- now eased) pump-ms)
-                   (> (js/Math.cos (- a way)) (js/Math.cos pump-turn)))]
+        f  (if (> d thumb-full) (- 1 (/ thumb-full d)) 0)]
     (assoc thumb :x x :y y :x0 (+ x0 (* f dx)) :y0 (+ y0 (* f dy))
-           :far?  out?
-           ;; the way it pointed while it was out
-           :way   (if out? a way)
-           :eased (cond out? nil far? now :else eased)
-           :pumps (cond-> (or pumps 0) pump? inc))))
+           :far? (> d (if far? thumb-ease thumb-fire)))))
 
 (defn- drag
   "A thumb's [angle strength], or nil while it's still where it went down."
@@ -246,7 +231,7 @@
 (defn- asked
   "The input for this step, with the bolt asked for if there are two kinds."
   []
-  (cond-> (input) (:stage (game)) (assoc :bolt (pad-bolt (:held @!pad #{}) (carried (game))))))
+  (cond-> (input) (:stage (game)) (assoc :bolt (if (seq @!thumbs) :match (pad-bolt (:held @!pad #{}) (carried (game)))))))
 
 (defn- swap-bolt! []
   (when (:stage (game))
@@ -980,7 +965,7 @@
             ($ :p ($ :b "Three stages: ") "two bolts, amber and blue. " ($ :b "Fly: ") (str "one long storm, " (mm-ss (:run-seconds cfg)) "."))
             (when @!pad
               ($ :p {:data-testid "storm-pad-help"} "Gamepad: triggers and bumpers fire. In three stages the right ones fire amber, the left ones blue; in four colours, the two you pick."))
-            ($ :p {:class "muted storm-for-touch"} "Left thumb flies. Right thumb aims, and fires when you push out. Ease back to recharge; ease back and push again quickly to swap bolts.")
+            ($ :p {:class "muted storm-for-touch"} "Left thumb flies. Right thumb aims, and fires when you push out. Ease back to recharge. Bolts match what you aim at.")
             ($ :p {:class "muted storm-for-keys"} "Mouse: point to aim, left button fires, right button thrusts. Or arrows or WAD and space. E swaps bolts. P pauses.")))
        (when (and pad? (not between?) (not= :loading (:phase g)) (not (and over? stages?)))
          (let [[label say] (stick-ways @!sticks)]
@@ -1017,11 +1002,7 @@
                    (when-let [k (job e)] (swap! !thumbs dissoc k))))]
     {:on-pointer-down (fn [^js e]
                         (when (and (= :playing (:phase (game))) (not @!paused?)
-                                   (or (.closest (.-target e) ".storm-thumb-swap")
-                                       (not (.closest (.-target e) "button, .storm-log"))))
-                          ;; swapped here, as a second finger never makes a
-                          ;; click; the thumb then goes on to aim
-                          (when (.closest (.-target e) ".storm-thumb-swap") (swap-bolt!))
+                                   (not (.closest (.-target e) "button, .storm-log")))
                           (.setPointerCapture (.-currentTarget e) (.-pointerId e))
                           (if (mouse? e)
                             (mouse! e)
@@ -1034,12 +1015,7 @@
                           (mouse! e)
                           (when-let [k (job e)]
                             (let [[x y] (at e)]
-                              (let [pumps #(get-in % [k :pumps] 0)
-                                    [was is] (swap-vals! !thumbs update k drag-to x y (js/performance.now))]
-                                (when (and (= :aim k) (> (pumps is) (pumps was)))
-                                  (swap-bolt!)
-                                  ;; a tick under the thumb, on phones that can
-                                  (when (and (:stage (game)) (.-vibrate js/navigator)) (.vibrate js/navigator 15))))))))
+                              (swap! !thumbs update k drag-to x y)))))
      :on-pointer-up up
      :on-pointer-cancel up
      :on-lost-pointer-capture up}))
@@ -1084,14 +1060,6 @@
           (when (and playing? (not paused?))
             ($ :div {:class "storm-pad muted"} ($ :span "fly") ($ :span "aim; push out to fire"))))
        ($ storm-log/panel {:flying? (and playing? (not paused?))})
-       (when (and stage playing? (not paused?))
-         (let [[a b] (carried g)
-               on    (:loaded g)]
-           ;; the keyboard has E and the button by the meters for this
-           ($ :button {:class (str "storm-thumb-swap " (name on)) :data-testid "storm-thumb-swap" :tab-index -1
-                       :aria-label (str "Swap bolts: " (name on) " is loaded")}
-              ($ :b (name on))
-              ($ :i {:class (name (if (= on a) b a))}))))
        (for [[k {:keys [x0 y0 x y far?]}] thumbs]
          ($ :div {:key (name k) :class (str "storm-stick " (name k) (when far? " far") (when stage (str " " (name (:loaded g))))) :style {:left x0 :top y0}}
             ($ :i {:style {:transform (str "translate(" (- x x0) "px," (- y y0) "px)")}}))))))

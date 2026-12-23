@@ -171,3 +171,18 @@
         (is (<= 8 (min amber blue)) "and it holds together as it wakes")))
     (is (= 1 (count (in-hunter (second-one (dyed 0.4))))) "unless the other colour's too far off")
     (is (= 1 (count (in-hunter (storm/wake-hunter cfg (-> (dyed 0.18) (assoc :hunter-id 1) (dissoc :stage)))))) "and never in one long storm")))
+
+(deftest a-bolt-can-match-a-coat
+  (let [fired (fn [coat]
+                (let [{:keys [world] :as g} (storm/start (storm/in-stages cfg 3))]
+                  (aset ^ints (:n world) 0 (int 1))
+                  (aset ^doubles (:xs world) 0 0.7)
+                  (aset ^doubles (:ys world) 0 0.5)
+                  (aset ^doubles (:vxs world) 0 0.0)
+                  (aset ^doubles (:vys world) 0 0.0)
+                  (aset ^doubles (:coat world) 0 (double coat))
+                  (:kind (first (:bolts (storm/advance (assoc cfg :force-factor 0.0) (assoc-in g [:ship :heading] 0.0)
+                                                       {:fire? true :aim 0.0 :bolt :match}))))))]
+    (is (= [:amber :blue] (map fired [0.5 -0.5])))
+    (testing "one long storm has only the one kind"
+      (is (= :amber (:loaded (fly cfg (storm/start (storm/fresh cfg 3)) 2 {:fire? true :turn 1 :bolt :match})))))))

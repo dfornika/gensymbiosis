@@ -218,3 +218,13 @@ fire swapping bolts by accident.
 A phone on its side leaves the page only about 257 px of height in Chrome, so
 starting a game there fills the screen, and the meters sit beside the field.
 iPhones may not allow that; the game still plays, with a smaller field.
+
+**Bolts match by themselves on touch.** The pump gesture and the round button
+are gone: they spun the ship, stopped the shooting, worked only sometimes and
+sometimes by accident, just when the right colour mattered most (Dan). Flying
+and aiming take all a pilot's thumbs have to give. Now each shot, as it goes,
+loads whichever of the two bolts carried suits the cell it's about to hit, so
+aim is how you choose a colour, and picking two of four still matters. When a
+hit could match, it does 91% of the time, in simulation and on the page (31% for
+a pilot who never swaps), and simulated scores about double. The gamepad, mouse
+and keys are as they were.

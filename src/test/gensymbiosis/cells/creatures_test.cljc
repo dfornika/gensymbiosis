@@ -213,3 +213,25 @@
                        (aget ^doubles (:charged world) 0)))))]
     (is (zero? (charge 0.0)))
     (is (< 0.04 (charge 0.1) 0.06))))
+
+(deftest a-bolt-can-match-what-its-about-to-hit
+  (let [scene (fn [cells]
+                ;; [x y type] each, and a ship at the middle facing right
+                (let [{:keys [world] :as g} (storm/load-up (waiting 2) [:pink :green])]
+                  (aset ^ints (:n world) 0 (int (count cells)))
+                  (doseq [[i [x y t]] (map-indexed vector cells)]
+                    (aset ^doubles (:xs world) i (double x))
+                    (aset ^doubles (:ys world) i (double y))
+                    (aset ^doubles (:vxs world) i 0.0)
+                    (aset ^doubles (:vys world) i 0.0)
+                    (aset ^ints (:types world) i (int t)))
+                  (-> g (assoc :hunter-at 1e9) (assoc-in [:ship :heading] 0.0))))
+        fired (fn [cells] (:kind (first (:bolts (run still (scene cells) 1 {:fire? true :aim 0.0 :bolt :match})))))]
+    (is (= :green (fired [[0.7 0.5 3] [0.75 0.5 2]])) "the first in the way decides")
+    (is (= :pink (fired [[0.7 0.5 2] [0.75 0.5 3]])))
+    (is (= :green (fired [[0.6 0.6 2] [0.7 0.5 3]])) "not one that's off to the side")
+    (is (= :green (fired [[0.7 0.53 3]])) "a near miss still counts")
+    (is (= :green (fired [[0.7 0.5 0] [0.72 0.5 3] [0.72 0.51 3]])) "one that's neither's goes by its neighbours")
+    (is (= :pink (fired [[0.3 0.5 3]]) (fired [[0.7 0.5 0]])) "with nothing to go by, it stays as it was")
+    (testing "and between shots the pilot sees what's loaded"
+      (is (= :green (:loaded (run still (scene [[0.7 0.5 3]]) 1 {:aim 0.0 :bolt :match})))))))
