@@ -14,7 +14,9 @@
 (def snapshot
   "What storm/snapshot sends."
   [:map
-   [:phase [:enum "ready" "playing" "over"]] [:paused :boolean] [:won :boolean]
+   [:phase [:enum "ready" "playing" "between" "over"]]
+   ;; only from pages new enough to have stages
+   [:stage {:optional true} [:maybe :int]] [:seconds {:optional true} number?] [:paused :boolean] [:won :boolean]
    [:time number?] [:hull number?] [:bolts number?] [:score number?] [:touching number?]
    [:downed :int] [:burst :int] [:best_chain :int]
    [:ship [:map [:x number?] [:y number?] [:vx number?] [:vy number?] [:heading number?]]]

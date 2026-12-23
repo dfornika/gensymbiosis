@@ -1,7 +1,9 @@
 (ns gensymbiosis.ui.storm-test
   "Reading a gamepad for Storm (gensymbiosis.ui.storm)."
   (:require [cljs.test :refer [deftest is testing]]
-            [gensymbiosis.ui.storm :as storm]))
+            [gensymbiosis.cells.storm :as rules]
+            [gensymbiosis.ui.storm :as storm]
+            [gensymbiosis.ui.storm-stages :as stages]))
 
 (defn- aim-way
   ([axes held] (aim-way axes held false))
@@ -61,3 +63,42 @@
     (let [fly (storm/thumbs-input {:fly right})]
       (is (= [0 false] [(:aim fly) (:fire? fly)]) "one thumb flies without firing"))
     (is (false? (:fire? (storm/thumbs-input {:aim (assoc up :y 0)}))) "a resting thumb doesn't fire")))
+
+(deftest each-side-of-the-pad-has-its-bolt
+  (is (= [:amber :amber :amber] (map #(storm/pad-bolt #{%}) [0 5 7])))
+  (is (= [:blue :blue] (map #(storm/pad-bolt #{%}) [4 6])))
+  (is (nil? (storm/pad-bolt #{})))
+  (is (nil? (storm/pad-bolt #{6 7})) "both: whichever was loaded")
+  (is (= [:pink :green] (map #(storm/pad-bolt #{%} [:pink :green]) [7 6])) "of the two that were picked"))
+
+(deftest two-of-four-bolts-are-picked
+  (is (= [:pink :blue] (reduce storm/picked [] [:pink :blue])))
+  (is (= [:blue] (reduce storm/picked [] [:pink :blue :pink])) "picking one again puts it back")
+  (is (= [:pink :green] (reduce storm/picked [] [:pink :blue :green])) "a third takes the second's place"))
+
+(deftest a-storm-of-four-colours-is-kept-and-drawn
+  (let [g (rules/in-colours rules/cfg 4)
+        r (stages/run-record g "2026-12-22T00:00:00Z")]
+    (is (= "colours" (:mode r)))
+    (is (= {:amber 25 :blue 25 :pink 25 :green 25} (stages/shares (first (:census r)))))
+    (let [b (stages/bands [{:at 0 :worn {:amber 1 :blue 1 :pink 1 :green 1}} {:at 3 :worn {:amber 0 :blue 2 :pink 0 :green 2}}])]
+      (is (= [[0 0 0.25] [3 0 0]] (:amber b)))
+      (is (= [[0 0.75 1] [3 0.5 1]] (:green b)) "the bands fill the whole height"))))
+
+(deftest a-finished-run-is-kept-as-plain-data
+  (let [g (rules/in-stages rules/cfg 4)
+        r (stages/run-record (assoc g :won? true) "2026-12-22T00:00:00Z")]
+    (is (= [2 4 true] ((juxt :v :seed :won) r)))
+    (is (= (count (:strains r)) (.-length (.-strains (js/JSON.parse (js/JSON.stringify (clj->js r)))))))
+    (is (nil? (:world r)))))
+
+(deftest a-tree-is-cut-down-to-fit
+  (let [strains (into [{:id 0 :parent nil :at 0 :coat 0}] (map (fn [i] {:id i :parent 0 :at 1 :coat 0.3})) (range 1 40))
+        census  [{:at 0 :counts {0 100}} {:at 3 :counts (into {0 400} (map (fn [i] [i (* i 3)])) (range 1 40))}]]
+    (is (<= 1 (count (stages/rows strains census)) stages/tree-rows))))
+
+(deftest coats-are-named-by-colour-and-thickness
+  (is (= ["bare" "thin amber" "amber" "thick blue"] (map stages/coat-words [0.05 0.2 0.5 -0.8]))))
+
+(deftest hits-are-shown-by-how-much-got-in
+  (is (= [:glance :plain :sink] (map storm/hit-look [0.4 1.0 1.4]))))
