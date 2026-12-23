@@ -203,7 +203,18 @@ proportion to the explosion (there's a little now, `jolt`, for chains over 5).
 
 The right thumb used to fire as soon as it moved, so keeping an aim ran the
 bolts dry and a power shot never had time to build (Dan). Now a short drag aims
-and a longer one (44 px, easing off at 34) fires. A round button by the right
+and a longer one (32 px, easing off at 23) fires. A round button by the right
 thumb swaps bolts as it's touched, and the same thumb goes on to aim; the old
 button needed a click, which a second finger never makes. Tablet first, since
 thumbs hide less of the field there. Checked by `e2e/storm_touch.mjs`.
+
+After playing it on a phone, Dan never wants to lift a thumb: the contact is
+what makes it feel in control. So easing off and pushing straight out again
+the same way, within 0.3 s, also swaps bolts, with a tick of vibration where
+the phone can. The round button moved out from under the thumb, and the ring
+round the thumb takes the loaded bolt's colour. To watch for: quick bursts of
+fire swapping bolts by accident.
+
+A phone on its side leaves the page only about 257 px of height in Chrome, so
+starting a game there fills the screen, and the meters sit beside the field.
+iPhones may not allow that; the game still plays, with a smaller field.

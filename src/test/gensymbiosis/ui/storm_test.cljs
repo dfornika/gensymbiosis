@@ -57,26 +57,40 @@
 (deftest two-thumbs-fly-and-aim-apart
   (let [right {:id 1 :x0 0 :y0 0 :x 60 :y 0}
         down  {:id 2 :x0 200 :y0 0 :x 200 :y 0}
-        near  (storm/drag-to down 200 -30)
+        near  (storm/drag-to down 200 -25 0)
         both  (storm/thumbs-input {:fly right :aim near})]
     (is (= [0 1 false] [(:move both) (:thrust both) (:fire? both)]) "a short drag aims without firing")
     (is (= (/ js/Math.PI -2) (:aim both)))
-    (is (true? (:fire? (storm/thumbs-input {:aim (storm/drag-to down 200 -50)}))) "a longer one fires")
-    (let [fly (storm/thumbs-input {:fly (storm/drag-to right 90 0)})]
+    (is (true? (:fire? (storm/thumbs-input {:aim (storm/drag-to down 200 -40 0)}))) "a longer one fires")
+    (let [fly (storm/thumbs-input {:fly (storm/drag-to right 90 0 0)})]
       (is (= [0 false] [(:aim fly) (:fire? fly)]) "one thumb flies without firing"))
     (is (false? (:fire? (storm/thumbs-input {:aim down}))) "a resting thumb doesn't fire")))
 
 (deftest easing-off-keeps-the-aim
+  ;; dragged to 200, the middle has followed to 145
   (let [down {:id 2 :x0 0 :y0 0 :x 0 :y 0}
-        far  (storm/drag-to down 200 0)
+        far  (storm/drag-to down 200 0 0)
         fire (fn [thumb] (:fire? (storm/thumbs-input {:aim thumb})))]
     (is (true? (fire far)))
-    (is (true? (fire (storm/drag-to far 185 0))) "a wobble doesn't stop it")
-    (let [eased (storm/drag-to far 170 0)]
+    (is (true? (fire (storm/drag-to far 172 0 10))) "a wobble doesn't stop it")
+    (let [eased (storm/drag-to far 160 0 10)]
       (is (false? (fire eased)) "however far it was dragged, it's a short way back")
       (is (= 0 (:aim (storm/thumbs-input {:aim eased}))) "still aiming the same way")
-      (is (false? (fire (storm/drag-to eased 180 0))) "and it takes a push to start again")
-      (is (true? (fire (storm/drag-to eased 195 0)))))))
+      (is (false? (fire (storm/drag-to eased 172 0 20))) "and it takes a push to start again")
+      (is (true? (fire (storm/drag-to eased 185 0 20)))))))
+
+(deftest easing-off-and-pushing-again-swaps-bolts
+  (let [down  {:id 2 :x0 0 :y0 0 :x 0 :y 0}
+        far   (storm/drag-to down 55 0 0)
+        eased (storm/drag-to far 15 0 1000)
+        pumps (fn [x y now] (:pumps (storm/drag-to eased x y now)))]
+    (is (= 0 (:pumps far)) "the first push only fires")
+    (is (= 0 (:pumps eased)))
+    (is (= 1 (pumps 50 0 1200)) "straight out again")
+    (is (= 0 (pumps 50 0 1500)) "held back a while, it's the same bolt")
+    (is (= 0 (pumps -50 0 1100)) "swinging round to aim the other way isn't a swap")
+    (is (= 1 (:pumps (-> eased (storm/drag-to 5 0 1050) (storm/drag-to 50 0 1200)))) "by way of the middle")
+    (is (= 2 (:pumps (-> eased (storm/drag-to 50 0 1100) (storm/drag-to 15 0 1200) (storm/drag-to 50 0 1300)))) "and back")))
 
 (deftest each-side-of-the-pad-has-its-bolt
   (is (= [:amber :amber :amber] (map #(storm/pad-bolt #{%}) [0 5 7])))

@@ -7,8 +7,9 @@
   Touch: a thumb put down on the left half of the stage flies the ship the
   way it's dragged; one on the right half aims with a short drag and fires
   with a longer one, so the bolts can refill without losing the aim. With no
-  thumb on the right it points where it flies. The round button by the right
-  thumb swaps bolts, and the thumb that touched it can go on to aim.
+  thumb on the right it points where it flies. Easing off and pushing
+  straight out again swaps bolts without lifting the thumb; so does the round
+  button, and the thumb that touched it can go on to aim.
 
   Keys: left and right (or A and D) turn, up (or W) thrusts, space fires,
   and P pauses.
@@ -88,18 +89,32 @@
 (def thumb-full 55)
 ;; how far the right thumb is dragged to fire, and how near it comes back
 ;; to stop: apart, so a thumb on the line doesn't stutter
-(def thumb-fire 44)
-(def thumb-ease 34)
+(def thumb-fire 32)
+(def thumb-ease 23)
+;; easing off and pushing out again the same way, within this many
+;; milliseconds and radians, swaps bolts
+(def pump-ms 300)
+(def pump-turn 0.8)
 
 (defn drag-to
-  "The thumb once it's moved to x, y. Dragged past full, its middle follows,
-  so turning back, or easing off, is always a short way."
-  [{:keys [x0 y0 far?] :as thumb} x y]
+  "The thumb once it's moved to x, y, at `now` in milliseconds. Dragged past
+  full, its middle follows, so turning back, or easing off, is always a short
+  way. :pumps counts the times it was eased off and pushed straight out
+  again; swinging through the middle to aim the other way isn't one."
+  [{:keys [x0 y0 far? way eased pumps] :as thumb} x y now]
   (let [dx (- x x0) dy (- y y0)
         d  (js/Math.sqrt (+ (* dx dx) (* dy dy)))
-        f  (if (> d thumb-full) (- 1 (/ thumb-full d)) 0)]
+        a  (js/Math.atan2 dy dx)
+        f  (if (> d thumb-full) (- 1 (/ thumb-full d)) 0)
+        out? (> d (if far? thumb-ease thumb-fire))
+        pump? (and out? (not far?) eased (< (- now eased) pump-ms)
+                   (> (js/Math.cos (- a way)) (js/Math.cos pump-turn)))]
     (assoc thumb :x x :y y :x0 (+ x0 (* f dx)) :y0 (+ y0 (* f dy))
-           :far? (> d (if far? thumb-ease thumb-fire)))))
+           :far?  out?
+           ;; the way it pointed while it was out
+           :way   (if out? a way)
+           :eased (cond out? nil far? now :else eased)
+           :pumps (cond-> (or pumps 0) pump? inc))))
 
 (defn- drag
   "A thumb's [angle strength], or nil while it's still where it went down."
@@ -252,9 +267,22 @@
 
 (defn- pick! [hue] (when (= :loading (:phase (game))) (swap! !picks picked hue)))
 
+(defn- fill-screen!
+  "On a phone held sideways, give the game the whole screen: the browser's
+  own bars leave no room for the field. Browsers only allow it from a tap,
+  and some not at all, so it may come to nothing."
+  []
+  (when (and (.-matchMedia js/window)
+             (.-matches (js/matchMedia "(orientation: landscape) and (max-height: 480px) and (pointer: coarse)"))
+             (not (.-fullscreenElement js/document)))
+    (when-let [^js view (js/document.querySelector ".storm-view")]
+      (when (.-requestFullscreen view)
+        (some-> (.requestFullscreen view) (.catch (fn [_])))))))
+
 (defn- fly!
   "Begin the stage that's waiting, once two bolts are picked."
   []
+  (fill-screen!)
   (swap! !game storm/load-up @!picks))
 
 (def key-names
@@ -270,6 +298,7 @@
   ([] (begin! (mode-of (game))))
   ([mode]
    (when (#{:ready :over} (:phase (game)))
+     (fill-screen!)
      (reset! !paused? false)
      (when (or (= :over (:phase (game))) (not= mode (mode-of (game))))
        (reset! !game (case mode :hues (storm/in-colours cfg) :coats (storm/in-stages cfg) (storm/fresh cfg))))
@@ -946,12 +975,12 @@
             (cond hues? ($ stages/colours-after {:g g}) stages? ($ stages/aftermath {:g g})))
          :else
          ($ :<>
-            ($ :p (str "Last " (mm-ss (:run-seconds cfg)) " among the cells. They sting while they touch you, and they can smell you. A clump soaks up your bolts until it goes critical, and then it all goes; what flies out of it can't hurt you. A clump with a glowing core is hunting you: when a ring closes in on it, get out of its way."))
-            ($ :p "Three stages has two bolts, amber and blue. Amber bolts burst amber cells, blue bolts burst blue. The wrong one still works, slowly.")
-            ($ :p "Four colours has creatures with a part of each colour. Pick two bolts of the four before each stage, and hit the parts that match. The fuller the bolt meter, the stronger each bolt; leave it full for a moment and the next one is a power shot. Big blasts can set each other off, and long chains earn a bonus.")
+            ($ :p "The cells sting, and they can smell you. Shoot a clump until it goes critical and it all goes. When a ring closes in on a glowing core, get out of its way.")
+            ($ :p ($ :b "Four colours: ") "pick two bolts for each stage and hit the parts that match. Leave the meter full for a moment to load a power shot.")
+            ($ :p ($ :b "Three stages: ") "two bolts, amber and blue. " ($ :b "Fly: ") (str "one long storm, " (mm-ss (:run-seconds cfg)) "."))
             (when @!pad
               ($ :p {:data-testid "storm-pad-help"} "Gamepad: triggers and bumpers fire. In three stages the right ones fire amber, the left ones blue; in four colours, the two you pick."))
-            ($ :p {:class "muted storm-for-touch"} "Left thumb: drag to fly. Right thumb: a short drag aims, a longer one fires. Ease back to recharge without losing your aim. The round button swaps bolts.")
+            ($ :p {:class "muted storm-for-touch"} "Left thumb flies. Right thumb aims, and fires when you push out. Ease back to recharge; ease back and push again quickly to swap bolts.")
             ($ :p {:class "muted storm-for-keys"} "Mouse: point to aim, left button fires, right button thrusts. Or arrows or WAD and space. E swaps bolts. P pauses.")))
        (when (and pad? (not between?) (not= :loading (:phase g)) (not (and over? stages?)))
          (let [[label say] (stick-ways @!sticks)]
@@ -1005,7 +1034,12 @@
                           (mouse! e)
                           (when-let [k (job e)]
                             (let [[x y] (at e)]
-                              (swap! !thumbs update k drag-to x y)))))
+                              (let [pumps #(get-in % [k :pumps] 0)
+                                    [was is] (swap-vals! !thumbs update k drag-to x y (js/performance.now))]
+                                (when (and (= :aim k) (> (pumps is) (pumps was)))
+                                  (swap-bolt!)
+                                  ;; a tick under the thumb, on phones that can
+                                  (when (and (:stage (game)) (.-vibrate js/navigator)) (.vibrate js/navigator 15))))))))
      :on-pointer-up up
      :on-pointer-cancel up
      :on-lost-pointer-capture up}))
@@ -1059,7 +1093,7 @@
               ($ :b (name on))
               ($ :i {:class (name (if (= on a) b a))}))))
        (for [[k {:keys [x0 y0 x y far?]}] thumbs]
-         ($ :div {:key (name k) :class (str "storm-stick " (name k) (when far? " far")) :style {:left x0 :top y0}}
+         ($ :div {:key (name k) :class (str "storm-stick " (name k) (when far? " far") (when stage (str " " (name (:loaded g))))) :style {:left x0 :top y0}}
             ($ :i {:style {:transform (str "translate(" (- x x0) "px," (- y y0) "px)")}}))))))
 
 (defn ^:export debug
