@@ -56,13 +56,28 @@
 
 (deftest two-thumbs-fly-and-aim-apart
   (let [right {:id 1 :x0 0 :y0 0 :x 60 :y 0}
-        up    {:id 2 :x0 200 :y0 0 :x 200 :y -30}
-        both  (storm/thumbs-input {:fly right :aim up})]
-    (is (= [0 1 true] [(:move both) (:thrust both) (:fire? both)]))
+        down  {:id 2 :x0 200 :y0 0 :x 200 :y 0}
+        near  (storm/drag-to down 200 -25)
+        both  (storm/thumbs-input {:fly right :aim near})]
+    (is (= [0 1 false] [(:move both) (:thrust both) (:fire? both)]) "a short drag aims without firing")
     (is (= (/ js/Math.PI -2) (:aim both)))
-    (let [fly (storm/thumbs-input {:fly right})]
+    (is (true? (:fire? (storm/thumbs-input {:aim (storm/drag-to down 200 -40)}))) "a longer one fires")
+    (let [fly (storm/thumbs-input {:fly (storm/drag-to right 90 0)})]
       (is (= [0 false] [(:aim fly) (:fire? fly)]) "one thumb flies without firing"))
-    (is (false? (:fire? (storm/thumbs-input {:aim (assoc up :y 0)}))) "a resting thumb doesn't fire")))
+    (is (false? (:fire? (storm/thumbs-input {:aim down}))) "a resting thumb doesn't fire")))
+
+(deftest easing-off-keeps-the-aim
+  ;; dragged to 200, the middle has followed to 145
+  (let [down {:id 2 :x0 0 :y0 0 :x 0 :y 0}
+        far  (storm/drag-to down 200 0)
+        fire (fn [thumb] (:fire? (storm/thumbs-input {:aim thumb})))]
+    (is (true? (fire far)))
+    (is (true? (fire (storm/drag-to far 172 0))) "a wobble doesn't stop it")
+    (let [eased (storm/drag-to far 160 0)]
+      (is (false? (fire eased)) "however far it was dragged, it's a short way back")
+      (is (= 0 (:aim (storm/thumbs-input {:aim eased}))) "still aiming the same way")
+      (is (false? (fire (storm/drag-to eased 172 0))) "and it takes a push to start again")
+      (is (true? (fire (storm/drag-to eased 185 0)))))))
 
 (deftest each-side-of-the-pad-has-its-bolt
   (is (= [:amber :amber :amber] (map #(storm/pad-bolt #{%}) [0 5 7])))

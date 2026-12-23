@@ -41,8 +41,9 @@
             second stick), or nil to thrust the way it points
     :fire?  hold to keep firing
     :bolt   the kind of bolt to load, :amber or :blue (or, in a storm of
-            four colours, either of the two carried), or nil to keep to the
-            one loaded. It only matters in stages.
+            four colours, either of the two carried), :match for whichever of
+            the two suits the cell a bolt fired now would hit, or nil to keep
+            to the one loaded. It only matters in stages.
 
   `in-stages` makes the other kind of game: three short stages, whose cells
   have amber or blue coats, each open to its own bolt, and breed from whatever the
@@ -96,6 +97,7 @@
           :bolt-speed 0.85
           :bolt-life 0.5
           :bolt-reach 0.016   ;; a cell this close stops it
+          :match-near 0.05    ;; a bolt that would miss matches a cell this near its way
           ;; charge: a bolt brings 1, shared by the nearest cells within
           ;; :soak, up to :soak-most of them, and primes all within :soak
           ;; with a little more, so a clump goes up whole
@@ -490,6 +492,69 @@
     (cond hit      hit
           (seq in) (/ (reduce + (map (comp lets peek) in)) (count in))
           :else    1.0)))
+
+(defn- in-the-way
+  "The cell a bolt fired now would hit, going by where the cells are heading,
+  or else the one it would pass closest to, if that's near. Nil if there's
+  nothing to shoot at that way."
+  [{:keys [dt hull bolt-speed bolt-life bolt-reach power-speed power-life match-near] :as cfg} {:keys [world ship] :as g}]
+  (let [{:keys [x y vx vy heading]} ship
+        {:keys [xs ys vxs vys]} world
+        power? (= 1.0 (brewed cfg g))
+        speed  (if power? power-speed bolt-speed)
+        c (Math/cos heading) s (Math/sin heading)
+        bx (+ x (* hull c)) by (+ y (* hull s))
+        ux (+ (* speed c) vx) uy (+ (* speed s) vy)
+        parts  (if power? 2 1)
+        part   (/ dt parts)
+        steps  (int (/ (if power? power-life bolt-life) part))
+        cells  (into [] (comp (filter #(and (alive? world %) (not (lit? world %))))
+                              (map (fn [i] [i (aget ^doubles xs i) (aget ^doubles ys i) (aget ^doubles vxs i) (aget ^doubles vys i)])))
+                     (range (sim/live-count world)))]
+    (loop [k 1 best nil least match-near]
+      (if (> k steps)
+        best
+        (let [t  (* k part)
+              px (+ bx (* t ux)) py (+ by (* t uy))
+              [i d] (reduce (fn [[_ d :as was] [i cx cy cvx cvy]]
+                              (let [e (distance (+ cx (* t cvx)) (+ cy (* t cvy)) px py)]
+                                (if (< e d) [i e] was)))
+                            [best least] cells)]
+          (if (< d bolt-reach) i (recur (inc k) i d)))))))
+
+(defn- match-bolt
+  "Load whichever of the two bolts carried lets more into the cell that's in
+  the way, or, if it's neither's, into the cells round it. It stays as it
+  was if there's nothing between them."
+  [{:keys [soak] :as cfg} {:keys [world carry loaded] :as g}]
+  (if-let [i (in-the-way cfg g)]
+    (let [{:keys [xs ys types coat]} world
+          x (aget ^doubles xs i) y (aget ^doubles ys i)
+          lets (fn [i kind]
+                 (if (:hues? g)
+                   (creatures/lets-in cfg (aget ^ints types i) kind)
+                   (strains/lets-in cfg (aget ^doubles coat i) kind)))
+          round (delay (filterv #(and (alive? world %) (< (distance (aget ^doubles xs %) (aget ^doubles ys %) x y) soak))
+                                (range (sim/live-count world))))
+          [a b] (or carry [:amber :blue])
+          pick  (fn [by] (let [p (double (by a)) q (double (by b))] (cond (> p q) a (> q p) b)))]
+      (assoc g :loaded (or (pick #(lets i %))
+                           (pick (fn [kind] (reduce + (map #(lets % kind) @round))))
+                           loaded)))
+    g))
+
+(defn- load-bolt
+  "The bolt asked for, loaded. One that's to match is chosen as each shot
+  goes, and a few times a second between them, so the pilot can see it."
+  [cfg {:keys [ready-at charge matched-at] :as g} t {:keys [bolt fire?]}]
+  (cond
+    (nil? bolt)       g
+    (not= :match bolt) (assoc g :loaded bolt)
+    (not (:stage g))  g
+    (or (and fire? (>= t ready-at) (>= charge 1.0))
+        (>= (- t (or matched-at -1.0)) 0.1))
+    (assoc (match-bolt cfg g) :matched-at t)
+    :else g))
 
 (defn- shove!
   "Push the cells round x, y away from it, dazed: what a blast throws at
@@ -1367,7 +1432,7 @@
                      :lure (when (and lure (< t (:until lure))) lure)
                      :blasts (filterv #(< (- t (:at %)) 0.7) (:blasts g)))
             g (refill cfg g t)
-            g (cond-> g (:bolt input) (assoc :loaded (:bolt input)))
+            g (load-bolt cfg g t input)
             g (shoot cfg g t (:fire? input))
             g (move-bolts cfg g t)
             g (burn cfg g t)

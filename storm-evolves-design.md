@@ -198,3 +198,33 @@ more clumps went from 2 a run to 4, and giant knots are about as tough.
 
 For later, only decoration: more glow and sparkle, and screen shake in
 proportion to the explosion (there's a little now, `jolt`, for chains over 5).
+
+### Touch (2026-12-22)
+
+The right thumb used to fire as soon as it moved, so keeping an aim ran the
+bolts dry and a power shot never had time to build (Dan). Now a short drag aims
+and a longer one (32 px, easing off at 23) fires. A round button by the right
+thumb swaps bolts as it's touched, and the same thumb goes on to aim; the old
+button needed a click, which a second finger never makes. Tablet first, since
+thumbs hide less of the field there. Checked by `e2e/storm_touch.mjs`.
+
+After playing it on a phone, Dan never wants to lift a thumb: the contact is
+what makes it feel in control. So easing off and pushing straight out again
+the same way, within 0.3 s, also swaps bolts, with a tick of vibration where
+the phone can. The round button moved out from under the thumb, and the ring
+round the thumb takes the loaded bolt's colour. To watch for: quick bursts of
+fire swapping bolts by accident.
+
+A phone on its side leaves the page only about 257 px of height in Chrome, so
+starting a game there fills the screen, and the meters sit beside the field.
+iPhones may not allow that; the game still plays, with a smaller field.
+
+**Bolts match by themselves on touch.** The pump gesture and the round button
+are gone: they spun the ship, stopped the shooting, worked only sometimes and
+sometimes by accident, just when the right colour mattered most (Dan). Flying
+and aiming take all a pilot's thumbs have to give. Now each shot, as it goes,
+loads whichever of the two bolts carried suits the cell it's about to hit, so
+aim is how you choose a colour, and picking two of four still matters. When a
+hit could match, it does 91% of the time, in simulation and on the page (31% for
+a pilot who never swaps), and simulated scores about double. The gamepad, mouse
+and keys are as they were.

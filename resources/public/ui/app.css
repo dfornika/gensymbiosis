@@ -736,6 +736,10 @@ main.storm-view { position: relative; display: flex; gap: .8rem; height: calc(10
 .storm-sky.coming { color: #ffe9a0; }
 .storm-sky.coming b { color: #ffd23f; }
 .storm-cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; padding: 1rem; text-align: center; background: rgba(5,5,10,.78); }
+/* on a small screen it scrolls, rather than losing its top and bottom */
+.storm-cover { justify-content: safe center; overflow-y: auto; touch-action: pan-y; }
+.storm-cover > * { flex-shrink: 0; }
+@media (max-width: 480px), (max-height: 480px) { .storm-cover { padding: .5rem .6rem; gap: .4rem; } .storm-cover p { font-size: .85rem; line-height: 1.3; } .storm-goes { gap: .4rem; } .storm-go { min-width: 7rem; margin-top: .2rem; } }
 .storm-cover h2, .storm-cover p { margin: 0; max-width: 26rem; }
 .storm-cover h2 { color: #fff; font-size: 1.3rem; }
 .storm-cover .muted { color: #aab4c8; }
@@ -788,6 +792,15 @@ main.storm-view { position: relative; display: flex; gap: .8rem; height: calc(10
 .storm-stick { position: absolute; width: 0; height: 0; pointer-events: none; }
 .storm-stick::before { content: ""; position: absolute; left: -55px; top: -55px; width: 110px; height: 110px; box-sizing: border-box; border: 1px solid rgba(200,225,255,.35); border-radius: 50%; }
 .storm-stick i { position: absolute; left: -16px; top: -16px; width: 32px; height: 32px; border-radius: 50%; background: rgba(200,225,255,.35); }
+/* the right thumb's: past the inner ring it fires */
+.storm-stick.aim::after { content: ""; position: absolute; left: -32px; top: -32px; width: 64px; height: 64px; box-sizing: border-box; border: 2px dashed rgba(200,225,255,.45); border-radius: 50%; }
+/* its ring is the loaded bolt's colour, wide enough to show round a thumb */
+.storm-stick.aim { --bolt: #c8e1ff; } .storm-stick.aim.amber { --bolt: #ffb52e; } .storm-stick.aim.blue { --bolt: #4aa8ff; } .storm-stick.aim.pink { --bolt: #ff5c9a; } .storm-stick.aim.green { --bolt: #4fe0a0; }
+.storm-stick.aim::before { border: 3px solid var(--bolt); opacity: .55; }
+.storm-stick.aim.far::before { border-width: 5px; opacity: 1; }
+.storm-stick.aim.far i { background: rgba(255,210,63,.6); }
+/* on a touch screen the bolts swap themselves */
+@media (pointer: coarse) { .storm-top .storm-swap { display: none; } }
 .storm-log { flex: 0 0 clamp(11rem, calc(100vw - 100dvh), 20rem); min-width: 0; height: 100%; display: flex; flex-direction: column; gap: .5rem; padding: .6rem .7rem; box-sizing: border-box; border: 1px solid #1f2738; border-radius: .4rem; background: #0a0d16; font-size: .88rem; touch-action: auto; user-select: text; -webkit-user-select: text; }
 .storm-log-who { color: #8b95a8; font-size: .78rem; }
 .storm-log-who.here { color: #ff8a94; }
@@ -805,6 +818,25 @@ main.storm-view { position: relative; display: flex; gap: .8rem; height: calc(10
 @media (pointer: coarse) { .storm-log.flying { pointer-events: none; } .storm-log.flying form { display: none; } }
 /* no room beside the field: along the bottom, over the thumbs' space */
 @media (orientation: portrait) { .storm-log { position: absolute; left: .4rem; right: .4rem; bottom: .4rem; height: max(6.5rem, calc(100dvh - 100vw - 8rem)); background: rgba(10,13,22,.6); } }
+/* a phone on its side: the meters go beside the field, which gets all the
+   height, and what's over the field takes all the room beside the log. The
+   buttons come first, as there may be no room for the rest without scrolling */
+@media (orientation: landscape) and (max-height: 480px) {
+  main.storm-view { --storm-log: 13rem; padding: .3rem .5rem; }
+  .storm-stage { --storm-side: min(calc(100% - 8rem), calc(100dvh - 4.8rem)); flex-direction: row; justify-content: center; }
+  main.storm-view:fullscreen .storm-stage { --storm-side: min(calc(100% - 8rem), calc(100dvh - .6rem)); }
+  .storm-top { width: 7rem; flex: none; flex-wrap: wrap; align-self: flex-start; gap: .4rem .6rem; }
+  .storm-bar { flex: 0 0 100%; }
+  .storm-num { text-align: left; }
+  .storm-log { flex-basis: var(--storm-log); }
+  .storm-sky { max-width: 95%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; font-size: .75rem; }
+  .storm-box:has(.storm-cover) { position: static; } .storm-box:has(.storm-cover) .storm-sky { display: none; }
+  .storm-cover, .storm-cover.after { z-index: 4; inset: 0 calc(var(--storm-log) + 1.3rem) 0 0; background: rgba(5,5,10,.92); }
+  .storm-cover h2 { order: -2; font-size: 1.1rem; } .storm-goes { order: -1; }
+  .storm-loadout { grid-template-columns: repeat(4, minmax(0, 6rem)); grid-template-areas: "amber blue pink green"; }
+  .storm-loadout button { min-height: 3.6rem; }
+  .storm-choices button { width: 11rem; min-height: 5rem; padding: .4rem; }
+}
 .storm-for-touch { display: none; }
 @media (pointer: coarse) { .storm-for-touch { display: block; } .storm-for-keys { display: none; } }
 @media not ((orientation: portrait) and (pointer: coarse)) { .storm-pad { display: none; } }
