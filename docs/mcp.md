@@ -192,6 +192,17 @@ its access token must come from the account that's flying.
   `wait` (up to 20 seconds). The wait ends early when the pilot writes back,
   a run begins or ends, a hunter is destroyed or the hull runs low.
 
+The pilot can also play a storm in three short stages, whose cells breed from
+whatever they leave alive (`gensymbiosis.cells.strains`). `stage` says which
+one is on, `phase` is `between` while the pilot chooses a power-up, and the
+same orders work in it. `node e2e/storm_stages.mjs` plays one through.
+
+A storm of four colours (`gensymbiosis.cells.creatures`) has stages too, but its
+weather is creatures with a part in each colour, and the pilot picks two of
+the four bolts before each stage (`phase` is `between` then as well). Only
+those creatures can be called as weather in it, and in no other storm.
+`node e2e/storm_colours.mjs` plays one through.
+
 The pilot's warnings hold for an agent too: weather is forecast 4 seconds
 ahead, a hunter coils before it lunges, and only one lunges at a time.
 Hunters keep to their orders between calls, and the run's own script carries on if the agent goes quiet.

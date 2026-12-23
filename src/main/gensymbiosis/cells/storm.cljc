@@ -40,13 +40,27 @@
     :move   an angle to thrust along, whichever way the ship points (a
             second stick), or nil to thrust the way it points
     :fire?  hold to keep firing
+    :bolt   the kind of bolt to load, :amber or :blue (or, in a storm of
+            four colours, either of the two carried), or nil to keep to the
+            one loaded. It only matters in stages.
+
+  `in-stages` makes the other kind of game: three short stages, whose cells
+  have amber or blue coats, each open to its own bolt, and breed from whatever the
+  pilot leaves alive (gensymbiosis.cells.strains), with a power-up to choose
+  between stages (`next-stage`).
+  `in-colours` makes a third: stages again, but of creatures in four colours
+  (gensymbiosis.cells.creatures). Before each the pilot picks two of the four
+  bolts to carry (`load-up`) while the creatures grow.
   All its chances come from the world's own random numbers, so a seed and
   the same input give the same game."
-  (:require [gensymbiosis.cells.config :as config]
-            [gensymbiosis.cells.sim :as sim]))
+  (:require [clojure.string :as str]
+            [gensymbiosis.cells.config :as config]
+            [gensymbiosis.cells.creatures :as creatures]
+            [gensymbiosis.cells.sim :as sim]
+            [gensymbiosis.cells.strains :as strains]))
 
 (def cfg
-  (merge config/config
+  (merge config/config strains/cfg
          {:sides 1 :wrap true
           :start-per-side 170 :side-cap 420
           ;; no hunger, food or births: only bolts remove cells
@@ -120,6 +134,8 @@
           :lunge 0.7 :lunge-speed 0.46 ;; just about reaching where it coiled from
           :spent 1.3          ;; seconds it lies still after a lunge
           :hunter-points 500
+          :side-reach 0.28    ;; one of two sides takes the other colour from this near
+          :side-least 6       ;; if there are this many
           ;; what one told to can do
           :sneak 0.16         ;; its speed flanking or falling back
           :flank 0.22         ;; it goes round to this far from the ship
@@ -157,6 +173,10 @@
           :warning 4.0        ;; seconds of forecast before a spell
           :spell 15.0         ;; seconds between spells
           :swell 1.0          ;; a spell at the end brings this much more again
+          ;; a storm in stages
+          :stage-heal 40.0    ;; hull mended between stages
+          :census-every 3.0   ;; seconds between counts of the strains
+          :bank-least 6       ;; with fewer cells than this left, the ones before them breed
           :sparse 70          ;; with fewer cells than this about,
           :trickle 12         ;; so many more drift in
           :trickle-every 1.5  ;; this often, in seconds
@@ -178,19 +198,26 @@
   "Each kind of weather: what it's called, what to expect, how the cells
   treat each other in it, how many cells blow in with it, and anything more
   it does: :wind blows, :burst flings everything apart, and :smell is how
-  keenly they come for the ship."
-  {:mist    {:label "Mist"     :say "Cells drift apart"
-             :genome (genome -0.1 -0.3 -0.3)  :cells 30 :smell 0.1}
-   :boulders {:label "Boulders" :say "Cells clump together"
-              :genome (genome 0.65 0.35 0.35)  :cells 60 :smell 0.2}
-   :swarms  {:label "Swarms"   :say "Clumps start to swim"
-             :genome (genome 0.6 0.75 -0.2)   :cells 60 :smell 0.3}
-   :squall  {:label "Squall"   :say "Hold on"
-             :genome (genome 0.3 0.1 0.1)     :cells 90 :smell 0.2 :wind true}
-   :hungry  {:label "Hungry"   :say "They can smell you"
-             :genome (genome 0.35 0.35 0.0)   :cells 60 :smell 1.0}
-   :burst   {:label "Burst"    :say "Everything flies apart"
-             :genome (genome 0.5 0.2 0.2)     :cells 45 :smell 0.3 :burst true}})
+  keenly they come for the ship. The creatures only come in a storm of
+  four colours, and nothing else does there."
+  (merge creatures/spells
+         {:mist    {:label "Mist"     :say "Cells drift apart"
+                    :genome (genome -0.1 -0.3 -0.3)  :cells 30 :smell 0.1}
+          :boulders {:label "Boulders" :say "Cells clump together"
+                     :genome (genome 0.65 0.35 0.35)  :cells 60 :smell 0.2}
+          :swarms  {:label "Swarms"   :say "Clumps start to swim"
+                    :genome (genome 0.6 0.75 -0.2)   :cells 60 :smell 0.3}
+          :squall  {:label "Squall"   :say "Hold on"
+                    :genome (genome 0.3 0.1 0.1)     :cells 90 :smell 0.2 :wind true}
+          :hungry  {:label "Hungry"   :say "They can smell you"
+                    :genome (genome 0.35 0.35 0.0)   :cells 60 :smell 1.0}
+          :burst   {:label "Burst"    :say "Everything flies apart"
+                    :genome (genome 0.5 0.2 0.2)     :cells 45 :smell 0.3 :burst true}}))
+
+(defn blows?
+  "Whether game `g` can have weather of `kind`."
+  [g kind]
+  (and (contains? spells kind) (= (boolean (:hues? g)) (boolean (:hues? (spells kind))))))
 
 (def compass
   "Where wind can come from: name, and the way it blows (y points down)."
@@ -211,7 +238,7 @@
   isn't on."
   ([cfg g kind] (call-weather cfg g kind nil))
   ([cfg g kind from]
-   (when (and (= :playing (:phase g)) (contains? spells kind)
+   (when (and (= :playing (:phase g)) (blows? g kind)
               (or (nil? from) (contains? compass from)))
      (let [at (+ (clock g) (:warning cfg))]
        (assoc g
@@ -254,19 +281,28 @@
     (aset ^doubles (:pack world) i 0.0)
     (aset ^doubles (:charged world) i 0.0)
     (aset ^doubles (:lit world) i 0.0)
-    (aset ^doubles (:dazed world) i 0.0)))
+    (aset ^doubles (:dazed world) i 0.0)
+    (aset ^doubles (:coat world) i 0.0)
+    (aset ^doubles (:strain world) i 0.0)
+    (aset ^doubles (:born world) i (double (sim/clock world)))))
 
 (defn- charging
   "The world with room for what a storm keeps about each cell: the charge
   it holds, when it was lit (0 if it hasn't been), the id of the hunter
-  it's part of (0 if none), and until when a blast has it dazed."
+  it's part of (0 if none), until when a blast has it dazed, and its coat
+  and strain (gensymbiosis.cells.strains; both 0 but for a storm in
+  stages), and when it arrived."
   [world]
   (let [zeros   (fn [] #?(:clj (double-array (:cap world)) :cljs (js/Float64Array. (:cap world))))
         charged (zeros)
         lit     (zeros)
         pack    (zeros)
-        dazed   (zeros)]
-    (assoc world :charged charged :lit lit :pack pack :dazed dazed :extra [charged lit pack dazed])))
+        dazed   (zeros)
+        coat    (zeros)
+        strain  (zeros)
+        born    (zeros)]
+    (assoc world :charged charged :lit lit :pack pack :dazed dazed :coat coat :strain strain :born born
+           :extra [charged lit pack dazed coat strain born])))
 
 (defn- arrive!
   "Up to `m` new cells, shared among the types, along the edge the wind
@@ -292,7 +328,8 @@
   "A new game, waiting to start. The same seed gives the same one."
   ([cfg] (fresh cfg (inc (rand-int 2000000000))))
   ([cfg seed]
-   (let [gen   (get-in spells [:mist :genome])
+   (let [kind  (:starts cfg :mist)
+         gen   (get-in spells [kind :genome])
          world (charging (sim/make-world cfg [gen] seed))]
      (dotimes [i (sim/live-count world)]
        (place! world cfg i 0.5 0.5 (fn [] [(sim/rand! world) (sim/rand! world)])))
@@ -304,6 +341,8 @@
       :touched-at 0.0
       :ready-at  0.0
       :charge    (:charge cfg)
+      :loaded    :amber       ;; the kind of bolt that's fired
+      :shots     {}           ;; how many of each kind have been
       :bolts     []
       :blasts    []
       :score     0
@@ -325,12 +364,15 @@
       :echo-at   0.0          ;; when there may next be one
       :trickle-at 0.0         ;; when more cells may next drift in
       :downed    0
-      :weather   {:kind :mist :from :n :since 0.0}
+      :weather   {:kind kind :from :n :since 0.0}
       :forecast  nil
       :script    (script! world cfg)
       :spell-at  6.0})))
 
-(defn start [g] (if (= :ready (:phase g)) (assoc g :phase :playing) g))
+(defn start
+  "Begin a waiting game: a storm of four colours by choosing bolts."
+  [g]
+  (if (= :ready (:phase g)) (assoc g :phase (if (:hues? g) :loading :playing)) g))
 
 ;; ---------------------------------------------------------------------------
 ;; One step
@@ -363,15 +405,45 @@
     {:x (sim/wrap-pos (+ x (* dt vx))) :y (sim/wrap-pos (+ y (* dt vy)))
      :vx vx :vy vy :heading heading}))
 
-(defn- shoot [{:keys [fire-every bolt-speed bolt-life hull]} {:keys [ship ready-at charge] :as g} t fire?]
+(defn strength
+  "How strong a bolt fired now would be: 1, unless the meter counts
+  (:strength cfg)."
+  [{:keys [charge] [least most] :strength} g]
+  (if least
+    (+ least (* (- most least) (/ (min charge (:charge g)) charge)))
+    1.0))
+
+(defn brewed
+  "How far along a power shot is, 0 to 1. It starts once the meter has been
+  full for a while, and any shot uses it up."
+  [{:keys [brew brew-after]} {:keys [full-since] :as g}]
+  (if (and brew full-since)
+    (max 0.0 (min 1.0 (/ (- (clock g) full-since brew-after) brew)))
+    0.0))
+
+(defn- refill
+  "The bolt meter a step on."
+  [{:keys [dt recharge] most :charge} g t]
+  (let [charge (min most (+ (:charge g) (* dt recharge)))]
+    (assoc g :charge charge :full-since (when (>= charge most) (or (:full-since g) t)))))
+
+(defn- shoot [{:keys [fire-every bolt-speed bolt-life hull power-shot power-speed power-life recoil] :as cfg} {:keys [ship ready-at charge] :as g} t fire?]
   (if (and fire? (>= t ready-at) (>= charge 1.0))
     (let [{:keys [x y vx vy heading]} ship
-          c (Math/cos heading) s (Math/sin heading)]
+          power? (= 1.0 (brewed cfg g))
+          c (Math/cos heading) s (Math/sin heading)
+          speed (if power? power-speed bolt-speed)]
       (-> g
-          (assoc :ready-at (+ t fire-every) :charge (dec charge))
-          (update :bolts conj {:x (sim/wrap-pos (+ x (* hull c))) :y (sim/wrap-pos (+ y (* hull s)))
-                               :vx (+ (* bolt-speed c) vx) :vy (+ (* bolt-speed s) vy)
-                               :until (+ t bolt-life)})))
+          (assoc :ready-at (+ t fire-every) :charge (dec charge) :full-since nil)
+          (update-in [:shots (:loaded g)] (fnil inc 0))
+          (cond-> power? (-> (update :power-shots (fnil inc 0))
+                             (update-in [:ship :vx] - (* recoil c))
+                             (update-in [:ship :vy] - (* recoil s))))
+          (update :bolts conj {:kind (:loaded g) :power? power?
+                               :strength (if power? power-shot (strength cfg g))
+                               :x (sim/wrap-pos (+ x (* hull c))) :y (sim/wrap-pos (+ y (* hull s)))
+                               :vx (+ (* speed c) vx) :vy (+ (* speed s) vy)
+                               :until (+ t (if power? power-life bolt-life))})))
     g))
 
 (defn- alive? [world i] (pos? (aget ^doubles (:energy world) i)))
@@ -390,10 +462,14 @@
             :else (recur (inc i))))))
 
 (defn- soak!
-  "Share a bolt's charge among the cells nearest x, y, and prime the ones
-  around them."
-  [world {:keys [soak soak-most prime]} x y]
-  (let [{:keys [xs ys charged]} world
+  "Share the charge of a bolt of `kind` among the cells nearest x, y, and
+  prime the ones around them. A coat keeps some of it out: returns the
+  share that got in. A stronger bolt brings more, and a power shot shares
+  it among more cells."
+  [world {:keys [soak soak-most prime power-soak power-most] :as cfg} x y {:keys [kind strength power?]}]
+  (let [soak      (if power? power-soak soak)
+        soak-most (if power? power-most soak-most)
+        {:keys [xs ys charged coat types]} world
         near  (into []
                     (keep (fn [i]
                             (let [d (distance (aget ^doubles xs i) (aget ^doubles ys i) x y)]
@@ -401,9 +477,19 @@
                                 [d i]))))
                     (range (sim/live-count world)))
         in    (take soak-most (sort near))
-        add!  (fn [i q] (aset ^doubles charged i (+ (aget ^doubles charged i) (double q))))]
-    (doseq [[_ i] near] (add! i prime))
-    (doseq [[_ i] in] (add! i (/ 1.0 (count in))))))
+        ;; in four colours the cell that's hit speaks for the ones round it:
+        ;; a splash always takes in a few parts, and the pilot aims at one
+        hit   (when (and (:hues? cfg) (seq in))
+                (creatures/lets-in cfg (aget ^ints types (peek (first in))) kind))
+        lets  (if hit
+                #(* (double hit) (double (creatures/takes cfg (aget ^ints types %) kind)))
+                #(strains/lets-in cfg (aget ^doubles coat %) kind))
+        add!  (fn [i q] (aset ^doubles charged i (+ (aget ^doubles charged i) (* (double q) (double strength) (double (lets i))))))]
+    (doseq [[_ i] near] (add! i (if power? (/ prime strength) prime)))
+    (doseq [[_ i] in] (add! i (/ 1.0 (count in))))
+    (cond hit      hit
+          (seq in) (/ (reduce + (map (comp lets peek) in)) (count in))
+          :else    1.0)))
 
 (defn- shove!
   "Push the cells round x, y away from it, dazed: what a blast throws at
@@ -433,11 +519,24 @@
   [{:keys [cell-points chain-step chain-top]} n]
   (* cell-points (min chain-top (inc (quot (dec n) chain-step)))))
 
+(defn- scorch!
+  "Cell `i` burns out: the cells it has flown near take some charge from it,
+  more the nearer. A few do nothing much, but a big blast can set off the
+  next clump, and that one the next."
+  [world {:keys [scorch scorch-reach]} i]
+  (let [{:keys [xs ys charged]} world
+        x (aget ^doubles xs i) y (aget ^doubles ys i)]
+    (dotimes [j (sim/live-count world)]
+      (when (and (alive? world j) (not (lit? world j)))
+        (let [d (distance (aget ^doubles xs j) (aget ^doubles ys j) x y)]
+          (when (< d scorch-reach)
+            (aset ^doubles charged j (+ (aget ^doubles charged j) (* scorch (- 1.0 (/ d scorch-reach)))))))))))
+
 (defn- burn
   "One step of the charge: it leaks, cells holding too much are lit, lit
   ones light the charged cells near them, and burnt ones are gone. (They're
   out of energy; the next step clears them away.)"
-  [{:keys [dt leak holds spark spark-reach fuse burn chain-gap] :as cfg} {:keys [world] :as g} t]
+  [{:keys [dt leak holds spark spark-reach fuse burn chain-gap scorch] :as cfg} {:keys [world] :as g} t]
   (let [{:keys [xs ys charged lit energy]} world
         n    (sim/live-count world)
         keep (Math/pow 0.5 (/ dt leak))
@@ -451,7 +550,9 @@
                                (some #(< (distance (aget ^doubles xs %) (aget ^doubles ys %) x y) spark-reach)
                                      hot))))))]
     (doseq [i hot]
-      (when (>= (- t (aget ^doubles lit i)) burn) (aset ^doubles energy i -1.0)))
+      (when (>= (- t (aget ^doubles lit i)) burn)
+        (when scorch (scorch! world cfg i))
+        (aset ^doubles energy i -1.0)))
     (loop [i 0 g g]
       (if (< i n)
         (cond
@@ -472,16 +573,46 @@
                     (recur (inc i) g)))
         g))))
 
+(defn- hit
+  "Bolt `b` reaches a cell at x, y. What a power shot sets off is its own
+  doing until another bolt hits something."
+  [cfg {:keys [world] :as g} {:keys [vx vy kind power?] :as b} x y t]
+  (let [in (soak! world cfg x y b)]
+    (-> g
+        (assoc :sniped (when power? (:burst g)))
+        (update :blasts conj {:x x :y y :at t :kind :soak :bolt kind :power? power? :in in :vx vx :vy vy}))))
+
+(defn- settle-chain
+  "Once a chain has died out (or the stage has ended), pay what it's worth
+  beyond its cells, if it was a long one or a single power shot's."
+  [{:keys [chain-gap chain-least chain-bonus shot-least shot-bonus run-seconds]} {:keys [chain sniped burst] :as g} t]
+  (let [{:keys [n at x y paid?]} chain]
+    (if (or (nil? chain-least) paid? (zero? n) (and (<= (- t at) chain-gap) (< t run-seconds)))
+      g
+      (let [;; all of its cells, and none lit before the shot
+            shot?  (and sniped (>= n shot-least) (>= (- burst sniped) n))
+            long?  (>= n chain-least)
+            points (+ (if long? (* n chain-bonus) 0) (if shot? (* n shot-bonus) 0))]
+        (cond-> (assoc-in g [:chain :paid?] true)
+          shot? (update :one-shots (fnil inc 0))
+          long? (update :reactions (fnil inc 0))
+          (pos? points) (-> (update :score + points)
+                            (assoc :bonus {:kind (if shot? :shot :chain) :cells n :points points :x x :y y :at t})))))))
+
 (defn- move-bolts [{:keys [dt bolt-reach] :as cfg} {:keys [world bolts] :as g} t]
   (reduce
-   (fn [g {:keys [x y vx vy until] :as b}]
-     (let [x (sim/wrap-pos (+ x (* dt vx))) y (sim/wrap-pos (+ y (* dt vy)))]
-       (cond
-         (near-cell? world x y bolt-reach)
-         (do (soak! world cfg x y)
-             (update g :blasts conj {:x x :y y :at t :kind :soak}))
-         (< t until) (update g :bolts conj (assoc b :x x :y y))
-         :else       g)))
+   (fn [g {:keys [x y vx vy until power?] :as b}]
+     ;; a power shot is fast enough to jump over a cell in one step, so it
+     ;; goes in short ones
+     (let [parts (if power? (int (Math/ceil (/ (* dt (Math/sqrt (+ (* vx vx) (* vy vy)))) bolt-reach))) 1)
+           part  (/ dt parts)]
+       (loop [k 1]
+         (let [x (sim/wrap-pos (+ x (* k part vx))) y (sim/wrap-pos (+ y (* k part vy)))]
+           (cond
+             (near-cell? world x y bolt-reach) (hit cfg g b x y t)
+             (< k parts) (recur (inc k))
+             (< t until) (update g :bolts conj (assoc b :x x :y y))
+             :else       g)))))
    (assoc g :bolts [])
    bolts))
 
@@ -516,10 +647,27 @@
 (defn- loose? [world i]
   (and (alive? world i) (not (lit? world i)) (zero? (aget ^doubles (:pack world) i))))
 
+(defn- other-half
+  "For a hunter of two sides: up to `m` loose cells of the other colour from
+  those in `in` (numbers of cells), the nearest to x, y. Nil if there are
+  hardly any near, or these are mostly bare."
+  [world {:keys [side-reach side-least]} in m x y]
+  (let [{:keys [xs ys types]} world
+        looks (frequencies (map #(aget ^ints types %) in))
+        mine  (key (apply max-key val looks))]
+    (when (not= 1 mine)
+      (let [near (->> (range (sim/live-count world))
+                      (keep (fn [i]
+                              (let [d (distance (aget ^doubles xs i) (aget ^doubles ys i) x y)]
+                                (when (and (< d side-reach) (loose? world i) (= (- 2 mine) (aget ^ints types i))) [d i]))))
+                      sort (take m) (mapv peek))]
+        (when (>= (count near) side-least) near)))))
+
 (defn wake-hunter
   "The densest clump well away from the ship becomes a hunter, waking: the
   densest near [x y], if that's given. Nil if there's no clump dense
-  enough or the run isn't on."
+  enough or the run isn't on. In a storm in stages every other one is of
+  two sides, amber and blue, if there are cells of the other colour near."
   ([cfg g] (wake-hunter cfg g nil))
   ([cfg {:keys [world ship] :as g} [near-x near-y]]
    (let [{:keys [xs ys nbrs pack]} world
@@ -541,8 +689,11 @@
                      (keep (fn [i] (let [d (distance (aget ^doubles xs i) (aget ^doubles ys i) x y)]
                                      (when (and (< d r-max) (loose? world i)) [d i]))))
                      sort
-                     (take hunter-size))]
-         (doseq [[_ i] in] (aset ^doubles pack i (double id)))
+                     (mapv peek))
+             half (quot hunter-size 2)
+             other (when (and (:stage g) (not (:hues? g)) (even? id)) (other-half world cfg (take half in) half x y))
+             in   (concat (take (if other half hunter-size) in) other)]
+         (doseq [i in] (aset ^doubles pack i (double id)))
          (-> g
              (assoc :hunter-id id)
              (update :hunters conj {:id id :x x :y y :n (count in) :mood :waking
@@ -579,8 +730,10 @@
 (defn- gather!
   "Hunter `h` with its middle and size as its cells now are, having let go
   of strays and taken in loose cells it's passing over."
-  [world {:keys [hunter-reach hunter-stray hunter-most]} {:keys [id x y n mood] :as h}]
+  [world {:keys [hunter-reach hunter-stray hunter-most side-reach]} {:keys [id x y n mood] :as h}]
   (let [{:keys [xs ys pack]} world
+        ;; as it wakes its cells may still be on their way to it
+        stray  (if (= :waking mood) (max hunter-stray (+ side-reach 0.04)) hunter-stray)
         ;; how many more it has room for: in a big clump there may be a
         ;; hundred in reach at once
         room   (if (= :waking mood) 0 (- hunter-most n))]
@@ -591,7 +744,7 @@
             (let [dx (sim/wrap-delta (- (aget ^doubles xs i) x))
                   dy (sim/wrap-delta (- (aget ^doubles ys i) y))
                   d  (Math/sqrt (+ (* dx dx) (* dy dy)))]
-              (if (< d (if own? hunter-stray hunter-reach))
+              (if (< d (if own? stray hunter-reach))
                 (do (aset ^doubles pack i (double id))
                     (recur (inc i) (inc m) (+ sx dx) (+ sy dy) (if own? room (dec room))))
                 (do (aset ^doubles pack i 0.0)
@@ -848,6 +1001,44 @@
           (aset ^doubles vxs i (+ (aget ^doubles vxs i) (* p wx)))
           (aset ^doubles vys i (+ (aget ^doubles vys i) (* p wy))))))))
 
+(declare flown)
+
+(defn- breeders
+  "The cells that could have young: all that are alive and not burning, or
+  those of them born by `by`. Each as its strain and coat, or in a storm of
+  four colours its type."
+  ([cfg world] (breeders cfg world ##Inf))
+  ([cfg world by]
+   ((if (:hues? cfg) creatures/breeders strains/breeders)
+    world #(and (alive? world %) (not (lit? world %)) (<= (aget ^doubles (:born world) %) by)))))
+
+(defn- brood
+  "The breeders old enough to have young, or all of them if hardly any are."
+  [cfg world]
+  (let [old  (- (sim/clock world) (:grown cfg))
+        grown (breeders cfg world old)]
+    (if (< (count grown) (:bank-least cfg)) (breeders cfg world) grown)))
+
+(defn- breed
+  "`g` with `cells` of its world made the young of `parents`."
+  [cfg {:keys [world stage] :as g} parents cells]
+  (if (:hues? cfg)
+    (do (creatures/breed! cfg world parents cells) g)
+    (update g :strains #(strains/breed! cfg world % parents cells {:stage stage :at (flown cfg g)}))))
+
+(defn- with-young
+  "`g` after `arrive!` (a fn of no arguments) has brought in new cells. In a
+  storm in stages they're the young of the ones that were there; if it was
+  nearly empty, of the ones there when it last wasn't."
+  [cfg {:keys [world stage bank] :as g} arrive!]
+  (if-not stage
+    (do (arrive!) g)
+    (let [now     (brood cfg world)
+          from    (if (< (count now) (:bank-least cfg)) bank now)
+          before  (sim/live-count world)]
+      (arrive!)
+      (breed cfg (assoc g :bank from) from (range before (sim/live-count world))))))
+
 (defn- turn-weather
   "Call the script's next spell when it's due, and bring in the forecast
   one when its time comes."
@@ -860,20 +1051,22 @@
     (if (and at (>= t at))
       (let [{:keys [genome cells]} (spells kind)
             more (inc (* (:swell cfg) (/ t (:run-seconds cfg))))]
-        (arrive! (:world g) cfg genome (int (* more cells)) from (:ship g))
-        (assoc g :weather {:kind kind :from from :since t} :forecast nil))
+        (-> (with-young cfg g #(arrive! (:world g) cfg genome (int (* more cells)) from (:ship g)))
+            (assoc :weather {:kind kind :from from :since t} :forecast nil)))
       g)))
 
 (defn- restock
   "Let a few cells drift in while there are hardly any left."
   [{:keys [sparse trickle trickle-every] :as cfg} {:keys [world weather trickle-at] :as g} t]
   (if (and (>= t trickle-at) (< (sim/live-count world) sparse))
-    (do (arrive! world cfg (:genome (spells (:kind weather))) trickle (:from weather) (:ship g))
-        (assoc g :trickle-at (+ t trickle-every)))
+    (-> (with-young cfg g #(arrive! world cfg (:genome (spells (:kind weather))) trickle (:from weather) (:ship g)))
+        (assoc :trickle-at (+ t trickle-every)))
     g))
 
 ;; ---------------------------------------------------------------------------
 ;; Orders from outside
+
+(declare tuned)
 
 (defn- spot
   "The [x y] of an order as a point of the field, or nil without one."
@@ -883,7 +1076,8 @@
 
 (defn- called-weather [cfg {:keys [forecast weather] :as g} {:keys [kind from]}]
   (cond
-    (not (contains? spells (keyword kind))) {:error "there's no such weather"}
+    (not (blows? g (keyword kind)))
+    {:error (str "there's no such weather in this storm; there's " (str/join ", " (sort (map name (filter #(blows? g %) (keys spells))))))}
     (and from (not (contains? compass (keyword from)))) {:error "wind comes from n, ne, e, se, s, sw, w or nw"}
     (:called? forecast) {:error "you've already called the next spell"}
     (< (- (clock g) (:since weather)) (:weather-rest cfg)) {:error "this spell has only just begun"}
@@ -943,15 +1137,16 @@
               come for it while it stands still
   -> {:game g'}, or {:error why} for one that can't be done now."
   [cfg g order]
-  (if (not= :playing (:phase g))
-    {:error "nobody is flying"}
-    (case (:do order)
-      "weather" (called-weather cfg g order)
-      "wake"    (called-hunter cfg g order)
-      "lure"    (laid-lure cfg g order)
-      "hunter"  (told g order (clock g))
-      "echo"    (called-echo cfg g)
-      {:error "there's no such order"})))
+  (let [cfg (tuned cfg g)]
+    (if (not= :playing (:phase g))
+      {:error "nobody is flying"}
+      (case (:do order)
+        "weather" (called-weather cfg g order)
+        "wake"    (called-hunter cfg g order)
+        "lure"    (laid-lure cfg g order)
+        "hunter"  (told g order (clock g))
+        "echo"    (called-echo cfg g)
+        {:error "there's no such order"}))))
 
 (defn snapshot
   "The game as plain data, small enough to send a few times a second: what
@@ -961,9 +1156,12 @@
   (let [n     (sim/live-count world)
         r3    #(/ (Math/round (* 1000.0 %)) 1000.0)
         whole (fn [a k] (mapv #(Math/round (* k (aget ^doubles a %))) (range n)))]
-    {:phase   (name (:phase g))
+    {;; choosing bolts is still between, to who's steering
+     :phase   (if (= :loading (:phase g)) "between" (name (:phase g)))
      :paused  (boolean paused?)
      :won     (boolean (:won? g))
+     :stage   (:stage g)
+     :seconds (:run-seconds (tuned cfg g))
      :time    (r3 (clock g))
      :hull    (r3 (:health g))
      :bolts   (r3 (:charge g))
@@ -989,13 +1187,151 @@
      :charged (whole (:charged world) (/ 100.0 (:holds cfg)))}))
 
 ;; ---------------------------------------------------------------------------
+;; Stages
 
-(defn- finish [cfg g t]
+;; A storm in stages is several short runs, each a game of its own with the
+;; score, the hull and the strains carried over. The cells the next begins
+;; with are the young of the ones left at the end of the last. Between two,
+;; the pilot takes one of two power-ups, which are changes to cfg.
+
+(def stages
+  "What each stage changes in cfg, and its weather."
+  [{:tune {:run-seconds 60.0 :hunter-first 20.0 :hunters-by [[0.0 1]]}
+    :script [:boulders :swarms :squall :boulders]}
+   {:tune {:run-seconds 60.0 :hunter-first 10.0 :hunters-by [[0.0 1] [25.0 2]]}
+    :script [:boulders :hungry :swarms :burst]}
+   {:tune {:run-seconds 60.0 :hunter-first 6.0 :hunters-by [[0.0 2] [30.0 3]]}
+    :script [:swarms :hungry :boulders :squall]}])
+
+(def powers
+  "The power-ups: what each is called, what it does, and how it changes
+  cfg."
+  {:recharge {:label "Quick charge" :say "Bolts come back half as fast again"
+              :change #(update % :recharge * 1.5)}
+   :wide     {:label "Wide bolts" :say "A bolt charges more cells, further out"
+              :change #(-> % (update :soak * 1.3) (update :prime * 1.7))}
+   :hull     {:label "Thick hull" :say "Half as much hull again, and it's mended"
+              :change #(update % :health * 1.5)}
+   :acid     {:label "Acid bolts" :say "The wrong colour works far better"
+              :change #(cond-> (-> % (update :coat-holds * 0.55) (update :coat-least * 1.8))
+                         (:hues? %) (update :hue-wrong * 1.7))}
+   :engine   {:label "Strong engine" :say "Faster, and harder to hold"
+              :change #(-> % (update :thrust * 1.3) (update :top-speed * 1.25) (update :mire * 0.5))}})
+
+(defn- stages-of [g] (if (:hues? g) creatures/stages stages))
+
+(defn tuned
+  "`cfg` as it is for game `g`: its stage's, with the power-ups taken."
+  [cfg {:keys [stage taken hues?] :as g}]
+  (if stage
+    (reduce (fn [cfg k] ((:change (powers k)) cfg))
+            (merge cfg (when hues? creatures/cfg) (:tune (nth (stages-of g) (dec stage))))
+            taken)
+    cfg))
+
+(defn- flown
+  "Seconds flown in all the stages so far."
+  [cfg {:keys [stage] :as g}]
+  (+ (min (clock g) (:run-seconds cfg)) (reduce + (map #(get-in % [:tune :run-seconds]) (take (dec stage) (stages-of g))))))
+
+(defn- take-census
+  "Note how many cells each strain has, every few seconds and when `now?`."
+  [{:keys [census-every] :as cfg} {:keys [stage census world] :as g} now?]
+  (if-not stage
+    g
+    (let [at (flown cfg g)]
+      (if (or now? (empty? census) (>= (- at (:at (peek census))) (- census-every 1e-6)))
+        (let [cells (breeders cfg world)]
+          (update g :census conj
+                  (merge {:at at :stage stage}
+                         (if (:hues? cfg)
+                           {:worn (creatures/tally cells)}
+                           {:coat (strains/mean-coat cells) :worn (strains/worn cfg cells) :counts (strains/tally cells)}))))
+        g))))
+
+(defn in-stages
+  "A new storm in stages, waiting to start."
+  ([cfg] (in-stages cfg (inc (rand-int 2000000000))))
+  ([cfg seed]
+   (let [cfg (tuned cfg {:stage 1})
+         g   (assoc (fresh cfg seed) :seed seed)
+         founded (strains/found! cfg (:world g))]
+     (take-census cfg
+                  (assoc g :stage 1 :taken [] :strains founded :census [] :record []
+                         :bank (breeders cfg (:world g)) :script (:script (first stages)))
+                  true))))
+
+(defn- due
+  "`g` with its stage's weather to come after what it starts with."
+  [cfg {:keys [stage hues?] :as g}]
+  (cond-> (assoc g :script (:script (nth (stages-of g) (dec stage))))
+    hues? (assoc :spell-at (:spell cfg))))
+
+(defn in-colours
+  "A new storm of four colours, waiting to start."
+  ([cfg] (in-colours cfg (inc (rand-int 2000000000))))
+  ([cfg seed]
+   (let [cfg (tuned cfg {:stage 1 :hues? true})
+         g   (fresh cfg seed)]
+     (take-census cfg
+                  (due cfg (assoc g :hues? true :seed seed :stage 1 :taken [] :carry nil :census [] :record []
+                                  :bank (breeders cfg (:world g))))
+                  true))))
+
+(defn load-up
+  "The stage that's waiting, begun with `carry` ([right left], two of
+  creatures/hues) for bolts."
+  [g [a b :as carry]]
+  (if (and (= :loading (:phase g)) (= 2 (count carry)) (not= a b) (every? (set creatures/hues) carry))
+    (assoc g :phase :playing :carry (vec carry) :loaded a)
+    g))
+
+(defn- offer
+  "Two power-ups not yet taken."
+  [{:keys [world taken]}]
+  (let [left (vec (remove (set taken) (sort (keys powers))))
+        a    (pick! world left)]
+    [a (pick! world (vec (remove #{a} left)))]))
+
+(defn- end-stage
+  "What a stage came to, put on the record."
+  [cfg {:keys [stage shots score health downed carry] :as g}]
+  (let [before (peek (:record g))
+        shots  (merge (zipmap (or carry [:amber :blue]) (repeat 0)) shots)
+        g      (take-census cfg g true)]
+    (update g :record conj {:stage stage :shots shots :score score :hull (max 0.0 health)
+                            :downed (- downed (:downed-all before 0)) :downed-all downed
+                            :left (count (breeders cfg (:world g)))})))
+
+(defn next-stage
+  "The next stage of `g`, begun (or, in a storm of four colours, waiting for
+  its bolts), with `power` (one of its :offer) taken."
+  [cfg {:keys [world stage taken phase] :as g} power]
+  (if-not (and (= :between phase) (some #{power} (:offer g)))
+    g
+    (let [stage  (inc stage)
+          taken  (conj taken power)
+          cfg'   (tuned cfg (assoc g :stage stage :taken taken))
+          now    (brood cfg' world)
+          from   (if (< (count now) (:bank-least cfg)) (:bank g) now)
+          new    (fresh cfg' (inc (int (* 2000000000 (sim/rand! world)))))
+          g'     (merge new
+                        (select-keys g [:score :burst :best-chain :downed :strains :census :record :seed :loaded :hues? :carry :power-shots :one-shots :reactions])
+                        {:stage stage :taken taken :bank from :phase (if (:hues? g) :loading :playing)
+                         :health (if (= :hull power)
+                                   (:health cfg')
+                                   (min (:health cfg') (+ (:health g) (:stage-heal cfg))))})
+          g'     (due cfg' g')]
+      (take-census cfg' (breed cfg' g' from (range (sim/live-count (:world g')))) true))))
+
+(defn- finish [cfg {:keys [stage] :as g} t]
   (cond
     (<= (:health g) 0.0)
-    (assoc g :phase :over :won? false)
+    (assoc (cond->> g stage (end-stage cfg)) :phase :over :won? false)
+    (and stage (< stage (count (stages-of g))) (>= t (:run-seconds cfg)))
+    (assoc (end-stage cfg g) :phase :between :offer (offer g) :bolts [])
     (>= t (:run-seconds cfg))
-    (-> g
+    (-> (cond->> g stage (end-stage cfg))
         (assoc :phase :over :won? true)
         (update :score + (:finish-points cfg)
                 (Math/round (* (:health-points cfg) (double (:health g))))))
@@ -1005,17 +1341,24 @@
   "The game one step on. Before the start and after the end the cells go on
   living, but nothing else moves."
   [cfg g input]
-  (let [{:keys [world weather ship lure]} g
+  (let [cfg (tuned cfg g)
+        {:keys [world weather ship lure]} g
         {:keys [genome smell burst wind]} (spells (:kind weather))
+        genome   (if (and (:stage g) (not (:hues? g))) (strains/sorted cfg genome) genome)
         t0       (clock g)
         playing? (= :playing (:phase g))
+        loading? (= :loading (:phase g))
         flung?   (and burst (< (- t0 (:since weather)) (:burst-seconds cfg)))]
     (when (and wind playing?) (blow! world cfg weather t0))
     (when playing? (drive! world cfg (:hunters g) t0))
     (when (and playing? (:echo g)) (drive-echo! world cfg (:echo g) ship))
-    (sim/step! world (cond-> cfg flung? (assoc :invert true)) [genome]
-               (when playing? (cond-> [[(:x ship) (:y ship) (if (:closing? (:echo g)) 0.0 smell)]]
-                                lure (conj [(:x lure) (:y lure) (:lure-pull cfg)]))))
+    (dotimes [_ (if loading? (:form-steps cfg) 1)]
+      (sim/step! world (cond-> cfg flung? (assoc :invert true)) [genome]
+                 (cond
+                   playing? (cond-> [[(:x ship) (:y ship) (if (:closing? (:echo g)) 0.0 smell)]]
+                              lure (conj [(:x lure) (:y lure) (:lure-pull cfg)]))
+                   ;; growing, they keep clear of where the ship will be
+                   loading? [[(:x ship) (:y ship) (:shy cfg)]])))
     ;; the clock only counts the run
     (if-not playing?
       (do (aset ^doubles (:clock world) 0 (double t0)) g)
@@ -1023,13 +1366,16 @@
             g (assoc g :ship (fly cfg g input)
                      :lure (when (and lure (< t (:until lure))) lure)
                      :blasts (filterv #(< (- t (:at %)) 0.7) (:blasts g)))
-            g (update g :charge #(min (:charge cfg) (+ % (* (:dt cfg) (:recharge cfg)))))
+            g (refill cfg g t)
+            g (cond-> g (:bolt input) (assoc :loaded (:bolt input)))
             g (shoot cfg g t (:fire? input))
             g (move-bolts cfg g t)
             g (burn cfg g t)
+            g (settle-chain cfg g t)
             g (hunt cfg g t)
             g (echo cfg g t)
             g (suffer cfg g t)
             g (turn-weather cfg g t)
-            g (restock cfg g t)]
+            g (restock cfg g t)
+            g (take-census cfg g false)]
         (finish cfg g t)))))

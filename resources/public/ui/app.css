@@ -741,6 +741,47 @@ main.storm-view { position: relative; display: flex; gap: .8rem; height: calc(10
 .storm-cover .muted { color: #aab4c8; }
 .storm-score { font-size: 2.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .storm-go { margin-top: .5rem; min-width: 8rem; min-height: 2.8rem; font-size: 1.05rem; font-weight: 600; background: #ffd23f; color: #1b1503; border: 0; border-radius: .5rem; }
+.storm-goes { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: center; }
+.storm-go.other { background: #1c2540; color: #dfe6f0; border: 1px solid #33406080; }
+.storm-bar.bolts.amber i { background: #ffb52e; }
+.storm-bar.bolts.blue i { background: #4aa8ff; }
+.storm-swap { min-width: 4.2rem; min-height: 2.2rem; padding: 0 .4rem; border-radius: .4rem; border: 2px solid #ffb52e; background: #121828; color: #ffd48a; }
+.storm-swap.blue { border-color: #4aa8ff; color: #a9d6ff; }
+.storm-bar.bolts.pink i { background: #ff5c9a; }
+.storm-bar.bolts.green i { background: #4fe0a0; }
+.storm-bar > div { position: relative; }
+/* pale where a bolt is weak, its full colour where it's strong */
+.storm-bar.bolts i.graded { width: 100%; background: linear-gradient(to right, #6d7690, var(--bolt)); }
+.storm-bar.bolts.amber { --bolt: #ffb52e; } .storm-bar.bolts.blue { --bolt: #4aa8ff; } .storm-bar.bolts.pink { --bolt: #ff5c9a; } .storm-bar.bolts.green { --bolt: #4fe0a0; }
+.storm-bar.bolts i.over { position: absolute; inset: 0 auto 0 0; background: #fff; opacity: .75; }
+.storm-bar.bolts i.over.ready { opacity: 1; }
+.storm-bar.bolts > div:has(.ready) { box-shadow: 0 0 8px 2px var(--bolt); }
+.storm-swap.pink { border-color: #ff5c9a; color: #ffb3d0; }
+.storm-swap.green { border-color: #4fe0a0; color: #b3f5d9; }
+/* light enough to watch the creatures grow behind it */
+.storm-cover.loading { background: rgba(5,5,10,.45); }
+.storm-cover.loading > p { padding: .1rem .7rem; border-radius: 1rem; background: rgba(5,5,10,.7); }
+.storm-loadout { display: grid; grid-template-columns: repeat(3, 8rem); grid-template-areas: ". amber ." "blue . pink" ". green ."; gap: .3rem; }
+.storm-loadout button { min-height: 5rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .2rem; padding: .3rem; background: rgba(18,24,40,.88); color: #dfe6f0; border: 2px solid; border-radius: .7rem; opacity: .8; }
+.storm-loadout button[aria-pressed=true] { opacity: 1; background: #263454; box-shadow: 0 0 0 3px #fff; }
+.storm-loadout .amber { grid-area: amber; } .storm-loadout .blue { grid-area: blue; } .storm-loadout .pink { grid-area: pink; } .storm-loadout .green { grid-area: green; }
+.storm-loadout b { font-size: 1.1rem; text-transform: capitalize; }
+.storm-loadout small { color: #cfd6e4; }
+.storm-go:disabled { opacity: .55; }
+@media (max-width: 480px) { .storm-loadout { grid-template-columns: repeat(3, 6rem); } }
+.storm-choices { display: flex; flex-wrap: wrap; gap: .8rem; justify-content: center; margin-top: .4rem; }
+.storm-choices button { width: 13rem; min-height: 7rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4rem; padding: .8rem; background: #121828; color: #dfe6f0; border: 1px solid #3a4768; border-radius: .6rem; font-size: .92rem; }
+.storm-choices button:hover, .storm-choices button:focus-visible { border-color: #ffd23f; }
+.storm-choices b { font-size: 1.1rem; color: #fff; }
+.storm-choices small { color: #aab4c8; }
+.storm-cover.after { justify-content: safe center; gap: .3rem; padding: .6rem 1rem; overflow-y: auto; touch-action: auto; background: rgba(5,5,10,.92); }
+.storm-cover.after > * { flex-shrink: 0; }
+.storm-cover.after .storm-score { font-size: 1.6rem; }
+.storm-after { width: min(100%, 38rem); }
+.storm-after h3 { margin: .2rem 0; font-size: 1.05rem; color: #fff; }
+.storm-after p { max-width: none; font-size: .82rem; margin: 0; }
+.storm-after ul { list-style: none; margin: .3rem 0 0; padding: 0; font-size: .9rem; }
+.storm-tree { width: 100%; height: auto; display: block; }
 .storm-pad { flex: 1; align-self: stretch; display: flex; align-items: center; font-size: .8rem; opacity: .6; }
 .storm-pad span { flex: 1; text-align: center; }
 .storm-pad span + span { border-left: 1px solid #1f2738; padding: 2rem 0; }

@@ -13,6 +13,7 @@
   is short. One player's agent steers only that player's storm."
   (:require [clojure.string :as str]
             [gensymbiosis.cells.config :as config]
+            [gensymbiosis.cells.creatures :as creatures]
             [gensymbiosis.cells.sim :as sim]
             [gensymbiosis.cells.storm :as storm])
   (:import (java.awt BasicStroke Color Font RenderingHints)
@@ -79,7 +80,8 @@
   (let [on?    #(= "playing" (:phase %))
         began? (and (on? is) (or (not (on? was)) (< (:time is) (:time was))))]
     (cond-> []
-      began? (conj ["wake" "a run begins"])
+      began? (conj ["wake" (if (> (or (:stage is) 1) 1) (str "stage " (:stage is) " begins") "a run begins")])
+      (and (on? was) (= "between" (:phase is))) (conj ["wake" (str "stage " (:stage is) " is over; the pilot is choosing a power-up")])
       (and (on? was) (= "over" (:phase is)))
       (conj ["wake" (str (if (:won is) "the pilot lasted the run" "the ship is lost") ", score " (:score is))])
       (and (on? was) (on? is) (not began?))
@@ -159,8 +161,8 @@
                           (cond-> {(if (= "pilot" kind) :pilot_says :event) text} time (assoc :time (r2 time)))))}
       (not here?) (assoc :note "The player hasn't got the Storm page open (Storm tab, or ?view=storm). Ask them to open it.")
       here?
-      (merge (dissoc snap :xs :ys :types :charged :won)
-             {:left    (r2 (- (:run-seconds storm/cfg) (:time snap)))
+      (merge (dissoc snap :xs :ys :types :charged :won :seconds)
+             {:left    (r2 (- (:seconds snap (:run-seconds storm/cfg)) (:time snap)))
               :cells   (count (:xs snap))
               :ship    (let [{:keys [x y vx vy heading]} (:ship snap)]
                          {:x x :y y :vx vx :vy vy :speed (r2 (Math/hypot vx vy))
@@ -240,7 +242,7 @@
      {:say     {:type "string" :maxLength max-say
                 :description "A line for the log beside the game: what you see, what you're thinking, or an answer to the pilot. Short: they're busy flying."}
       :weather {:type "object"
-                :description "Call the next spell; it arrives after a 4 second forecast, with fresh cells. mist scatters cells, boulders clumps them, swarms makes clumps swim, squall blows them, hungry draws them all to the ship, burst flings everything apart."
+                :description (str "Call the next spell; it arrives after a 4 second forecast, with fresh cells. mist scatters cells, boulders clumps them, swarms makes clumps swim, squall blows them, hungry draws them all to the ship, burst flings everything apart. In a storm of four colours only the creatures come instead (" (str/join ", " (sort (map name (keys creatures/spells)))) "), and a new kind takes ten seconds or more to take shape.")
                 :properties {:kind {:type "string" :enum (mapv name (sort (keys storm/spells)))}
                              :from {:type "string" :enum (mapv name (sort (keys storm/compass)))
                                     :description "Where the wind and the new cells come from."}}

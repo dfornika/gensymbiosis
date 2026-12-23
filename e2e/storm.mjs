@@ -41,7 +41,9 @@ try {
 
   // the pilot types without flying, and the keys go back to the ship after
   const box = page.getByTestId('storm-say');
-  const before = (await debug()).ship.heading;
+  // it may still be turning to where the cursor pressed the button
+  let before;
+  do { before = (await debug()).ship.heading; await page.waitForTimeout(150); } while ((await debug()).ship.heading !== before);
   await page.keyboard.press('t');
   await page.keyboard.type('adw is that all?');
   assert.equal((await debug()).ship.heading, before);
